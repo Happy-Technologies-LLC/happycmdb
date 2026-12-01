@@ -55,7 +55,9 @@ root `package.json` allows them for exactly two packages, pinned to the locked v
 `bcrypt` (native binding, runtime dependency of `packages/api-server`) and `esbuild`.
 All other install scripts (for example `@scarf/scarf`, `ssh2`, `protobufjs`) stay blocked,
 and npm lists them at the end of `npm ci`. The `npm12-install` CI job installs with npm
-12.2.0 and verifies the policy.
+12.2.0, checks that bcrypt loads, and fails unless `npm install-scripts ls` reports exactly
+the reviewed set of blocked packages (the list is in `.github/workflows/test.yml`). A stale
+bcrypt or esbuild pin, or a dependency that gains an install script, therefore fails CI.
 
 Adding a package to `allowScripts` (or bumping `bcrypt` or `esbuild`, which means updating
 its pinned version) is a security review item: it lets that package run arbitrary code at

@@ -209,8 +209,22 @@ jobs:
         run: npm ci
       - name: Verify the bcrypt native binding was built
         run: node -e "const b=require('bcrypt');if(!b.compareSync('x',b.hashSync('x',4)))process.exit(1)"
-      - name: Verify esbuild loads
+      - name: Smoke check that esbuild loads (does not prove its install script ran)
         run: node -e "require('esbuild').transformSync('let a=1')"
+      # Policy check (HAP-931): after npm ci, the set of packages whose install scripts are still
+      # blocked must be exactly the reviewed list below. bcrypt or esbuild appearing here means a
+      # stale pin in package.json allowScripts; a new name means a dependency gained an install
+      # script and needs a security review (allow it in allowScripts, or add it to this list).
+      - name: Verify exactly the reviewed install scripts are blocked
+        run: |
+          expected='@apollo/protobufjs @scarf/scarf @tailwindcss/oxide cpu-features msgpackr-extract protobufjs ssh2'
+          actual="$(npm install-scripts ls --json | node -e "const j=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log([...new Set((j.allowScripts||[]).map(p=>p.name))].sort().join(' '))")"
+          echo "blocked: $actual"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::blocked install-script set differs from the reviewed list"
+            echo "expected: $expected"
+            exit 1
+          fi
       - name: Build the web UI
         run: npm run build --workspace=web-ui
       - name: Run unit tests

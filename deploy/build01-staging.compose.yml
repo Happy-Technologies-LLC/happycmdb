@@ -31,13 +31,29 @@ services:
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      # HAP-1643: host cert dir, read-only: server.crt, server.key (uid 70, mode 0600), ca.crt; see BUILD01-STAGING.md.
+      # Unset POSTGRES_TLS_DIR falls back to the tracked, empty ./postgres-tls-off (resolved against this file's directory), a
+      # path every checkout has: a bind source that does not exist is created by the Docker daemon as a root-owned directory
+      # inside the checkout, which deploy-app.sh then refuses as dirty. The server reads these files only with ssl=on.
+      - ${POSTGRES_TLS_DIR:-./postgres-tls-off}:/tls:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U cmdb_user -d cmdb"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 10s
-    command: ["postgres", "-c", "shared_preload_libraries=timescaledb", "-c", "ssl=off"]
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=timescaledb
+      - -c
+      - ssl=${POSTGRES_SSL:-off}
+      - -c
+      - ssl_cert_file=/tls/server.crt
+      - -c
+      - ssl_key_file=/tls/server.key
+      - -c
+      - ssl_ca_file=/tls/ca.crt
     restart: unless-stopped
 
   redis:
@@ -90,8 +106,12 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD is required}
       # HAP-1575: "true" makes the API refuse to start on a superuser/BYPASSRLS login; keep false while the rollback login is in use.
       REQUIRE_NON_SUPERUSER_DB: ${REQUIRE_NON_SUPERUSER_DB:-false}
-      POSTGRES_SSL_ENABLED: "off"
-      POSTGRES_SSL_MODE: disable
+      # HAP-1643: switchable by deploy env, with POSTGRES_SSL on the postgres service. TLS on = POSTGRES_SSL=on, POSTGRES_SSL_MODE=verify-full,
+      # POSTGRES_SSL_CA_FILE=/tls/ca.crt. The client throws on a CA file under any other mode, so keep the three consistent. rollback: BUILD01-STAGING.md.
+      # POSTGRES_SSL_ENABLED (read only when the mode is empty) follows the mode.
+      POSTGRES_SSL_ENABLED: ${POSTGRES_SSL_MODE:-disable}
+      POSTGRES_SSL_MODE: ${POSTGRES_SSL_MODE:-disable}
+      POSTGRES_SSL_CA_FILE: ${POSTGRES_SSL_CA_FILE:-}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
@@ -143,6 +163,8 @@ services:
       retries: 5
       start_period: 90s
     restart: unless-stopped
+    volumes:
+      - ${POSTGRES_TLS_DIR:-./postgres-tls-off}:/tls:ro
 
   # HAP-1562: one-shot, as the owner login; creates/re-asserts the API login before every migrator run (045 grants it).
   app-login:
@@ -157,11 +179,15 @@ services:
       PGDATABASE: cmdb
       PGUSER: cmdb_user
       PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      # HAP-1643: libpq follows the same switch as the API (PGSSLROOTCERT is read only under verify-ca/verify-full).
+      PGSSLMODE: ${POSTGRES_SSL_MODE:-disable}
+      PGSSLROOTCERT: ${POSTGRES_SSL_CA_FILE:-}
       APP_LOGIN: ${POSTGRES_APP_USER:-cmdb_app}
       APP_LOGIN_PASSWORD: ${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD is required}
     volumes:
       - ./build01-staging-app-login.sql:/hap1562/build01-staging-app-login.sql:ro
       - ../packages/database/src/postgres/migrations/045_staging_app_login_acl.sql:/hap1562/045_staging_app_login_acl.sql:ro
+      - ${POSTGRES_TLS_DIR:-./postgres-tls-off}:/tls:ro
     command: ["psql", "-X", "-f", "/hap1562/build01-staging-app-login.sql"]
     restart: "no"
 
@@ -180,7 +206,10 @@ services:
       POSTGRES_DB: cmdb
       POSTGRES_USER: cmdb_user
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-      POSTGRES_SSL_MODE: disable
+      POSTGRES_SSL_MODE: ${POSTGRES_SSL_MODE:-disable}
+      POSTGRES_SSL_CA_FILE: ${POSTGRES_SSL_CA_FILE:-}
+    volumes:
+      - ${POSTGRES_TLS_DIR:-./postgres-tls-off}:/tls:ro
     command: ["node", "packages/database/dist/postgres/run-migrations.js", "/app/packages/database/src/postgres/migrations"]
     restart: "no"
 

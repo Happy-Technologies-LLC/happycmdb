@@ -48,6 +48,19 @@ Or use the all-in-one script:
 ./deploy.sh --seed   # Builds everything, starts all services, seeds test data
 ```
 
+### Dependency install scripts (npm 12)
+
+npm 12 blocks dependency install scripts by default. The `allowScripts` field in the
+root `package.json` allows them for exactly two packages, pinned to the locked version:
+`bcrypt` (native binding, runtime dependency of `packages/api-server`) and `esbuild`.
+All other install scripts (for example `@scarf/scarf`, `ssh2`, `protobufjs`) stay blocked,
+and npm lists them at the end of `npm ci`. The `npm12-install` CI job installs with npm
+12.2.0 and verifies the policy.
+
+Adding a package to `allowScripts` (or bumping `bcrypt` or `esbuild`, which means updating
+its pinned version) is a security review item: it lets that package run arbitrary code at
+install time. Do not use `--dangerously-allow-all-scripts`.
+
 ## Project Structure
 
 This is a TypeScript monorepo using npm workspaces. Packages are layered:

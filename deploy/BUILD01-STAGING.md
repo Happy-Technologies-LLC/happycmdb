@@ -37,7 +37,7 @@ Required secret/config names (Infisical /staging path /happycmdb):
 - STAGING_PUBLIC_URL — staging UI origin/hostname used to constrain allowed origins.
 - AUDIT_CHAIN_KEY — audit hash-chain HMAC key (32-byte hex); journaled CI writes fail closed (503) without it; never rotate without a re-chain plan.
 
-Optional names: POSTGRES_APP_USER (the API's PostgreSQL login; defaults `cmdb_app`, set to `cmdb_user` only to roll back, see below), REDIS_PASSWORD (only when Redis auth enabled), IMAGE_TAG (defaults local), HAPPYCMDB_API_PORT (defaults 19000), HAPPYCMDB_WEB_PORT (defaults 19080), METRICS_SCRAPE_TOKEN (bearer token for root `/metrics`, at least 32 characters; unset or shorter answers 404). NODE_ENV, database hosts/ports, Kafka brokers, JWT expiration, and internal TLS settings are fixed. See [production parity](PRODUCTION-PARITY.md). Never commit secret values.
+Optional names: POSTGRES_APP_USER (the API's PostgreSQL login; defaults `cmdb_app`, set to `cmdb_user` only to roll back, see below), REDIS_PASSWORD (only when Redis auth enabled), IMAGE_TAG (defaults local), HAPPYCMDB_API_PORT (defaults 19000), HAPPYCMDB_WEB_PORT (defaults 19080), METRICS_SCRAPE_TOKEN (bearer token for root `/metrics`, at least 32 characters; unset or shorter answers 404). POSTGRES_SSL, POSTGRES_SSL_MODE, POSTGRES_SSL_CA_FILE and POSTGRES_TLS_DIR switch PostgreSQL TLS (see below; all default to TLS off). NODE_ENV, database hosts/ports, Kafka brokers, JWT expiration, and Neo4j/Redis TLS settings are fixed. See [production parity](PRODUCTION-PARITY.md). Never commit secret values.
 
 ## PostgreSQL logins (HAP-1562)
 
@@ -65,6 +65,31 @@ Without `UPDATE_GRANT_FIXTURE` the same test fails when the fixture differs from
 **Rollback to `cmdb_user`** (under the staging-happycmdb lock): set POSTGRES_APP_USER=`cmdb_user` and POSTGRES_APP_PASSWORD to the POSTGRES_PASSWORD value for the project, then recreate only the API: `docker compose -p <project> -f deploy/build01-staging.compose.yml -f <generation override> up -d --no-deps api-server`. The probe then prints `current_user=cmdb_user rolsuper=true` (exit 2, expected after a rollback). In this mode app-login does nothing and the migrator still runs as `cmdb_user`. To return to `cmdb_app`, unset POSTGRES_APP_USER and restore the generated POSTGRES_APP_PASSWORD; app-login refuses the owner password for `cmdb_app`. Retiring `cmdb_app` is optional and only after no session uses it: `045_staging_app_login_acl.down.sql` (refuses while a `cmdb_app` session is open) revokes every `cmdb_app` privilege, sets the role NOLOGIN and un-records 045-048; removing the role is then `DROP OWNED BY cmdb_app; DROP ROLE cmdb_app;` as `cmdb_user`. After that script, returning to `cmdb_app` needs no manual `ALTER ROLE`: app-login re-asserts LOGIN and the migrator re-applies 045-048. `deploy/test-staging-migrations.sh` exercises the API rollback and the generation-94 upgrade (ledger without 045 and without `cmdb_app`) in CI.
 
 With `POSTGRES_APP_USER=cmdb_user` the startup check logs the `error` line on every API start (expected while the rollback is in use). `REQUIRE_NON_SUPERUSER_DB` MUST be unset or `false` while the rollback setting is in use: with `true` the API refuses to start as `cmdb_user`. Set it to `true` only after returning to `cmdb_app`.
+
+## PostgreSQL TLS (HAP-1643)
+
+TLS between the API, migrator, app-login and PostgreSQL is switched by deploy environment (Infisical /staging /happycmdb), not by editing the checkout. Every name defaults to TLS off, which is the stack as it ran before HAP-1643.
+
+| Name | Default | TLS on |
+| --- | --- | --- |
+| POSTGRES_SSL | `off` | `on`: postgres starts with `-c ssl=on` |
+| POSTGRES_SSL_MODE | `disable` | `verify-full`: api-server and migrator (`POSTGRES_SSL_MODE`), app-login (`PGSSLMODE`); api-server's `POSTGRES_SSL_ENABLED` follows it |
+| POSTGRES_SSL_CA_FILE | empty | `/tls/ca.crt`: the in-container path of the CA (api-server and migrator `POSTGRES_SSL_CA_FILE`, app-login `PGSSLROOTCERT`) |
+| POSTGRES_TLS_DIR | `./postgres-tls-off` | absolute host path of the cert dir, mounted read-only at `/tls` in postgres, api-server, migrator and app-login |
+
+Set the three TLS names together. The client throws at start when `POSTGRES_SSL_CA_FILE` is set under any mode but `verify-full`, and under `verify-full` with an empty CA file; `POSTGRES_SSL_MODE=verify-full` against `POSTGRES_SSL=off` is refused by the server. Use only `disable` and `verify-full` here.
+
+Cert dir layout (issued by the operator, outside the repo, never committed):
+
+- `server.crt`: server certificate whose SAN includes `postgres` (the Compose service name the clients dial; `verify-full` checks it), chained to `ca.crt`.
+- `server.key`: owned by uid 70 (the `postgres` user of the timescaledb image), mode `0600`; PostgreSQL refuses any other owner/mode when TLS is on. The API runs as uid 1001, so it cannot read the key even though the whole dir is mounted.
+- `ca.crt`: the CA certificate (public). Also used as the server's `ssl_ca_file`.
+
+Why the mount is safe with TLS off: Docker creates a missing bind source as a root-owned directory inside the checkout, and `deploy-app.sh` refuses a dirty checkout. The default `./postgres-tls-off` is a tracked, empty directory (`.gitkeep`), so it always exists. PostgreSQL reads `ssl_cert_file`, `ssl_key_file` and `ssl_ca_file` only when `ssl=on`, so the absent files do no harm with TLS off (checked: postgres 16 starts with `ssl=off` and cert paths that do not exist).
+
+Enable: put the cert dir on the host, set `POSTGRES_TLS_DIR`, `POSTGRES_SSL=on`, `POSTGRES_SSL_MODE=verify-full`, `POSTGRES_SSL_CA_FILE=/tls/ca.crt`, then redeploy. Env changes need the postgres, api-server and (when it runs) migrator containers recreated, not restarted.
+
+**Rollback**: set `POSTGRES_SSL_MODE=disable` (and unset or empty `POSTGRES_SSL_CA_FILE`) and redeploy. Leaving `POSTGRES_SSL=on` is harmless while the clients use `disable`: the server still accepts cleartext. Remove `POSTGRES_SSL=on` afterwards to turn the server side off too.
 
 ## Storage and startup
 

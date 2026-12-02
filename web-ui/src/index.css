@@ -20,6 +20,13 @@
    <Icon> primitive renders. */
 @import '@happy-technologies/design-system/theme.css';
 
+/* The --hh-stage-* tokens (Estate Stage navy gradient, Orbit/Graph strokes). The
+   DS `./ai` barrel imports ai.css, but the bundler resolves Stage straight to
+   Stage.tsx and drops the barrel, so the stylesheet is imported here. It is not
+   in the package exports map, hence the path through the hoisted node_modules
+   (as with @source below). */
+@import '../../node_modules/@happy-technologies/design-system/src/ai/ai.css';
+
 /* The DS primitives ship as TypeScript source, so Tailwind must scan them to
    generate the utility classes they use (node_modules is hoisted to the
    workspace root). */

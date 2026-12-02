@@ -212,6 +212,12 @@ Dashboard now opens on the estate hub, `web-ui/src/components/estate/EstateHub.t
 The Orbit canvas keeps keyboard access: a transparent per-dot button layer over it (Tab, then Enter or Space opens the
 CI), the same as the SVG fallback's dots. It renders on demand and has no animation loop.
 
+The Stage's `--hh-stage-*` tokens (navy gradient, Orbit and Graph strokes) come from the design system's `ai.css`.
+`web-ui/src/index.css` imports it by path (it is not in the package `exports` map): the DS `./ai` barrel imports it,
+but the bundler resolves `Stage` directly and drops the barrel, so without that import the built CSS has none of them.
+`web-ui/scripts/stage-tokens.node-test.mjs` (`npm run test:scripts --workspace=web-ui`) builds the app and fails when
+any `--hh-stage-*` token of the installed DS is missing from the emitted CSS.
+
 The view is the `?view=orbit|graph|list` search parameter. The Stage draws a capped sample and labels it
 ("Showing N of M CIs"); the category counts on the chips are the full-estate `by_type` counts.
 

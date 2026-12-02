@@ -263,7 +263,10 @@ export default function OrbitStage({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<OrbitScene | null>(null);
+  // The ring shows the dot under the pointer, else the keyboard-focused dot: the two are tracked apart so that
+  // leaving the canvas does not clear a focus ring and a blur does not clear a ring the pointer still holds.
   const hover = useRef<string | null>(null);
+  const focus = useRef<string | null>(null);
   const open = useRef(onOpen);
   open.current = onOpen;
   const unavailable = useRef(onUnavailable);
@@ -291,7 +294,7 @@ export default function OrbitStage({
       const { width, height } = el.getBoundingClientRect();
       if (width > 0 && height > 0) {
         s.resize(width, height);
-        s.render(hover.current);
+        s.render(hover.current ?? focus.current);
       }
     };
     const lost = (event: Event) => {
@@ -306,7 +309,7 @@ export default function OrbitStage({
       themed && typeof MutationObserver !== 'undefined'
         ? new MutationObserver(() => {
             s.retheme();
-            s.render(hover.current);
+            s.render(hover.current ?? focus.current);
           })
         : null;
     if (themed)
@@ -323,7 +326,7 @@ export default function OrbitStage({
 
   useEffect(() => {
     scene.current?.update(model);
-    scene.current?.render(hover.current);
+    scene.current?.render(hover.current ?? focus.current);
   }, [model]);
 
   const pick = (event: { clientX: number; clientY: number }) => {
@@ -337,13 +340,18 @@ export default function OrbitStage({
       rect.height
     );
   };
+  const draw = () => scene.current?.render(hover.current ?? focus.current);
   const hoverOver = (id: string | null) => {
     const el = canvas.current;
     if (!el || id === hover.current) return;
     hover.current = id;
     el.style.cursor = id ? 'pointer' : '';
     el.title = id ? (names.get(id) ?? '') : '';
-    scene.current?.render(id);
+    draw();
+  };
+  const focusOn = (id: string | null) => {
+    focus.current = id;
+    draw();
   };
 
   return (
@@ -384,8 +392,8 @@ export default function OrbitStage({
               data-ci={n.id}
               className="outline-none"
               onClick={openIt}
-              onFocus={() => hoverOver(n.id)}
-              onBlur={() => hoverOver(null)}
+              onFocus={() => focusOn(n.id)}
+              onBlur={() => focusOn(null)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();

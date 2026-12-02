@@ -235,10 +235,27 @@ describe('orbit view: keyboard access on the canvas orbit (ME16)', () => {
     expect(s.calls.render.slice(before)).toEqual(['app-1', null]);
   });
 
-  it('leaves clicks to the canvas: the dots do not take the pointer', async () => {
+  it('keeps the focus ring when the pointer moves over empty canvas, and the pointer ring when a dot is blurred', async () => {
     mount();
-    const group = await dots();
-    expect(group.closest('svg')).toHaveStyle({ pointerEvents: 'none' });
+    await dots();
+    const s = scenes[0];
+    const canvas = screen.getByRole('img');
+    const button = screen.getByRole('button', { name: 'payments-api, application' });
+    const last = () => s.calls.render[s.calls.render.length - 1];
+
+    // Pointer on another dot wins over the focused one; leaving it brings the focus ring back.
+    fireEvent.focus(button);
+    fireEvent.pointerMove(canvas, dotAt('db-1'));
+    expect(last()).toBe('db-1');
+    fireEvent.pointerMove(canvas, { clientX: OFFSET.x + 1, clientY: OFFSET.y + 1 });
+    expect(last()).toBe('app-1');
+
+    // Blurring the focused dot does not clear a ring the pointer holds.
+    fireEvent.pointerMove(canvas, dotAt('db-1'));
+    fireEvent.blur(button);
+    expect(last()).toBe('db-1');
+    fireEvent.pointerLeave(canvas);
+    expect(last()).toBeNull();
   });
 });
 

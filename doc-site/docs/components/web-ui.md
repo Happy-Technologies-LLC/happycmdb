@@ -204,10 +204,13 @@ Dashboard now opens on the estate hub, `web-ui/src/components/estate/EstateHub.t
 | Part | Component | Data |
 | --- | --- | --- |
 | Incident ribbon | `IncidentRibbon` | `GET /api/v1/itil/incidents` (one request per open status, read as a side read) |
-| Stage: Orbit | `OrbitMap` (SVG) | `GET /api/v1/cis` (first 150 by name) plus the endpoints of `GET /api/v1/relationships` |
+| Stage: Orbit | `OrbitStage` (three.js canvas, lazy chunk; `OrbitMap` SVG while it loads and when WebGL is unavailable) | `GET /api/v1/cis` (first 150 by name) plus the endpoints of `GET /api/v1/relationships` |
 | Stage: Graph | `GraphMap` (Cytoscape) | the same sample |
 | Stage: List | DS `DataTable` | the same CI records, filtered by category |
 | KPI stack | `EstateKpis` | `total_cis`, `by_status.active` and `health_score` of `GET /api/v1/analytics/dashboard` |
+
+The Orbit canvas keeps keyboard access: a transparent per-dot button layer over it (Tab, then Enter or Space opens the
+CI), the same as the SVG fallback's dots. It renders on demand and has no animation loop.
 
 The view is the `?view=orbit|graph|list` search parameter. The Stage draws a capped sample and labels it
 ("Showing N of M CIs"); the category counts on the chips are the full-estate `by_type` counts.

@@ -1,7 +1,7 @@
 // Copyright 2026 Happy Technologies LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -28,6 +28,7 @@ import {
   categoryOf,
   classifyError,
   type Category,
+  type EstateSample,
 } from '@/lib/estate';
 import ciService, { type CI } from '@/services/ci.service';
 import { getRelationshipSample } from '@/services/estate.service';
@@ -36,6 +37,78 @@ import { GraphMap } from './GraphMap';
 import { IncidentRibbon } from './IncidentRibbon';
 import { OrbitMap } from './OrbitMap';
 import { NotShipped, QueryState } from './SurfaceState';
+
+/** True when this browser can create a WebGL context. Probed once per page; a probe context is released at once. */
+let webglProbe: boolean | undefined;
+export function webglAvailable(): boolean {
+  if (webglProbe !== undefined) return webglProbe;
+  webglProbe = false;
+  if (typeof window === 'undefined' || typeof window.WebGLRenderingContext === 'undefined') {
+    return false;
+  }
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
+    webglProbe = Boolean(gl);
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  } catch {
+    webglProbe = false;
+  }
+  return webglProbe;
+}
+
+type OrbitStageComponent = ComponentType<{
+  sample: EstateSample;
+  filter: Category | null;
+  onOpen: (id: string) => void;
+  onUnavailable: () => void;
+}>;
+
+/**
+ * HAP-1952 (N1 option a): the orbit is the three.js canvas, loaded as its own chunk, when WebGL is available. The SVG
+ * orbit shows while that chunk loads, and stays when WebGL is missing, the context cannot be created or is lost, or
+ * the chunk fails to load. `webgl` is the capability check (a test seam). The SVG orbit is the only code of the orbit
+ * in the first-load chunks: nothing here imports three.js.
+ */
+export function OrbitView({
+  sample,
+  filter,
+  onOpen,
+  webgl = webglAvailable,
+}: {
+  sample: EstateSample;
+  filter: Category | null;
+  onOpen: (id: string) => void;
+  webgl?: () => boolean;
+}) {
+  const [capable] = useState(webgl);
+  const [unavailable, setUnavailable] = useState(false);
+  const [Stage3d, setStage3d] = useState<OrbitStageComponent | null>(null);
+
+  useEffect(() => {
+    if (!capable) return;
+    let live = true;
+    import('./OrbitStage').then(
+      (m) => live && setStage3d(() => m.default),
+      () => live && setUnavailable(true)
+    );
+    return () => {
+      live = false;
+    };
+  }, [capable]);
+
+  if (!capable || unavailable || !Stage3d) {
+    return <OrbitMap sample={sample} filter={filter} onOpen={onOpen} />;
+  }
+  return (
+    <Stage3d
+      sample={sample}
+      filter={filter}
+      onOpen={onOpen}
+      onUnavailable={() => setUnavailable(true)}
+    />
+  );
+}
 
 type View = 'orbit' | 'graph' | 'list';
 const VIEWS: ReadonlyArray<readonly [View, string]> = [
@@ -58,7 +131,7 @@ const asView = (value: string | null): View =>
  * it. Every surface has its own loading, error, 403 and empty state; a function whose backend is not on main says so
  * (see the table in the PR) instead of showing a number.
  */
-export function EstateHub() {
+export function EstateHub({ webgl }: { webgl?: () => boolean } = {}) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const view = asView(params.get('view'));
@@ -151,7 +224,7 @@ export function EstateHub() {
         legend={legend}
       >
         {view === 'orbit' ? (
-          <OrbitMap sample={sample} filter={filter} onOpen={openCi} />
+          <OrbitView sample={sample} filter={filter} onOpen={openCi} webgl={webgl} />
         ) : (
           <GraphMap sample={sample} filter={filter} onOpen={openCi} />
         )}

@@ -25,7 +25,7 @@ Screenshots of the new Dashboard (`/`), the estate hub, light and dark. Same met
 
 ## Notes
 
-- Orbit is static SVG, Graph is Cytoscape (already a dependency), List is a DS `DataTable`. three.js is not used (decision N1, see the PR).
+- Orbit is static SVG in this slice, Graph is Cytoscape (already a dependency), List is a DS `DataTable`. three.js is not used here (decision N1); S2c (HAP-1952, `docs/ux/after-s2c/`) renders the Orbit with three.js as a lazy chunk and keeps this SVG as the fallback.
 - The Stage draws a capped sample (150 CIs and the endpoints of up to 400 relationships) because the tenant-wide topology summary (BW3) is not on `main`. The subtitle says how many CIs and relationships the estate has and how many are drawn.
 - Health, Config drift and Coverage show "Not available yet" and name the missing backend (BW1/BW4, BW5, BW6). No deltas or sparklines: there is no KPI history (BW7). Live changes (BW9) and Top services (BW10) are the same kind of state.
 - The Critical chip is a static chip that says it is not available yet (it needs BW1).

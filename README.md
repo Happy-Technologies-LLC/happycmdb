@@ -5,7 +5,7 @@
 <h1 align="center">HappyCMDB</h1>
 
 <p align="center">
-  Open-source Configuration Management Database (CMDB) with graph-based relationship modeling, AI-powered discovery, and 43 integration connectors.
+  Open-source Configuration Management Database (CMDB) with graph-based relationship modeling, declared business-service mapping and impact analysis, and 43 integration connectors. Automated discovery is built but not enabled; see <a href="docs/service-mapping-and-discovery-status.md">current status</a>.
 </p>
 
 <p align="center">
@@ -16,15 +16,15 @@
 
 ## What Is This
 
-HappyCMDB is an enterprise CMDB platform that discovers, maps, and tracks infrastructure across multi-cloud and on-premise environments. It stores configuration items (CIs) and their relationships in a Neo4j graph database, syncs to a PostgreSQL analytics data mart, and exposes everything via REST and GraphQL APIs.
+HappyCMDB is an enterprise CMDB platform that tracks configuration items and the business services they support. It stores configuration items (CIs) and their relationships in a Neo4j graph database, syncs to a PostgreSQL analytics data mart, and exposes everything via REST and GraphQL APIs. CIs, relationships and service-to-CI mappings are **declared** through the API or portfolio import; as of 2026-12-02 the product does not discover or map infrastructure automatically. See [Service mapping and discovery: current behavior vs target state](docs/service-mapping-and-discovery-status.md).
 
 ### Key Capabilities
 
-- **43 Integration Connectors** (17 TypeScript + 26 JSON declarative) — AWS, Azure, GCP, ServiceNow, Jira, VMware, Kubernetes, SCCM, Datadog, and more
-- **AI-Powered Discovery** — LLM-based infrastructure discovery (Anthropic, OpenAI) with automatic pattern learning that compiles successful discoveries into reusable zero-cost patterns
-- **Graph-Based Relationships** — Neo4j models CI dependencies, hosting, and connectivity for impact analysis and dependency mapping
+- **43 Integration Connectors** (17 TypeScript + 26 JSON declarative) — AWS, Azure, GCP, ServiceNow, Jira, VMware, Kubernetes, SCCM, Datadog, and more. *Current behavior (2026-12-02):* connectors run, but the integration manager discards their output and reports `records_loaded: 0`, so they do not yet load data into the CMDB.
+- **AI Discovery engine** *(built, not wired — 2026-12-02)* — `packages/ai-discovery` (LLM-based discovery, Anthropic/OpenAI, pattern learning) is built and security-tested, but no run path calls it; only the pattern-administration API imports it.
+- **Graph-Based Relationships** — Neo4j stores declared CI dependencies, hosting, and connectivity. Impact analysis follows the declared graph only; the API reports `runtime_blast_radius: "not_established"`.
 - **ITIL v4 + TBM v5 + BSM** — Built-in service management, cost transparency, and business service impact frameworks
-- **Hybrid Discovery** — Network protocols (NMAP, SSH, SNMP, Active Directory) via agents + cloud/SaaS APIs via connectors
+- **Hybrid Discovery** *(built, disabled — 2026-12-02)* — Network protocol workers (NMAP, SSH, Active Directory) are built and unit-tested, but discovery runs and schedules throw `Discovery runs are unavailable until the journaled discovery cutover`. The host agent collects process and network data but has no ingest endpoint to report to.
 - **Unified Credentials** — Protocol-based authentication with encrypted storage and affinity matching
 - **Analytics Data Mart** — PostgreSQL with TimescaleDB for reporting, with ETL pipeline from Neo4j
 - **Event Streaming** — Kafka-based pipeline for real-time CI change processing
@@ -145,11 +145,11 @@ Impact GET/POST routes share the architecture verified-principal (10/min, one ac
 | `packages/common` | Shared types, utilities, logging, validation, security |
 | `packages/database` | Neo4j, PostgreSQL, Redis clients and BullMQ queue manager |
 | `packages/api-server` | REST (Express) + GraphQL (Apollo) API server |
-| `packages/discovery-engine` | Connector orchestration, job routing, enrichment pipeline |
+| `packages/discovery-engine` | Native discovery workers (disabled pending the journaled cutover), connector orchestration, enrichment pipeline |
 | `packages/etl-processor` | Neo4j → PostgreSQL data mart sync, reconciliation |
-| `packages/agent` | Lightweight discovery agent (NMAP, SSH, SNMP) |
+| `packages/agent` | Host agent that collects system, process and network data (NMAP, SSH, SNMP); has no API ingest endpoint yet |
 | `packages/cli` | Command-line interface |
-| `packages/ai-discovery` | LLM-powered discovery with pattern learning |
+| `packages/ai-discovery` | LLM-powered discovery with pattern learning (built; not called by any run path) |
 | `packages/ai-ml-engine` | Anomaly detection, drift detection, impact prediction |
 | `packages/integration-framework` | Base connector framework, auth adapters, registry |
 | `packages/data-mapper` | Field mapping and transformation engine |

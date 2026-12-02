@@ -4,7 +4,7 @@ layout: home
 hero:
   name: HappyCMDB
   text: Open-Source Enterprise CMDB
-  tagline: Graph-powered Configuration Management Database for multi-cloud infrastructure discovery and dependency mapping
+  tagline: Graph-powered Configuration Management Database for declared service-to-CI mapping and dependency impact analysis. Automated discovery is built but not yet enabled.
   image:
     src: /logos/happycmdb-logo.svg
     alt: HappyCMDB
@@ -21,8 +21,8 @@ hero:
 
 features:
   - icon: 🔍
-    title: Multi-Cloud Discovery
-    details: Agentless discovery across AWS, Azure, and GCP. Automatically map your entire infrastructure with support for EC2, RDS, VMs, containers, and more.
+    title: Multi-Cloud Discovery (built, not enabled)
+    details: Discovery workers and connectors for AWS, Azure, and GCP are built, but as of 2026-12-02 discovery runs are disabled until the journaled discovery cutover and connector output is not yet persisted. CIs and relationships are declared through the API or import today.
     link: /getting-started/discovery-guide
     linkText: Discovery Guide
 
@@ -40,7 +40,7 @@ features:
 
   - icon: ⚡
     title: Real-Time Processing
-    details: BullMQ-powered job orchestration with Redis backend for high-performance discovery, ETL, and data synchronization workflows.
+    details: BullMQ-powered job orchestration with Redis backend for ETL and data synchronization workflows. Discovery queues currently only scrub legacy payloads.
     link: /components/bullmq
     linkText: Job Scheduling
 
@@ -81,16 +81,16 @@ HappyCMDB is a modern, open-source Configuration Management Database designed fo
 
 ### Built for Modern Infrastructure
 
-- **Multi-Cloud Native**: First-class support for AWS, Azure, and GCP with agentless discovery
+- **Multi-Cloud Native (target)**: Discovery workers and connectors for AWS, Azure, and GCP exist but are not enabled; see [current status](../../docs/service-mapping-and-discovery-status.md)
 - **Graph-First Design**: Neo4j Community Edition for powerful relationship queries
 - **Microservices Architecture**: Scalable, maintainable, and cloud-ready from day one
 - **100% Open Source**: MIT licensed with transparent development and community-driven roadmap
 
 ### Key Use Cases
 
-- **Infrastructure Discovery**: Automatically discover and catalog all configuration items across cloud providers
-- **Dependency Mapping**: Visualize application dependencies and infrastructure relationships
-- **Impact Analysis**: Understand the blast radius of changes before making them
+- **Infrastructure Discovery (not yet available, 2026-12-02)**: Native and AI discovery are built but disabled or not wired; connector output is not yet loaded into the CMDB. Today CIs are declared through the API or portfolio import
+- **Dependency Mapping (declared)**: Visualize and query declared application dependencies and infrastructure relationships; no relationship is discovered automatically
+- **Impact Analysis (declared graph)**: Follow the declared graph to see which CIs and business services are reachable from a change. The API reports `runtime_blast_radius: "not_established"`; reachability is not a runtime blast radius
 - **Compliance Reporting**: Track configuration changes and maintain audit trails
 - **Cost Optimization**: Identify unused resources and optimize cloud spend
 - **Disaster Recovery**: Document dependencies for faster recovery planning

@@ -2,6 +2,8 @@
 
 The Business Service Mapping (BSM) Impact Engine is a comprehensive analysis framework that calculates business impact, financial risk, and blast radius for IT infrastructure and business services. It provides automated business criticality classification, revenue impact modeling, and compliance risk assessment to support data-driven decision making.
 
+> **Status (2026-12-02, Observed at `d4aec907`): library only; blast radius is declared-graph reachability, not runtime.** `packages/api-server/src/__tests__/hp1-s4a-graph-write-inventory.test.ts:12` lists `bsm-impact-engine` as `LIBRARY_ONLY` ("library with no deployable importer"). The mounted impact reads (`/cis/:id/impact`, `/cis/:id/dependencies`, `/impact/graph/:rootCiId`, `/business-services/:id/context`) use the declared graph and report `basis: "declared_graph_reachability"` and `runtime_blast_radius: "not_established"` (`packages/api-server/src/rest/impact-envelope.ts:29-30`). "Blast radius" below means dependency reachability over declared relationships; nothing observes runtime traffic. The "Discovery systems" integration described below is a target, since discovery is disabled. See [current behavior vs target state](../../../docs/service-mapping-and-discovery-status.md).
+
 ## Overview
 
 The BSM Impact Engine transforms technical infrastructure data into business intelligence by:
@@ -1388,4 +1390,4 @@ const updatedService = await updateBusinessService(businessService.id, {
 **Last Updated**: 2025-11-06
 **Maintainer**: HappyCMDB Team
 **Package Version**: 3.0.0
-**Status**: Production-Ready
+**Status**: Library with no deployable importer as of 2026-12-02 (see the status note at the top of this page)

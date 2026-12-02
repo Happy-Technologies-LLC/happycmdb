@@ -84,7 +84,7 @@ HappyCMDB is a modern, open-source Configuration Management Database designed fo
 - **Multi-Cloud Native (target)**: Discovery workers and connectors for AWS, Azure, and GCP exist but are not enabled; see [current status](../../docs/service-mapping-and-discovery-status.md)
 - **Graph-First Design**: Neo4j Community Edition for powerful relationship queries
 - **Microservices Architecture**: Scalable, maintainable, and cloud-ready from day one
-- **100% Open Source**: MIT licensed with transparent development and community-driven roadmap
+- **100% Open Source**: Apache 2.0 licensed with transparent development and community-driven roadmap
 
 ### Key Use Cases
 
@@ -154,7 +154,7 @@ This documentation is designed for:
 
 ## License
 
-HappyCMDB is released under the [MIT License](https://github.com/happycmdb/happycmdb/blob/main/LICENSE). All components are 100% open source.
+HappyCMDB is released under the [Apache License 2.0](https://github.com/Happy-Technologies-LLC/happycmdb/blob/main/LICENSE). All components are 100% open source.
 
 ---
 

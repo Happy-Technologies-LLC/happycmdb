@@ -18,7 +18,7 @@
     "lint:ds": "node scripts/ds-adherence.mjs",
     "check:ds-tokens": "node scripts/check-ds-tokens.mjs",
     "ds-share": "node scripts/ds-share.mjs",
-    "test:scripts": "node --test scripts/ds-gates.node-test.mjs"
+    "test:scripts": "node --test scripts/ds-gates.node-test.mjs scripts/stage-tokens.node-test.mjs"
   },
   "dependencies": {
     "@apollo/client": "^3.8.8",

@@ -4,6 +4,8 @@
 
 The HappyCMDB Connector Framework is a plugin-based architecture that enables dynamic integration with external systems for data discovery, synchronization, and management. Introduced in v2.0, it replaces the v1.0 ad-hoc discovery workers with a standardized, scalable integration platform.
 
+> **Status (2026-12-02, Observed at `d4aec907`):** connectors run, but their output is not persisted. `BaseConnector.run()` returns `Promise<void>` (`packages/integration-framework/src/core/base-connector.ts:262`), `IntegrationManager` discards it and reports hard-coded `records_loaded: 0` (`packages/integration-framework/src/core/integration-manager.ts:195-207`), so a completed run does not mean records reached the CMDB. See [current behavior vs target state](../../../docs/service-mapping-and-discovery-status.md).
+
 ### R-CRED-2 organization and credential-reference boundary
 
 Connector configuration/run APIs require an authenticated, freshly verified organization; foreign identifiers return the same 404 as missing identifiers. The `connection`, `options` and resource configuration fields are write-only. An independent platform-admin marker permits explicit access to historical NULL-organization rows; ordinary tenant admins do not inherit that authority. The standalone integration hub defaults to the platform operator's own organization for name routes and requires `?legacy=true` to select a historical same-named row. Legacy rows never auto-run.

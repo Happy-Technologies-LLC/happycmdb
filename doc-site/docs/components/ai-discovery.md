@@ -2,6 +2,8 @@
 
 **AI Discovery** is HappyCMDB's intelligent infrastructure discovery system that uses Large Language Models (LLMs) to automatically discover, identify, and classify configuration items without predefined connectors.
 
+> **Status (2026-12-02, Observed at `d4aec907`): built and security-tested, but not wired into any run path.** Only `packages/api-server/src/rest/controllers/ai-pattern.controller.ts` imports `@cmdb/ai-discovery`, for pattern administration; nothing starts an AI discovery session, and native discovery runs are disabled (`packages/discovery-engine/src/orchestrator/discovery-orchestrator.ts:37`). Read the rest of this page as the **target** design. See [current behavior vs target state](../../../docs/service-mapping-and-discovery-status.md).
+
 ## Overview
 
 Traditional discovery requires writing custom connectors for each target system. AI Discovery eliminates this limitation by using LLMs to understand and extract infrastructure information on-the-fly. The system learns from successful discoveries and compiles them into reusable patterns for faster execution.

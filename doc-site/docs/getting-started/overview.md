@@ -6,11 +6,12 @@ Welcome to HappyCMDB! This guide will help you get started with installation, co
 
 HappyCMDB is an open-source enterprise Configuration Management Database (CMDB) built for modern cloud infrastructure. It provides:
 
-- Automated multi-cloud discovery (AWS, Azure, GCP)
-- Graph-based relationship mapping using Neo4j
+- Declared business-service mapping and dependency impact analysis over a Neo4j graph (CIs, relationships and service-to-CI mappings are entered through the API or import)
+- Multi-cloud discovery workers and connectors (AWS, Azure, GCP) that are built but **not yet enabled**: as of 2026-12-02 discovery runs are disabled and connector output is not persisted. See [current status](../../../docs/service-mapping-and-discovery-status.md)
+- Graph-based relationship storage using Neo4j
 - Advanced analytics with PostgreSQL data mart
 - REST and GraphQL APIs
-- Real-time job processing with BullMQ
+- Job processing with BullMQ for ETL and data synchronization
 
 ## Prerequisites
 

@@ -10,6 +10,8 @@ Discovery Agents register capabilities and public-network reachability for organ
 > [the fail-closed cutover](../../../docs/discovery-egress-agent-registry-design.md)
 > for the current egress and organization-scope contract.
 
+> **Reporting status (2026-12-02, Observed at `d4aec907`):** the host agent (`packages/agent`) collects system, process and network data (`ss -tunap` or `netstat`, `collectors/network.collector.ts:131`) and posts to `CMDB_API_URL`, default `/api/agent/report` (`packages/agent/src/index.ts:195`). The API server has no such route, so collected data is not ingested. The `/api/v1/agents/*` routes only register, heartbeat, find, list, read and delete agents (`packages/api-server/src/rest/routes/discovery-agent.routes.ts:116-148`). See [current behavior vs target state](../../../docs/service-mapping-and-discovery-status.md).
+
 ## Key Features
 
 - **Public Network Reachability** - Match agents to validated public target ranges

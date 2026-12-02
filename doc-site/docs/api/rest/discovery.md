@@ -273,6 +273,8 @@ curl -X POST http://localhost:3000/api/v1/credentials/cred-123-abc/test \
 
 Manage reusable discovery configurations with scheduling.
 
+> **Status (2026-12-02, Observed at `d4aec907`):** discovery runs and schedules are disabled. The orchestrator throws `Discovery runs are unavailable until the journaled discovery cutover` for run and schedule operations (`packages/discovery-engine/src/orchestrator/discovery-orchestrator.ts:37-49`). Treat the run, schedule and job examples below as the **target** contract; the sample `queued` responses do not mean a discovery will execute. See [current behavior vs target state](../../../../docs/service-mapping-and-discovery-status.md).
+
 ### Create Definition
 
 Create a new discovery definition.

@@ -4,7 +4,7 @@
 // jsdom has no WebGL: the three.js renderer is a stub scene behind the real OrbitStage, the real picking and the real
 // lazy import. The stub records what it was asked to draw.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { ORBIT_VIEWBOX, buildSample, orbitLayout } from '@/lib/estate';
 import type { OrbitScene, OrbitSceneFactory } from './OrbitStage';
@@ -34,20 +34,23 @@ const sample = buildSample(
 const positions = orbitLayout(sample.nodes);
 
 interface StubScene extends OrbitScene {
-  calls: { update: unknown[]; resize: number[][]; render: (string | null)[]; disposed: number };
+  calls: { update: unknown[]; resize: number[][]; render: (string | null)[]; retheme: number; disposed: number };
 }
 function stubScene(): StubScene {
   const calls = {
     update: [] as unknown[],
     resize: [] as number[][],
     render: [] as (string | null)[],
+    retheme: 0,
     disposed: 0,
   };
   return {
     calls,
     update: (m) => calls.update.push(m),
     resize: (w, h) => calls.resize.push([w, h]),
-    retheme: () => undefined,
+    retheme: () => {
+      calls.retheme += 1;
+    },
     render: (hovered) => calls.render.push(hovered),
     dispose: () => {
       calls.disposed += 1;
@@ -55,12 +58,14 @@ function stubScene(): StubScene {
   };
 }
 
-// A container exactly the size of the viewBox: one CSS pixel per viewBox unit, so a dot is where the layout says.
+// A container exactly the size of the viewBox, at a page offset: one CSS pixel per viewBox unit, so a dot is where the
+// layout says once the offset is taken off the pointer.
+const OFFSET = { x: 40, y: 25 };
 const RECT = {
-  x: 0,
-  y: 0,
-  left: 0,
-  top: 0,
+  x: OFFSET.x,
+  y: OFFSET.y,
+  left: OFFSET.x,
+  top: OFFSET.y,
   right: 0,
   bottom: 0,
   ...ORBIT_VIEWBOX,
@@ -90,7 +95,7 @@ const mount = (over: Partial<ComponentProps<typeof OrbitView>> = {}) => {
 const dotAt = (id: string) => {
   const p = positions.get(id);
   if (!p) throw new Error(`no position for ${id}`);
-  return { clientX: p.x, clientY: p.y };
+  return { clientX: OFFSET.x + p.x, clientY: OFFSET.y + p.y };
 };
 
 describe('orbit view: renderer selection', () => {
@@ -140,7 +145,7 @@ describe('orbit view: the canvas orbit', () => {
     fireEvent.click(canvas, dotAt('db-1'));
     expect(onOpen).toHaveBeenCalledTimes(1);
     expect(onOpen).toHaveBeenCalledWith('db-1');
-    fireEvent.click(canvas, { clientX: 5, clientY: 5 });
+    fireEvent.click(canvas, { clientX: OFFSET.x + 5, clientY: OFFSET.y + 5 });
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
@@ -185,5 +190,77 @@ describe('orbit view: the canvas orbit', () => {
     await screen.findByRole('img');
     cleanup();
     expect(scenes[0].calls.disposed).toBe(1);
+  });
+});
+
+describe('orbit view: keyboard access on the canvas orbit (ME16)', () => {
+  const dots = async () => {
+    await screen.findByRole('img');
+    return screen.getByRole('group', { name: 'Orbit view of the estate, keyboard dots' });
+  };
+
+  it('puts one focusable button per dot over the canvas, named like the SVG orbit dots', async () => {
+    mount();
+    const group = await dots();
+    const buttons = within(group).getAllByRole('button');
+    expect(buttons.map((b) => b.getAttribute('aria-label')).sort()).toEqual([
+      'checkout, service',
+      'host-1, server',
+      'orders-db, database',
+      'payments-api, application',
+    ]);
+    for (const b of buttons) expect(b).toHaveAttribute('tabindex', '0');
+  });
+
+  it('opens the CI on Enter, on Space, and on an assistive-technology click, but not on other keys', async () => {
+    const onOpen = mount();
+    await dots();
+    const button = screen.getByRole('button', { name: 'orders-db, database' });
+    fireEvent.keyDown(button, { key: 'Enter' });
+    fireEvent.keyDown(button, { key: ' ' });
+    fireEvent.click(button);
+    expect(onOpen.mock.calls).toEqual([['db-1'], ['db-1'], ['db-1']]);
+    fireEvent.keyDown(button, { key: 'a' });
+    expect(onOpen).toHaveBeenCalledTimes(3);
+  });
+
+  it('highlights the focused dot on the canvas and clears it on blur', async () => {
+    mount();
+    await dots();
+    const s = scenes[0];
+    const before = s.calls.render.length;
+    const button = screen.getByRole('button', { name: 'payments-api, application' });
+    fireEvent.focus(button);
+    fireEvent.blur(button);
+    expect(s.calls.render.slice(before)).toEqual(['app-1', null]);
+  });
+
+  it('leaves clicks to the canvas: the dots do not take the pointer', async () => {
+    mount();
+    const group = await dots();
+    expect(group.closest('svg')).toHaveStyle({ pointerEvents: 'none' });
+  });
+});
+
+describe('orbit view: theme change', () => {
+  it('re-reads the tokens and draws again when data-theme changes above the canvas', async () => {
+    const host = document.createElement('div');
+    host.setAttribute('data-theme', 'light');
+    document.body.append(host);
+    try {
+      render(
+        <OrbitView sample={sample} filter={null} onOpen={vi.fn()} webgl={() => true} />,
+        { container: host }
+      );
+      await screen.findByRole('img');
+      const s = scenes[0];
+      expect(s.calls.retheme).toBe(0);
+      const before = s.calls.render.length;
+      host.setAttribute('data-theme', 'dark');
+      await waitFor(() => expect(s.calls.retheme).toBe(1));
+      expect(s.calls.render.length).toBe(before + 1);
+    } finally {
+      host.remove();
+    }
   });
 });

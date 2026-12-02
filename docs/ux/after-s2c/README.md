@@ -21,8 +21,9 @@ loaded, the static SVG Orbit from S2 renders instead, unchanged. The Graph (Cyto
   (`/cis/:id`).
 - Rendering is on demand: mount, resize, hover change, filter change and theme change. There is no animation loop and
   nothing moves, so `prefers-reduced-motion` has nothing to switch off.
-- The canvas has no focusable nodes (as the Graph). The List view is the keyboard path; the SVG fallback keeps its
-  per-dot buttons. Hovering a dot shows its name as the native tooltip.
+- Keyboard access (ME16) is kept on the canvas: a transparent SVG over it holds one `role="button"` per dot (same
+  slice fit, no pointer events), Tab reaches each, Enter or Space opens the CI, and a focused dot is drawn with the
+  hover ring. The SVG fallback keeps its own per-dot buttons. Hovering a dot shows its name as the native tooltip.
 
 ## Screenshots
 

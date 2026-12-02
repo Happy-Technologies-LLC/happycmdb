@@ -25,6 +25,7 @@ import {
   CATEGORY_ORDER,
   ORBIT_CENTER,
   ORBIT_RINGS,
+  ORBIT_VIEWBOX,
   isDimmed,
   orbitLayout,
   type Category,
@@ -243,8 +244,8 @@ export const createThreeScene: OrbitSceneFactory = (canvas, tokens) => {
 /**
  * HAP-1952 (N1 option a): the orbit as a three.js canvas on the Stage background, the same dots and rings as the SVG
  * orbit. A click or hover is a hit test over the 2-D layout (`pickNode`), the canvas is drawn on mount, resize, hover,
- * filter and theme changes only, and nothing animates, so `prefers-reduced-motion` has nothing to switch off. The
- * canvas has no focusable nodes: the List view is the keyboard path (as on the Graph). `onUnavailable` fires when
+ * filter and theme changes only, and nothing animates, so `prefers-reduced-motion` has nothing to switch off. Keyboard
+ * access (ME16) is a transparent SVG of per-dot buttons over the canvas. `onUnavailable` fires when
  * WebGL cannot start or the context is lost, and the hub then shows the SVG orbit.
  */
 export default function OrbitStage({
@@ -346,17 +347,57 @@ export default function OrbitStage({
   };
 
   return (
-    <canvas
-      ref={canvas}
-      role="img"
-      aria-label="Orbit view of the estate. Use the List view for keyboard access."
-      className="block h-full w-full"
-      onPointerMove={(event) => hoverOver(pick(event))}
-      onPointerLeave={() => hoverOver(null)}
-      onClick={(event) => {
-        const id = pick(event);
-        if (id) open.current(id);
-      }}
-    />
+    <div className="relative h-full w-full">
+      <canvas
+        ref={canvas}
+        role="img"
+        aria-label="Orbit view of the estate"
+        className="block h-full w-full"
+        onPointerMove={(event) => hoverOver(pick(event))}
+        onPointerLeave={() => hoverOver(null)}
+        onClick={(event) => {
+          const id = pick(event);
+          if (id) open.current(id);
+        }}
+      />
+      {/* ME16: the same per-dot buttons as the SVG orbit, transparent, over the canvas with the same slice fit. They
+          take no pointer (the canvas picks), a focused one is drawn with the hover ring, Enter, Space or an
+          assistive-technology click opens the CI. */}
+      <svg
+        role="group"
+        aria-label="Orbit view of the estate, keyboard dots"
+        viewBox={`0 0 ${ORBIT_VIEWBOX.width} ${ORBIT_VIEWBOX.height}`}
+        preserveAspectRatio="xMidYMid slice"
+        className="absolute inset-0 h-full w-full"
+        style={{ pointerEvents: 'none' }}
+      >
+        {sample.nodes.map((n) => {
+          const p = positions.get(n.id);
+          if (!p) return null;
+          const openIt = () => open.current(n.id);
+          return (
+            <g
+              key={n.id}
+              role="button"
+              tabIndex={0}
+              aria-label={`${n.name}, ${n.type}`}
+              data-ci={n.id}
+              className="outline-none"
+              onClick={openIt}
+              onFocus={() => hoverOver(n.id)}
+              onBlur={() => hoverOver(null)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  openIt();
+                }
+              }}
+            >
+              <circle cx={p.x} cy={p.y} r={p.r} fill="transparent" />
+            </g>
+          );
+        })}
+      </svg>
+    </div>
   );
 }

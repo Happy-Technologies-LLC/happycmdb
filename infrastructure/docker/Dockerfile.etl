@@ -1,6 +1,6 @@
 # Production Docker image for ETL Processor
 # Assumes packages are already built (dist folders exist)
-FROM node:20-alpine
+FROM node:24-alpine
 
 # Install dumb-init for proper signal handling
 RUN apk add --no-cache dumb-init curl
@@ -39,4 +39,4 @@ HEALTHCHECK --interval=60s --timeout=10s --start-period=30s --retries=3 \
 ENTRYPOINT ["dumb-init", "--"]
 
 # Start the ETL processor
-CMD ["node", "packages/etl-processor/dist/index.js"]
+CMD ["node", "--require", "./packages/common/dist/tls-preload.js", "packages/etl-processor/dist/index.js"]

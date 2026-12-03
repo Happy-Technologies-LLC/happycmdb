@@ -39,6 +39,14 @@ if grep -q "Cannot find module" <<<"$logs"; then
   echo "FAIL: a module is missing from the production image" >&2; exit 1
 fi
 
+# HAP-3281: the service CMD loads the TLS key-exchange preload, and the image's own runtime (Node 24, OpenSSL >= 3.5)
+# accepts the default group list: the preload throws at start-up on a list OpenSSL cannot use.
+docker inspect -f '{{json .Config.Cmd}}' "$image" | grep -q '"--require","./packages/common/dist/tls-preload.js"' \
+  || { echo "FAIL: the image CMD does not --require the tls-preload module" >&2; exit 1; }
+groups=$(docker run --rm --entrypoint node "$image" --require ./packages/common/dist/tls-preload.js -e "console.log(require('tls').DEFAULT_ECDH_CURVE)")
+[ "$groups" = "MLKEM1024:X25519MLKEM768:X25519" ] || { echo "FAIL: default TLS groups are '$groups'" >&2; exit 1; }
+echo "tls-preload: CMD loads it; default groups $groups"
+
 echo "pruned tree: no devDependencies, no test dirs; migrations and connector.json files kept"
 docker run --rm --entrypoint sh "$image" -c '
   set -eu

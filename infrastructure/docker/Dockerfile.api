@@ -1,5 +1,5 @@
 # Production Dockerfile for API Server
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 
 # Install build dependencies
 RUN apk add --no-cache python3 make g++ git
@@ -128,7 +128,7 @@ RUN npm prune --omit=dev && \
     rm -rf packages/*/tests
 
 # Production stage
-FROM node:20-alpine
+FROM node:24-alpine
 
 # Install runtime dependencies (including nmap for network discovery)
 RUN apk add --no-cache dumb-init curl nmap nmap-scripts
@@ -171,5 +171,5 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
 # Use dumb-init to handle signals properly
 ENTRYPOINT ["dumb-init", "--"]
 
-# Start the API server
-CMD ["node", "packages/api-server/dist/index.js"]
+# Start the API server. --require loads the TLS key-exchange preload (HAP-3281, PQC phase C) before any network code.
+CMD ["node", "--require", "./packages/common/dist/tls-preload.js", "packages/api-server/dist/index.js"]

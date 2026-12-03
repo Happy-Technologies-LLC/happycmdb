@@ -1,5 +1,5 @@
 # Production Dockerfile for Web UI
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 
 WORKDIR /app
 
@@ -20,8 +20,9 @@ COPY web-ui ./web-ui
 # Build production bundle
 RUN npm run build --workspace=web-ui
 
-# Production stage with nginx
-FROM nginx:1.25-alpine
+# Production stage with nginx. OpenSSL must be >= 3.5 for the ML-KEM groups in ssl_ecdh_curve (HAP-3281);
+# the nginx-config-test CI job asserts it with `nginx -V` and probes the handshake.
+FROM nginx:1.29-alpine
 
 # Install dumb-init for proper signal handling
 RUN apk add --no-cache dumb-init

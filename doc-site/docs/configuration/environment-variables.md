@@ -248,6 +248,25 @@ that account's logins until the window passes, the real user's included. When th
 login and password change fail closed with a fixed `503` (`Cache-Control: no-store`) before any credential check;
 the refresh limiter fails open. Store errors are logged by error class and code only.
 
+## TLS Key-Exchange Groups (PQC)
+
+Every Node service image runs `node --require ./packages/common/dist/tls-preload.js ...` (HAP-3281, PQC phase C). The preload sets `tls.DEFAULT_ECDH_CURVE`, which `https`, axios, `pg`, `ioredis`, `neo4j-driver` and global `fetch` inherit. Without it Node's OpenSSL offers its stock group list, which has no `MLKEM1024`, so a MLKEM1024-only peer fails the handshake.
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `TLS_GROUPS` | No | `MLKEM1024:X25519MLKEM768:X25519` | Colon-separated key-exchange groups, preference order. Empty means the default. A list the runtime's OpenSSL cannot use stops the process at start-up |
+
+The default keeps the classical fallbacks because these services also call third-party APIs. A client or server whose both ends are ours should pass `ecdhCurve: 'MLKEM1024'` explicitly instead of relying on the process default.
+
+The web proxy (`infrastructure/docker/nginx.conf`) sets `ssl_ecdh_curve MLKEM1024:X25519MLKEM768:X25519;` and puts AES-256 suites first. It needs an nginx image whose OpenSSL is 3.5 or newer (`Dockerfile.web` uses `nginx:1.29-alpine`). To probe a running proxy:
+
+```bash
+openssl s_client -connect <host>:443 -tls1_3 -groups MLKEM1024   # "Negotiated TLS1.3 group: MLKEM1024"
+openssl s_client -connect <host>:443 -tls1_3 -groups X25519      # classical client still completes
+```
+
+The local `openssl` must be 3.5 or newer. `infrastructure/docker/test-nginx-pqc-groups.sh` runs the same probe inside the nginx image and is a CI gate.
+
 ## Monitoring & Telemetry
 
 | Variable | Required | Default | Description |

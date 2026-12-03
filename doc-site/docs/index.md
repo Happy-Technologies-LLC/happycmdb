@@ -99,7 +99,7 @@ HappyCMDB is a modern, open-source Configuration Management Database designed fo
 
 HappyCMDB is built with modern, proven technologies:
 
-- **Backend**: Node.js 20 LTS + TypeScript 5.x
+- **Backend**: Node.js 24 LTS + TypeScript 5.x
 - **Graph Database**: Neo4j Community Edition (v5.x)
 - **Data Warehouse**: PostgreSQL 15+ with TimescaleDB
 - **Cache & Queue**: Redis 7.x with BullMQ

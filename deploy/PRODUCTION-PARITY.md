@@ -4,7 +4,7 @@ Production behavior is defined by the API and web production Dockerfile stages, 
 
 | Setting | Production reference | Build01 staging | Reason for permitted difference |
 | --- | --- | --- | --- |
-| API runtime | Dockerfile.api production stage: Node 20 Alpine, non-root [0mnodejs[0m, dumb-init; [0mNODE_ENV=production[0m | Same image build and [0mNODE_ENV=production[0m | Identical runtime behavior |
+| API runtime | Dockerfile.api production stage: Node 24 Alpine, non-root nodejs, dumb-init; NODE_ENV=production | Same image build and NODE_ENV=production | Identical runtime behavior |
 | Web runtime | Dockerfile.web production stage: built static React bundle served by non-root nginx, dumb-init | Same production Dockerfile and static nginx server | Production artifact parity |
 | API config | Loader selects environment config and schema defaults; production mode and explicit runtime configuration | Set [0mNODE_ENV=production[0m; explicitly provide config/security env | Avoid development defaults |
 | Authentication | JWT sign and verify both enforce configured issuer and audience; secret is externally supplied | Same issuer/audience and secret-required configuration | Secret differs only |

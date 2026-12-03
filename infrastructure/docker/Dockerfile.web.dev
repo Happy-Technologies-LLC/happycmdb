@@ -1,5 +1,5 @@
 # Simple Dockerfile for Web UI using pre-built artifacts
-FROM nginx:1.25-alpine
+FROM nginx:1.29-alpine
 
 # Install curl for health checks
 RUN apk add --no-cache curl

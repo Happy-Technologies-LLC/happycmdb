@@ -11,6 +11,7 @@
 import { execFile, execFileSync } from 'child_process';
 import fs from 'fs';
 import https from 'https';
+import net from 'net';
 import type { AddressInfo } from 'net';
 import os from 'os';
 import path from 'path';
@@ -31,11 +32,9 @@ const CLIENT = `
 const [mode, port, ca] = process.argv.slice(2);
 const done = (r) => { console.log(JSON.stringify(r)); process.exit(0); };
 const fail = (e) => done({ error: String((e && (e.code || e.message)) || e) });
-if (mode === 'tls' || mode === 'trace') {
+if (mode === 'tls') {
   const s = require('tls').connect({ host: 'localhost', port: +port, ca, servername: 'localhost' }, () =>
     done({ group: s.getEphemeralKeyInfo().name, version: s.getProtocol() }));
-  // 'trace' prints every handshake message to stderr, so the parent can count the ClientHellos it sent.
-  if (mode === 'trace') s.enableTrace();
   s.on('error', fail);
 } else if (mode === 'https') {
   const req = require('https').get({ host: 'localhost', port: +port, ca, path: '/' }, (res) =>
@@ -122,10 +121,10 @@ async function withServer<T>(
 }
 
 function client(
-  mode: 'tls' | 'https' | 'fetch' | 'trace',
+  mode: 'tls' | 'https' | 'fetch',
   port: number,
   opts: { preload: boolean; groups?: string }
-): Promise<ClientResult & { exitCode: number; clientHellos: number }> {
+): Promise<ClientResult & { exitCode: number }> {
   const env: NodeJS.ProcessEnv = {
     PATH: process.env['PATH'],
     NODE_EXTRA_CA_CERTS: path.join(dir, 'cert.pem'),
@@ -147,13 +146,49 @@ function client(
       } catch {
         /* startup failure: no JSON line, stderr carries the reason */
       }
-      resolve({
-        ...parsed,
-        exitCode,
-        clientHellos: (stderr.match(/ClientHello, Length=/g) ?? []).length,
-      });
+      resolve({ ...parsed, exitCode });
     })
   );
+}
+
+// Forwards to `targetPort` and counts the TLS ClientHello records the client sends (handshake record type 22,
+// handshake type 1). Everything after the ServerHello is encrypted (record type 23), so a HelloRetryRequest shows
+// as a second plaintext ClientHello. Every ClientHello here is far below the 16 KiB record limit, so one record
+// holds one.
+async function withClientHelloCount<T>(
+  targetPort: number,
+  run: (proxyPort: number, clientHellos: () => number) => Promise<T>
+): Promise<T> {
+  let count = 0;
+  const sockets = new Set<net.Socket>();
+  const proxy = net.createServer((downstream) => {
+    const upstream = net.connect(targetPort, '127.0.0.1');
+    for (const s of [downstream, upstream]) {
+      sockets.add(s);
+      s.on('error', () => s.destroy());
+      s.on('close', () => {
+        sockets.delete(s);
+        (s === downstream ? upstream : downstream).destroy();
+      });
+    }
+    let pending = Buffer.alloc(0);
+    downstream.on('data', (chunk: Buffer) => {
+      upstream.write(chunk);
+      pending = Buffer.concat([pending, chunk]);
+      while (pending.length >= 6 && pending.length >= 5 + pending.readUInt16BE(3)) {
+        if (pending[0] === 22 && pending[5] === 1) count += 1;
+        pending = pending.subarray(5 + pending.readUInt16BE(3));
+      }
+    });
+    upstream.on('data', (chunk: Buffer) => downstream.write(chunk));
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+  try {
+    return await run((proxy.address() as AddressInfo).port, () => count);
+  } finally {
+    proxy.close();
+    for (const s of sockets) s.destroy();
+  }
 }
 
 describe('tls-preload', () => {
@@ -208,13 +243,20 @@ describe('tls-preload', () => {
   );
 
   // A group without a `*` key-share marker is not sent as a key share, so a server that prefers it answers with a
-  // HelloRetryRequest and the client sends a second ClientHello.
+  // HelloRetryRequest and the client sends a second ClientHello. The count is taken on the wire (see
+  // `withClientHelloCount`), not from the client's `enableTrace()` stderr output: on the GitHub runners that output
+  // yielded 0 ClientHellos for every case, while the same Node build prints it locally.
   it.each(['MLKEM1024', 'X25519MLKEM768', 'X25519'])(
     'a %s-only server completes on the first ClientHello (no HelloRetryRequest round trip)',
     async (group) => {
-      const r = await withServer(group, (port) => client('trace', port, { preload: true }));
+      const { r, clientHellos } = await withServer(group, (port) =>
+        withClientHelloCount(port, async (proxyPort, hellos) => ({
+          r: await client('tls', proxyPort, { preload: true }),
+          clientHellos: hellos,
+        }))
+      );
       expect(r.group).toBe(group);
-      expect(r.clientHellos).toBe(1);
+      expect(clientHellos()).toBe(1);
     }
   );
 

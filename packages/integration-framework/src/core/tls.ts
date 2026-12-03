@@ -39,7 +39,9 @@ function readCaBundleFile(file: string): string {
     let off = 0;
     while (off < buf.length) {
       const n = readSync(fd, buf, off, buf.length - off, off);
-      if (n === 0) break;
+      if (n === 0) {
+        break;
+      }
       off += n;
     }
     return buf.toString('utf8', 0, off);

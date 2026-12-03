@@ -15,7 +15,7 @@ All requirements have been successfully implemented and verified.
 - ✅ Category: `connector`
 - ✅ Version: `1.0.0`
 - ✅ 4 resources: backup_servers, protected_vms, backup_jobs, repositories
-- ✅ Connection schema: enterprise_manager_url, username, password, verify_ssl
+- ✅ Connection schema: enterprise_manager_url, username, password, verify_ssl, ca_bundle
 - ✅ All resources enabled by default
 - ✅ Resource-specific configuration schemas
 - ✅ Extraction strategies with batch sizes and rate limits
@@ -107,7 +107,7 @@ Complete documentation including:
 - ✅ Documented credential structure:
   - `username`: Veeam Enterprise Manager username
   - `password`: Password
-  - `verify_ssl`: Optional SSL verification flag
+  - `verify_ssl` (default true), `ca_bundle`: TLS trust options
 - ✅ Integrated with existing credential system
 
 ## Build Verification
@@ -257,7 +257,7 @@ const connector = new VeeamConnector({
     enterprise_manager_url: 'https://veeam-em.company.com:9398',
     username: 'DOMAIN\\svc-veeam',
     password: process.env.VEEAM_PASSWORD,
-    verify_ssl: false,
+    ca_bundle: '/etc/cmdb/veeam-ca.pem',
   },
   enabled_resources: [
     'backup_servers',

@@ -11,6 +11,7 @@ import axios, { AxiosInstance } from 'axios';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
+  buildConnectorHttpsAgent,
   ConnectorConfiguration,
   ConnectorMetadata,
   TestResult,
@@ -88,9 +89,7 @@ export default class InfobloxConnector extends BaseIntegrationConnector {
         'Accept': 'application/json',
       },
       timeout: 30000,
-      httpsAgent: config.connection['verify_ssl'] === false ?
-        new (require('https').Agent)({ rejectUnauthorized: false }) :
-        undefined,
+      httpsAgent: buildConnectorHttpsAgent(config.connection, 'infoblox'),
     });
   }
 

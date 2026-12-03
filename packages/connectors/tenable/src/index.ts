@@ -11,6 +11,7 @@ import axios, { AxiosInstance } from 'axios';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
+  buildConnectorHttpsAgent,
   ConnectorConfiguration,
   ConnectorMetadata,
   TestResult,
@@ -154,8 +155,6 @@ export default class TenableConnector extends BaseIntegrationConnector {
     this.accessKey = config.connection['access_key'];
     this.secretKey = config.connection['secret_key'];
 
-    const verifySSL = config.connection['verify_ssl'] !== false;
-
     this.client = axios.create({
       baseURL: this.apiUrl,
       headers: {
@@ -164,9 +163,7 @@ export default class TenableConnector extends BaseIntegrationConnector {
         'X-ApiKeys': `accessKey=${this.accessKey}; secretKey=${this.secretKey}`,
       },
       timeout: 60000,
-      httpsAgent: verifySSL ? undefined : new (require('https').Agent)({
-        rejectUnauthorized: false,
-      }),
+      httpsAgent: buildConnectorHttpsAgent(config.connection, 'tenable'),
     });
   }
 

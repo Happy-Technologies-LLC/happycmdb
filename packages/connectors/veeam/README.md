@@ -11,7 +11,7 @@ This connector enables HappyCMDB to discover and manage configuration items (CIs
 - Multi-resource discovery with 4 resource types
 - Session-based authentication with automatic token refresh
 - Relationship inference between backup infrastructure components
-- Support for SSL certificate verification bypass (common for self-signed certs)
+- TLS certificate verification on by default; `ca_bundle` trusts a private CA
 - Comprehensive error handling and retry logic
 
 ## Supported Resources
@@ -51,7 +51,7 @@ This connector enables HappyCMDB to discover and manage configuration items (CIs
   "enterprise_manager_url": "https://veeam-em.company.com:9398",
   "username": "domain\\administrator",
   "password": "your-password",
-  "verify_ssl": false
+  "ca_bundle": "/etc/cmdb/veeam-ca.pem"
 }
 ```
 
@@ -62,7 +62,8 @@ This connector enables HappyCMDB to discover and manage configuration items (CIs
 | `enterprise_manager_url` | string | Yes | - | Veeam Enterprise Manager URL with port (typically 9398) |
 | `username` | string | Yes | - | Username for authentication (can include domain) |
 | `password` | string | Yes | - | Password for authentication |
-| `verify_ssl` | boolean | No | `false` | Verify SSL certificates (set to false for self-signed) |
+| `verify_ssl` | boolean | No | `true` | Verify TLS certificates. `false` disables verification and logs a warning; prefer `ca_bundle` |
+| `ca_bundle` | string | No | - | PEM text or path to a PEM file with the CA that signed the Enterprise Manager certificate (replaces the built-in trust store) |
 
 ### Enabled Resources
 
@@ -165,7 +166,7 @@ const connector = new VeeamConnector({
     enterprise_manager_url: 'https://veeam-em.prod.company.com:9398',
     username: 'DOMAIN\\svc-veeam',
     password: 'secure-password',
-    verify_ssl: false,
+    ca_bundle: '/etc/cmdb/veeam-ca.pem',
   },
   enabled_resources: ['backup_servers', 'protected_vms', 'backup_jobs', 'repositories'],
 });

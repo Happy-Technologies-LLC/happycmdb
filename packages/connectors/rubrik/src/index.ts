@@ -8,10 +8,10 @@
  */
 
 import axios, { AxiosInstance } from 'axios';
-import https from 'https';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
+  buildConnectorHttpsAgent,
   ConnectorConfiguration,
   ConnectorMetadata,
   TestResult,
@@ -126,8 +126,6 @@ export default class RubrikConnector extends BaseIntegrationConnector {
     this.clusterUrl = config.connection['cluster_url'];
     this.apiVersion = config.connection['api_version'] || 'v1';
 
-    const verifySSL = config.connection['verify_ssl'] !== false;
-
     this.client = axios.create({
       baseURL: `${this.clusterUrl}/api/${this.apiVersion}`,
       auth: {
@@ -139,9 +137,7 @@ export default class RubrikConnector extends BaseIntegrationConnector {
         'Accept': 'application/json',
       },
       timeout: 60000,
-      httpsAgent: new https.Agent({
-        rejectUnauthorized: verifySSL,
-      }),
+      httpsAgent: buildConnectorHttpsAgent(config.connection, 'rubrik'),
     });
   }
 

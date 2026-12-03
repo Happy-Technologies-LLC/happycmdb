@@ -537,7 +537,7 @@ docker exec cmdb-api-server printenv | grep -E "(POSTGRES_SSL|NEO4J_SSL)"
 ### 4. TLS Configuration
 
 - **Minimum TLS version**: TLSv1.2 (TLSv1.3 preferred)
-- **Strong cipher suites**: `HIGH:MEDIUM:+3DES:!aNULL` (PostgreSQL)
+- **Strong cipher suites**: `HIGH:!aNULL:!MEDIUM:!3DES` (PostgreSQL)
 - **Disable weak protocols**: No SSLv2, SSLv3, TLSv1.0, TLSv1.1
 - **Enable HSTS**: Force HTTPS for web UI (31536000 seconds)
 

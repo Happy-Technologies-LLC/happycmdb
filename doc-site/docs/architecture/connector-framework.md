@@ -713,8 +713,8 @@ The infoblox, rubrik, tenable and veeam connectors verify the appliance certific
 { "grid_master_url": "https://ipam.corp.example", "ca_bundle": "/etc/cmdb/corp-root-ca.pem" }
 ```
 
-- `ca_bundle` is PEM text or a path to a PEM file. It replaces Node's built-in trust store for that connector, so include every CA in the chain you need. A missing file, or text with no PEM certificate, fails connector creation rather than falling back.
-- `verify_ssl: false` remains as an explicit opt-out and logs a warning each time the connector is created. It also overrides `ca_bundle`.
+- `ca_bundle` is PEM text or a path to a PEM file. It replaces Node's built-in trust store for that connector, so include every CA in the chain you need. A missing file, a path that is not a regular file (device, FIFO, directory), a file over 1 MiB, or text with no PEM certificate fails connector creation rather than falling back.
+- `verify_ssl: false` remains as an explicit opt-out and logs a warning each time the connector is created. The `ca_bundle` is still validated first, so an invalid `ca_bundle` fails connector creation even when `verify_ssl` is `false`; with a valid one, the opt-out ignores it and nothing is verified.
 - The shared implementation is `buildConnectorHttpsAgent` in `@cmdb/integration-framework`; new HTTPS connectors should call it instead of constructing an `https.Agent`.
 
 ### Connector trust boundary

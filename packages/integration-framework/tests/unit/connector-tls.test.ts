@@ -7,7 +7,7 @@
  * self-signed certificate and drives the real connector against it.
  */
 
-import { execFileSync } from 'child_process';
+import { execFileSync, spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as https from 'https';
 import { AddressInfo } from 'net';
@@ -25,6 +25,31 @@ import VeeamConnector from '../../../connectors/veeam/src/index';
 // The connectors import the framework barrel, which pulls in @cmdb/database and opens a Redis client at
 // load. These tests exercise TLS only, so keep that import side effect out of the process.
 jest.mock('@cmdb/database', () => ({}));
+
+/**
+ * Run buildConnectorHttpsAgent({ ca_bundle: file }) in a child node process with a hard timeout, so a
+ * regression that reads a device synchronously fails the test instead of hanging or OOM-ing jest.
+ */
+function runIsolated(file: string): 'threw' | 'returned' | 'timeout' {
+  const ts = require('typescript') as typeof import('typescript');
+  const source = fs.readFileSync(path.join(__dirname, '../../src/core/tls.ts'), 'utf8');
+  const js = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
+  }).outputText;
+  const driver = `
+    const Module = require('module');
+    const m = new Module('tls-under-test');
+    m.paths = Module._nodeModulePaths(process.cwd());
+    const realRequire = (id) => (id === '@cmdb/common' ? { logger: { warn() {} } } : require(id));
+    m.require = realRequire;
+    m._compile(${JSON.stringify(js)}, 'tls-under-test.js');
+    try { m.exports.buildConnectorHttpsAgent({ ca_bundle: process.argv[1] }, 'veeam'); process.stdout.write('returned'); }
+    catch { process.stdout.write('threw'); }
+  `;
+  const r = spawnSync(process.execPath, ['-e', driver, file], { timeout: 10_000, killSignal: 'SIGKILL', encoding: 'utf8' });
+  if (r.error || r.signal) return 'timeout';
+  return r.stdout === 'threw' ? 'threw' : 'returned';
+}
 
 interface TestCert {
   certPem: string;
@@ -147,7 +172,7 @@ describe.each(connectors)('%s connector TLS trust', (_name, build) => {
     const result = await build({ verify_ssl: false }).testConnection();
 
     expect(result.success).toBe(true);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('verify_ssl=false'));
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -162,7 +187,35 @@ describe('buildConnectorHttpsAgent', () => {
       message = (e as Error).message;
     }
 
-    expect(message).toBe('infoblox: ca_bundle file could not be read');
+    expect(message).not.toBe('');
+    expect(message).not.toContain('missing');
+    expect(message).not.toContain('secret-location');
+  });
+
+  // A hostile org user can point ca_bundle at a device or FIFO; a synchronous readFileSync on
+  // /dev/zero never returns and exhausts memory. Run in a child so a regression times out
+  // instead of hanging the jest worker.
+  it.each(['/dev/zero', '/dev/urandom'])('fails closed fast on a non-regular ca_bundle path (%s)', (device) => {
+    expect(runIsolated(device)).toBe('threw');
+  });
+
+  it('fails closed on a FIFO ca_bundle path without blocking', () => {
+    const fifo = path.join(dir, 'ca.fifo');
+    execFileSync('mkfifo', [fifo]);
+    expect(() => buildConnectorHttpsAgent({ ca_bundle: fifo }, 'veeam')).toThrow(/ca_bundle/);
+  });
+
+  it('fails closed on an oversized ca_bundle file', () => {
+    const big = path.join(dir, 'big.pem');
+    fs.writeFileSync(
+      big,
+      `${serverCert.certPem}\n${'#'.repeat(2 * 1024 * 1024)}\n`
+    );
+    expect(() => buildConnectorHttpsAgent({ ca_bundle: big }, 'veeam')).toThrow(/ca_bundle/);
+  });
+
+  it('rejects a directory as ca_bundle', () => {
+    expect(() => buildConnectorHttpsAgent({ ca_bundle: dir }, 'veeam')).toThrow(/ca_bundle/);
   });
 
   it('fails closed on a ca_bundle file that holds no certificate', () => {

@@ -1,6 +1,6 @@
 # Lightweight build for Agent
 # Using single-stage build since agent is lightweight
-FROM node:20-alpine
+FROM node:24-alpine
 
 # Install runtime dependencies
 RUN apk add --no-cache \
@@ -60,4 +60,4 @@ ENTRYPOINT ["dumb-init", "--"]
 
 # Start the agent
 # Note: Update path when agent package exists
-CMD ["node", "packages/agent/dist/index.js"]
+CMD ["node", "--require", "./packages/common/dist/tls-preload.js", "packages/agent/dist/index.js"]

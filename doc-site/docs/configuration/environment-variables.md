@@ -248,6 +248,26 @@ that account's logins until the window passes, the real user's included. When th
 login and password change fail closed with a fixed `503` (`Cache-Control: no-store`) before any credential check;
 the refresh limiter fails open. Store errors are logged by error class and code only.
 
+## TLS Key-Exchange Groups (PQC)
+
+Every Node service image runs `node --require ./packages/common/dist/tls-preload.js ...` (HAP-3281, PQC phase C). The preload sets `tls.DEFAULT_ECDH_CURVE`, which `https`, axios, `pg`, `ioredis`, `neo4j-driver` and global `fetch` inherit. Without it Node's OpenSSL offers its stock group list, which has no `MLKEM1024`, so a MLKEM1024-only peer fails the handshake.
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `TLS_GROUPS` | No | `*MLKEM1024:*X25519MLKEM768:*X25519:P-256:P-384` | Colon-separated key-exchange groups, preference order. A leading `*` also sends that group's key share in the first ClientHello. Empty means the default. A list the runtime's OpenSSL cannot use stops the process at start-up |
+
+The default keeps the classical fallbacks (X25519, P-256, P-384) because these services also call third-party APIs: NIST-curve-only (FIPS) servers and TLS 1.2 servers with an ECDSA certificate need P-256 or P-384. The three `*`-marked groups are the ones a server is likely to pick, so those handshakes need no HelloRetryRequest round trip; a P-256/P-384-only server costs one. A client or server whose both ends are ours should pass `ecdhCurve: 'MLKEM1024'` explicitly instead of relying on the process default.
+
+The web proxy (`infrastructure/docker/nginx.conf`) sets `ssl_ecdh_curve MLKEM1024:X25519MLKEM768:X25519:P-256:P-384;` and puts AES-256 suites first. It needs an nginx image whose OpenSSL is 3.5 or newer (`Dockerfile.web` uses `nginx:1.29-alpine`). To probe a running proxy:
+
+```bash
+openssl s_client -connect <host>:443 -tls1_3 -groups MLKEM1024   # "Negotiated TLS1.3 group: MLKEM1024"
+openssl s_client -connect <host>:443 -tls1_3 -groups X25519      # classical client still completes
+openssl s_client -connect <host>:443 -tls1_3 -groups P-256       # NIST-only (FIPS) client still completes
+```
+
+The local `openssl` must be 3.5 or newer. `infrastructure/docker/test-nginx-pqc-groups.sh` runs the same probe inside the nginx image and is a CI gate.
+
 ## Monitoring & Telemetry
 
 | Variable | Required | Default | Description |

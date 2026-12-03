@@ -210,7 +210,7 @@ services:
       POSTGRES_SSL_CA_FILE: ${POSTGRES_SSL_CA_FILE:-}
     volumes:
       - ${POSTGRES_TLS_DIR:-./postgres-tls-off}:/tls:ro
-    command: ["node", "packages/database/dist/postgres/run-migrations.js", "/app/packages/database/src/postgres/migrations"]
+    command: ["node", "--require", "./packages/common/dist/tls-preload.js", "packages/database/dist/postgres/run-migrations.js", "/app/packages/database/src/postgres/migrations"]
     restart: "no"
 
   web-ui:

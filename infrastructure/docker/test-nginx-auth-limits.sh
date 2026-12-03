@@ -22,7 +22,7 @@
 set -euo pipefail
 
 conf=$(realpath "${1:-$(dirname "$0")/nginx.conf}")
-image=${NGINX_IMAGE:-nginx:1.25-alpine}
+image=${NGINX_IMAGE:-nginx:1.29-alpine}
 run_id="hap1818-$$-$RANDOM"
 net="$run_id-net"
 stub="$run_id-stub"

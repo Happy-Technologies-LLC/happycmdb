@@ -27,7 +27,7 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [22.x]
+        node-version: [24.x]
 
     steps:
       - name: Checkout code
@@ -110,7 +110,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: 'npm'
       - name: Install dependencies
         run: npm ci
@@ -153,7 +153,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: 'npm'
       - name: Install dependencies
         run: npm ci
@@ -174,7 +174,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: 'npm'
       - name: Install dependencies
         run: npm ci
@@ -197,9 +197,9 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: 'npm'
-      # npm 12.2.0 requires node ^22.22.2 || ^24.15.0 || >=26.0.0; 22.x resolves to the latest 22.
+      # npm 12.2.0 requires node ^22.22.2 || ^24.15.0 || >=26.0.0; 24.x resolves to the latest 24.
       - name: Install npm 12.2.0
         run: |
           npm install -g npm@12.2.0
@@ -237,7 +237,7 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [22.x]
+        node-version: [24.x]
 
     steps:
       - name: Checkout code
@@ -304,11 +304,11 @@ jobs:
           if [ -n "$changed" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "run=false" >> "$GITHUB_OUTPUT"; fi
           printf 'Relevant changes:\n%s\n' "${changed:-<none>}"
 
-      - name: Setup Node.js 22.x
+      - name: Setup Node.js 24.x
         if: steps.scope.outputs.run == 'true'
         uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: 'npm'
 
       - name: Install dependencies
@@ -380,7 +380,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: npm
       - name: Fail-before on PR bases predating HP1-S1
         run: |
@@ -418,7 +418,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: npm
       - name: Fail-before on base ACL (expected permission assertion failure)
         run: |
@@ -464,7 +464,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: npm
       - name: Fail-before on post-79 base ACL
         run: |
@@ -510,7 +510,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: npm
       - name: Fail-before on merged HAP-644 ACL
         run: |
@@ -556,7 +556,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: npm
       - name: Fail-before on the PUBLIC view grant
         run: |
@@ -603,7 +603,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: npm
       - name: Fail-before without the journal read grant (044)
         run: |
@@ -654,7 +654,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: npm
       - name: Fail-before without the cmdb_app grants (045)
         run: |
@@ -702,7 +702,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: 'npm'
       - name: Install dependencies
         run: npm ci
@@ -723,7 +723,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
       - name: Prove opt-in profile and migrate disposable empty Postgres
         run: bash deploy/test-staging-migrations.sh
 
@@ -737,7 +737,7 @@ jobs:
     permissions:
       contents: read # HAP-1844: checkout and docker only; no checks/pull-requests write
     env:
-      NGINX_IMAGE: nginx:1.25-alpine # same tag as infrastructure/docker/Dockerfile.web
+      NGINX_IMAGE: nginx:1.29-alpine # same tag as infrastructure/docker/Dockerfile.web
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -837,6 +837,35 @@ jobs:
           echo "$out" | grep -qF 'FAIL: login 4 with a fourth forged X-Forwarded-For' \
             || { echo "mutation failed for the wrong reason" >&2; exit 1; }
 
+      # HAP-3281 (PQC phase C): the shipped config negotiates MLKEM1024 / X25519MLKEM768 / X25519 / P-256 / P-384 and AES-256, on an
+      # nginx whose OpenSSL is >= 3.5. The script's own negative control drops ssl_ecdh_curve.
+      - name: HAP-3281 TLS groups (openssl s_client against nginx, OpenSSL >= 3.5)
+        run: bash infrastructure/docker/test-nginx-pqc-groups.sh
+
+      - name: Mutation, the TLS-groups probe must fail when ssl_ecdh_curve drops MLKEM1024 (HAP-3281)
+        run: |
+          set -euo pipefail
+          sed -E 's/^([[:space:]]*ssl_ecdh_curve )[^;]*;/\1X25519MLKEM768:X25519;/' infrastructure/docker/nginx.conf > "$RUNNER_TEMP/no-mlkem1024.conf"
+          grep -q 'ssl_ecdh_curve X25519MLKEM768:X25519;' "$RUNNER_TEMP/no-mlkem1024.conf" || { echo "mutation not applied" >&2; exit 1; }
+          rc=0
+          out=$(bash infrastructure/docker/test-nginx-pqc-groups.sh "$RUNNER_TEMP/no-mlkem1024.conf" 2>&1) || rc=$?
+          printf '%s\n' "$out"
+          [ "$rc" -eq 1 ] || { echo "want exit 1 (assertion failed), got $rc" >&2; exit 1; }
+          echo "$out" | grep -qF 'FAIL: -groups MLKEM1024 did not negotiate MLKEM1024' \
+            || { echo "mutation failed for the wrong reason" >&2; exit 1; }
+
+      - name: Mutation, the TLS-groups probe must fail when ssl_ecdh_curve drops the NIST curves (HAP-3281)
+        run: |
+          set -euo pipefail
+          sed -E 's/^([[:space:]]*ssl_ecdh_curve )[^;]*;/\1MLKEM1024:X25519MLKEM768:X25519;/' infrastructure/docker/nginx.conf > "$RUNNER_TEMP/no-nist.conf"
+          grep -q 'ssl_ecdh_curve MLKEM1024:X25519MLKEM768:X25519;' "$RUNNER_TEMP/no-nist.conf" || { echo "mutation not applied" >&2; exit 1; }
+          rc=0
+          out=$(bash infrastructure/docker/test-nginx-pqc-groups.sh "$RUNNER_TEMP/no-nist.conf" 2>&1) || rc=$?
+          printf '%s\n' "$out"
+          [ "$rc" -eq 1 ] || { echo "want exit 1 (assertion failed), got $rc" >&2; exit 1; }
+          echo "$out" | grep -qF 'FAIL: -groups P-256 did not negotiate P-256' \
+            || { echo "mutation failed for the wrong reason" >&2; exit 1; }
+
   docs-build:
     # HAP-1832: `vitepress build` compiles every page through the Vue SFC compiler and resolves every
     # local asset, so unclosed tags, bare `<`/`{` and dangling image references fail here instead of silently
@@ -857,7 +886,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: 'npm'
           cache-dependency-path: doc-site/package-lock.json
       - name: Install doc-site dependencies
@@ -872,7 +901,7 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [22.x]
+        node-version: [24.x]
 
     steps:
       - name: Checkout code
@@ -968,7 +997,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: 'npm'
 
       - name: Install dependencies

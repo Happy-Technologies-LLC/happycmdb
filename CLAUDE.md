@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **HappyCMDB** - Open-source enterprise Configuration Management Database (CMDB) platform
 - **Status**: Production-ready (5 phases complete)
-- **Stack**: Node.js 20 LTS + TypeScript 5.x
+- **Stack**: Node.js 24 LTS + TypeScript 5.x
 - **Architecture**: Microservices with graph database (Neo4j) as primary datastore
 - **License**: 100% open-source components (MIT, Apache 2.0, BSD, GPL)
 - **Version**: v2.0 (Connector Framework Architecture)

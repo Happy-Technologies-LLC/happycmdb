@@ -837,7 +837,7 @@ jobs:
           echo "$out" | grep -qF 'FAIL: login 4 with a fourth forged X-Forwarded-For' \
             || { echo "mutation failed for the wrong reason" >&2; exit 1; }
 
-      # HAP-3281 (PQC phase C): the shipped config negotiates MLKEM1024 / X25519MLKEM768 / X25519 and AES-256, on an
+      # HAP-3281 (PQC phase C): the shipped config negotiates MLKEM1024 / X25519MLKEM768 / X25519 / P-256 / P-384 and AES-256, on an
       # nginx whose OpenSSL is >= 3.5. The script's own negative control drops ssl_ecdh_curve.
       - name: HAP-3281 TLS groups (openssl s_client against nginx, OpenSSL >= 3.5)
         run: bash infrastructure/docker/test-nginx-pqc-groups.sh
@@ -852,6 +852,18 @@ jobs:
           printf '%s\n' "$out"
           [ "$rc" -eq 1 ] || { echo "want exit 1 (assertion failed), got $rc" >&2; exit 1; }
           echo "$out" | grep -qF 'FAIL: -groups MLKEM1024 did not negotiate MLKEM1024' \
+            || { echo "mutation failed for the wrong reason" >&2; exit 1; }
+
+      - name: Mutation, the TLS-groups probe must fail when ssl_ecdh_curve drops the NIST curves (HAP-3281)
+        run: |
+          set -euo pipefail
+          sed -E 's/^([[:space:]]*ssl_ecdh_curve )[^;]*;/\1MLKEM1024:X25519MLKEM768:X25519;/' infrastructure/docker/nginx.conf > "$RUNNER_TEMP/no-nist.conf"
+          grep -q 'ssl_ecdh_curve MLKEM1024:X25519MLKEM768:X25519;' "$RUNNER_TEMP/no-nist.conf" || { echo "mutation not applied" >&2; exit 1; }
+          rc=0
+          out=$(bash infrastructure/docker/test-nginx-pqc-groups.sh "$RUNNER_TEMP/no-nist.conf" 2>&1) || rc=$?
+          printf '%s\n' "$out"
+          [ "$rc" -eq 1 ] || { echo "want exit 1 (assertion failed), got $rc" >&2; exit 1; }
+          echo "$out" | grep -qF 'FAIL: -groups P-256 did not negotiate P-256' \
             || { echo "mutation failed for the wrong reason" >&2; exit 1; }
 
   docs-build:

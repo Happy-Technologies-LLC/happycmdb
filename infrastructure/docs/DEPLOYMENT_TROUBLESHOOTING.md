@@ -321,7 +321,7 @@ npm cache clean --force
 
 **Error Message**:
 ```
-ERROR [internal] load metadata for docker.io/library/node:20-alpine
+ERROR [internal] load metadata for docker.io/library/node:24-alpine
 ```
 
 **Solution**:
@@ -331,7 +331,7 @@ DOCKER_BUILDKIT=1 docker build --network=host \
   -f infrastructure/docker/Dockerfile.api-server .
 
 # Use alternative registry
-docker pull --platform linux/amd64 node:20-alpine
+docker pull --platform linux/amd64 node:24-alpine
 
 # Check DNS resolution
 cat /etc/resolv.conf

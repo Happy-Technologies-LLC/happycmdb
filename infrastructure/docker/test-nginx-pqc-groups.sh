@@ -5,8 +5,9 @@
 # (same libssl as nginx), asserts:
 #   1. the image's OpenSSL is >= 3.5 (`nginx -V`), the precondition for ML-KEM groups;
 #   2. `s_client -groups MLKEM1024` completes and negotiates MLKEM1024;
-#   3. `-groups X25519MLKEM768` (what browsers offer) and `-groups X25519` (classical third-party clients) still
-#      complete, negotiating exactly the group they offered;
+#   3. `-groups X25519MLKEM768` (what browsers offer), `-groups X25519` (classical third-party clients) and
+#      `-groups P-256` / `-groups P-384` (NIST-only FIPS clients) still complete, negotiating exactly the group they
+#      offered;
 #   4. TLS 1.2 still completes (third-party clients), with an AES-256 suite when the client offers both sizes;
 #      TLS 1.3 picks TLS_AES_256_GCM_SHA384 when the client offers both sizes;
 #   5. negative control: the same config without `ssl_ecdh_curve` refuses a MLKEM1024-only client, so (2) is the
@@ -93,13 +94,16 @@ fi
 
 echo "== 2/3. key-exchange groups"
 # s_client names a hybrid or ML-KEM group on "Negotiated TLS1.3 group:" and a classical one on "Peer Temp Key:".
-for g in MLKEM1024 X25519MLKEM768 X25519; do
+for g in MLKEM1024 X25519MLKEM768 X25519 P-256 P-384; do
   out=$(s_client "$good" -tls1_3 -groups "$g")
   case "$g" in
     X25519) pattern='^Peer Temp Key: X25519,' ;;
+    # Which spelling s_client prints for a NIST curve varies by OpenSSL release (prime256v1, secp256r1, P-256).
+    P-256) pattern='^Peer Temp Key: .*(prime256v1|secp256r1|P-256)' ;;
+    P-384) pattern='^Peer Temp Key: .*(secp384r1|P-384)' ;;
     *) pattern="^Negotiated TLS1.3 group: $g\$" ;;
   esac
-  if grep -q "$pattern" <<<"$out"; then
+  if grep -Eq "$pattern" <<<"$out"; then
     echo "ok: -groups $g negotiates $g"
   else
     fail "-groups $g did not negotiate $g"

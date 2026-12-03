@@ -44,7 +44,7 @@ fi
 docker inspect -f '{{json .Config.Cmd}}' "$image" | grep -q '"--require","./packages/common/dist/tls-preload.js"' \
   || { echo "FAIL: the image CMD does not --require the tls-preload module" >&2; exit 1; }
 groups=$(docker run --rm --entrypoint node "$image" --require ./packages/common/dist/tls-preload.js -e "console.log(require('tls').DEFAULT_ECDH_CURVE)")
-[ "$groups" = "MLKEM1024:X25519MLKEM768:X25519" ] || { echo "FAIL: default TLS groups are '$groups'" >&2; exit 1; }
+[ "$groups" = "*MLKEM1024:*X25519MLKEM768:*X25519:P-256:P-384" ] || { echo "FAIL: default TLS groups are '$groups'" >&2; exit 1; }
 echo "tls-preload: CMD loads it; default groups $groups"
 
 echo "pruned tree: no devDependencies, no test dirs; migrations and connector.json files kept"

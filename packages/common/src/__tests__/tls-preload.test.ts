@@ -23,6 +23,7 @@ interface ClientResult {
   group?: string;
   status?: number;
   error?: string;
+  version?: string;
 }
 
 // One child script, three client stacks: raw tls, https (the path axios and most connectors take) and global fetch.
@@ -30,9 +31,11 @@ const CLIENT = `
 const [mode, port, ca] = process.argv.slice(2);
 const done = (r) => { console.log(JSON.stringify(r)); process.exit(0); };
 const fail = (e) => done({ error: String((e && (e.code || e.message)) || e) });
-if (mode === 'tls') {
+if (mode === 'tls' || mode === 'trace') {
   const s = require('tls').connect({ host: 'localhost', port: +port, ca, servername: 'localhost' }, () =>
-    done({ group: s.getEphemeralKeyInfo().name }));
+    done({ group: s.getEphemeralKeyInfo().name, version: s.getProtocol() }));
+  // 'trace' prints every handshake message to stderr, so the parent can count the ClientHellos it sent.
+  if (mode === 'trace') s.enableTrace();
   s.on('error', fail);
 } else if (mode === 'https') {
   const req = require('https').get({ host: 'localhost', port: +port, ca, path: '/' }, (res) =>
@@ -92,9 +95,20 @@ beforeAll(() => {
 
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-async function withServer<T>(serverGroups: string, run: (port: number) => Promise<T>): Promise<T> {
+// `tls13: false` pins the server to TLS 1.2, where the ECDSA certificate needs the client to advertise P-256.
+async function withServer<T>(
+  serverGroups: string,
+  run: (port: number) => Promise<T>,
+  opts: { tls13?: boolean } = {}
+): Promise<T> {
+  const tls13 = opts.tls13 ?? true;
   const server = https.createServer(
-    { key, cert, ecdhCurve: serverGroups, minVersion: 'TLSv1.3' },
+    {
+      key,
+      cert,
+      ecdhCurve: serverGroups,
+      ...(tls13 ? { minVersion: 'TLSv1.3' as const } : { maxVersion: 'TLSv1.2' as const }),
+    },
     (_req, res) => res.end('ok')
   );
   server.on('tlsClientError', () => undefined); // the refused handshakes are the point of some cases
@@ -108,10 +122,10 @@ async function withServer<T>(serverGroups: string, run: (port: number) => Promis
 }
 
 function client(
-  mode: 'tls' | 'https' | 'fetch',
+  mode: 'tls' | 'https' | 'fetch' | 'trace',
   port: number,
   opts: { preload: boolean; groups?: string }
-): Promise<ClientResult & { exitCode: number }> {
+): Promise<ClientResult & { exitCode: number; clientHellos: number }> {
   const env: NodeJS.ProcessEnv = {
     PATH: process.env['PATH'],
     NODE_EXTRA_CA_CERTS: path.join(dir, 'cert.pem'),
@@ -133,7 +147,11 @@ function client(
       } catch {
         /* startup failure: no JSON line, stderr carries the reason */
       }
-      resolve({ ...parsed, exitCode });
+      resolve({
+        ...parsed,
+        exitCode,
+        clientHellos: (stderr.match(/ClientHello, Length=/g) ?? []).length,
+      });
     })
   );
 }
@@ -167,6 +185,38 @@ describe('tls-preload', () => {
     const r = await withServer('X25519', (port) => client('tls', port, { preload: true }));
     expect(r).toMatchObject({ group: 'X25519', exitCode: 0 });
   });
+
+  // The default list used to drop P-256/P-384, which broke every NIST-only or TLS 1.2 ECDSA-certificate server.
+  it.each(['P-256', 'P-384'])(
+    'keeps the classical fallback: a %s-only TLS 1.3 server completes',
+    async (group) => {
+      const r = await withServer(group, (port) => client('tls', port, { preload: true }));
+      expect(r).toMatchObject({ version: 'TLSv1.3', exitCode: 0 });
+      expect(r.error).toBeUndefined();
+    }
+  );
+
+  it.each(['P-256', 'X25519'])(
+    'keeps the classical fallback: a TLS 1.2 server with an ECDSA certificate and %s completes',
+    async (group) => {
+      const r = await withServer(group, (port) => client('tls', port, { preload: true }), {
+        tls13: false,
+      });
+      expect(r).toMatchObject({ version: 'TLSv1.2', exitCode: 0 });
+      expect(r.error).toBeUndefined();
+    }
+  );
+
+  // A group without a `*` key-share marker is not sent as a key share, so a server that prefers it answers with a
+  // HelloRetryRequest and the client sends a second ClientHello.
+  it.each(['MLKEM1024', 'X25519MLKEM768', 'X25519'])(
+    'a %s-only server completes on the first ClientHello (no HelloRetryRequest round trip)',
+    async (group) => {
+      const r = await withServer(group, (port) => client('trace', port, { preload: true }));
+      expect(r.group).toBe(group);
+      expect(r.clientHellos).toBe(1);
+    }
+  );
 
   it('TLS_GROUPS replaces the default list', async () => {
     const r = await withServer('MLKEM1024', (port) =>

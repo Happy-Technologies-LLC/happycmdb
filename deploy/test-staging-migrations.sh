@@ -180,7 +180,7 @@ done
 ls "$gen94" > "$scratch/gen94_expected"
 [ -s "$scratch/gen94_expected" ] && ! grep -q '^045' "$scratch/gen94_expected"
 compose run --rm --no-deps -v "$gen94:/gen94:ro" migrator \
-  node packages/database/dist/postgres/run-migrations.js /gen94
+  node --require ./packages/common/dist/tls-preload.js packages/database/dist/postgres/run-migrations.js /gen94
 query_migrations > "$scratch/actual"
 diff -u "$scratch/gen94_expected" "$scratch/actual"
 roles=$(owner_psql -c "SELECT count(*) FROM pg_roles WHERE rolname = 'cmdb_app'")

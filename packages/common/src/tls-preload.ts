@@ -11,7 +11,7 @@
  *
  * `TLS_GROUPS` overrides the default. Internal-only clients and servers (both ends are ours) should pass
  * `ecdhCurve: 'MLKEM1024'` explicitly instead of relying on this process-wide default, which keeps the
- * classical fallbacks for third-party servers.
+ * classical fallbacks (X25519, P-256, P-384) for third-party servers.
  *
  * An unusable list (a typo, or a runtime whose OpenSSL has no ML-KEM) throws at process start: a refused
  * start is safer than a service that silently negotiates something else. This module is NOT re-exported
@@ -19,7 +19,12 @@
  */
 import tls = require('node:tls');
 
-export const DEFAULT_TLS_GROUPS = 'MLKEM1024:X25519MLKEM768:X25519';
+// Preference order. `*` marks a group whose key share the ClientHello carries: a server that picks an unmarked group
+// answers with a HelloRetryRequest (one extra round trip). The three marked groups are what MLKEM1024-only, browser-style
+// hybrid and classical servers pick, so each completes on the first flight. P-256 and P-384 are the NIST fallbacks
+// OpenSSL's own default list has: FIPS/CNSA-1.0 servers and TLS 1.2 servers with an ECDSA certificate need them (the
+// certificate check wants P-256 advertised). They are unmarked, so those servers cost one HelloRetryRequest.
+export const DEFAULT_TLS_GROUPS = '*MLKEM1024:*X25519MLKEM768:*X25519:P-256:P-384';
 
 export function resolveTlsGroups(env: NodeJS.ProcessEnv): string {
   // An empty TLS_GROUPS (compose `TLS_GROUPS=` with no value) means "unset", not an empty group list.

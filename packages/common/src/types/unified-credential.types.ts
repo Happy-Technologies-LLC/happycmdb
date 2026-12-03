@@ -236,7 +236,8 @@ export interface UnifiedCredential {
    * veeam: {
    *   username: string,               // Veeam Enterprise Manager username
    *   password: string,               // Password
-   *   verify_ssl?: boolean            // Verify SSL certificates (default: false)
+   *   verify_ssl?: boolean,           // Verify TLS certificates (default: true)
+   *   ca_bundle?: string              // PEM text or PEM file path for a private CA
    * }
    *
    * wiz: {
@@ -250,7 +251,8 @@ export interface UnifiedCredential {
    *   username: string,               // Infoblox username
    *   password: string,               // Password
    *   wapi_version?: string,          // WAPI version (default: v2.12)
-   *   verify_ssl?: boolean            // Verify SSL certificates (default: false)
+   *   verify_ssl?: boolean,           // Verify TLS certificates (default: true)
+   *   ca_bundle?: string              // PEM text or PEM file path for a private CA
    * }
    */
   credentials: Record<string, any>;

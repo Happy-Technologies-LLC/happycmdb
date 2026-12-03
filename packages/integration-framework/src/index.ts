@@ -9,6 +9,9 @@
 // Core classes
 export { BaseIntegrationConnector } from './core/base-connector';
 
+// Shared connector TLS trust: certificate verification on, optional CA bundle (HAP-3280)
+export { buildConnectorHttpsAgent } from './core/tls';
+
 // Registry
 export { ConnectorRegistry, getConnectorRegistry } from './registry/connector-registry';
 

@@ -34,8 +34,12 @@
       },
       "verify_ssl": {
         "type": "boolean",
-        "description": "Verify SSL certificates",
-        "default": true
+        "default": true,
+        "description": "Verify TLS certificates (default: true). Setting false disables verification and logs a warning each time the connector is created; prefer ca_bundle."
+      },
+      "ca_bundle": {
+        "type": "string",
+        "description": "CA certificate(s) that signed the appliance certificate: PEM text or a path to a PEM file. Replaces the built-in trust store for this connector. Use this for private-CA appliances instead of disabling verification."
       }
     }
   },

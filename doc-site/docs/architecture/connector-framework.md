@@ -705,6 +705,18 @@ async extract(): Promise<ExtractedData[]> {
 - Stored credential references currently fail closed before lookup or decryption.
 - Secrets and raw provider errors never appear in connector API responses or logs.
 
+### TLS certificate verification
+
+The infoblox, rubrik, tenable and veeam connectors verify the appliance certificate and host name by default (`verify_ssl` defaults to `true`). Appliances signed by a private CA are supported without disabling verification through the per-connector `ca_bundle` connection option:
+
+```json
+{ "grid_master_url": "https://ipam.corp.example", "ca_bundle": "/etc/cmdb/corp-root-ca.pem" }
+```
+
+- `ca_bundle` is PEM text or a path to a PEM file. It replaces Node's built-in trust store for that connector, so include every CA in the chain you need. A missing file, a path that is not a regular file (device, FIFO, directory), a file over 1 MiB, or text with no PEM certificate fails connector creation rather than falling back.
+- `verify_ssl: false` remains as an explicit opt-out and logs a warning each time the connector is created. The `ca_bundle` is still validated first, so an invalid `ca_bundle` fails connector creation even when `verify_ssl` is `false`; with a valid one, the opt-out ignores it and nothing is verified.
+- The shared implementation is `buildConnectorHttpsAgent` in `@cmdb/integration-framework`; new HTTPS connectors should call it instead of constructing an `https.Agent`.
+
 ### Connector trust boundary
 
 Connector code must be deployed from trusted packages by an operator. The API

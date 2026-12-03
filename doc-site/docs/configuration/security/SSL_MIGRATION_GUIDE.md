@@ -438,7 +438,7 @@ Connections are reused, so SSL handshake only occurs once per connection.
 
 HappyCMDB uses strong, modern cipher suites:
 
-- **PostgreSQL**: `HIGH:MEDIUM:+3DES:!aNULL` (TLSv1.2+)
+- **PostgreSQL**: `HIGH:!aNULL:!MEDIUM:!3DES` (TLSv1.2+)
 - **Neo4j**: Default Neo4j cipher suite (TLSv1.2+)
 - **Nginx**: Mozilla Modern compatibility (TLSv1.3 preferred)
 

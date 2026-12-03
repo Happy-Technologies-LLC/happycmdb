@@ -8,9 +8,11 @@
  */
 
 import axios, { AxiosInstance } from 'axios';
+import type https from 'https';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
+  buildConnectorHttpsAgent,
   ConnectorConfiguration,
   ConnectorMetadata,
   TestResult,
@@ -94,7 +96,7 @@ export default class VeeamConnector extends BaseIntegrationConnector {
   private enterpriseManagerUrl: string;
   private username: string;
   private password: string;
-  private verifySSL: boolean;
+  private httpsAgent: https.Agent;
   private sessionToken: string | null = null;
   private sessionExpiry: Date | null = null;
 
@@ -104,7 +106,8 @@ export default class VeeamConnector extends BaseIntegrationConnector {
     this.enterpriseManagerUrl = config.connection['enterprise_manager_url'];
     this.username = config.connection['username'];
     this.password = config.connection['password'];
-    this.verifySSL = config.connection['verify_ssl'] ?? false;
+    // Certificate verification is on unless the connection sets verify_ssl: false; ca_bundle names a private CA.
+    this.httpsAgent = buildConnectorHttpsAgent(config.connection, 'veeam');
 
     // Create base axios instance
     this.client = axios.create({
@@ -114,10 +117,7 @@ export default class VeeamConnector extends BaseIntegrationConnector {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
       },
-      // Disable SSL verification if configured (common for self-signed certs)
-      httpsAgent: this.verifySSL ? undefined : new (require('https').Agent)({
-        rejectUnauthorized: false,
-      }),
+      httpsAgent: this.httpsAgent,
     });
 
     // Add request interceptor to inject session token
@@ -176,9 +176,7 @@ export default class VeeamConnector extends BaseIntegrationConnector {
             'Content-Type': 'application/json',
             'Accept': 'application/json',
           },
-          httpsAgent: this.verifySSL ? undefined : new (require('https').Agent)({
-            rejectUnauthorized: false,
-          }),
+          httpsAgent: this.httpsAgent,
         }
       );
 

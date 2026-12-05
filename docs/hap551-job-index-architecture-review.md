@@ -1,6 +1,6 @@
 # ADR: per-org BullMQ job index (HAP-551): architecture review
 
-- Status: **proposed**. Date: 2026-12-05. Base: `origin/main` cd79d7d1.
+- Status: **proposed**. Date: 2026-12-05. Base: `origin/main` cd79d7d1. Review only: no code, flag or config.
 - Labels: **Observed** = read at the base commit or measured here. **Inferred** = reasoned, not verified.
 - Out of scope and untouched (reserved for Nick): any live Redis touch (INFO, CONFIG, census, backfill, purge); a staging or production flag flip; an eviction-policy or topology change; `redis_data` volume handling; whether tenant-attributed job metadata is persisted or visible (data model and privacy).
 - Separate documentation fix, not done here: `README.md:38` and `packages/api-server/src/openapi/README.md:271` describe tenant-scoped job lists, but every job route is platform-admin only (`packages/api-server/src/rest/routes/jobs.routes.ts:57-59`).

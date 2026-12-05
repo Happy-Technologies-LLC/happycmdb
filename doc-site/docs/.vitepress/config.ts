@@ -113,6 +113,7 @@ export default defineConfig({
           text: 'Architecture',
           items: [
             { text: 'System Overview', link: '/architecture/system-overview' },
+            { text: 'AI Asset Backstage Comparison', link: '/architecture/ai-asset-backstage-comparison' },
             { text: 'Connector Framework', link: '/architecture/connector-framework' },
             { text: 'Version History', link: '/architecture/version-history' },
             { text: 'Technology Stack', link: '/architecture/technology-stack' },

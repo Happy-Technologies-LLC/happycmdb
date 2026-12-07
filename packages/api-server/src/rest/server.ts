@@ -41,6 +41,8 @@ import { getRedisClient } from '@cmdb/database';
 import { loadConfig, errorClassFields } from '@cmdb/common';
 import { applyTrustProxy } from './trust-proxy';
 import { getAuthMiddleware } from '../auth/auth-bootstrap';
+// eslint-disable-next-line import/order -- appended last; this file's existing imports are already out of order
+import { httpMetrics } from '../middleware/http-metrics.middleware';
 
 /**
  * Listen target read from the environment, shared by index.ts and tests.
@@ -104,6 +106,9 @@ export class RestAPIServer {
       logger.warn('TRUST_PROXY not read; trusting no proxy', errorClassFields(err));
     }
     applyTrustProxy(this.app, trustProxy);
+
+    // First, so requests the body parsers reject (400, 413) are still recorded, as route `unmatched`.
+    this.app.use(httpMetrics());
 
     // CSP configuration to allow Swagger UI
     this.app.use(

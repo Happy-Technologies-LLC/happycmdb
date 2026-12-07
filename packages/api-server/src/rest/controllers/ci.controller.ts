@@ -1,26 +1,30 @@
 // Copyright 2026 Happy Technologies LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { Request, Response } from 'express';
 import { randomUUID } from 'crypto';
-import { requestActor, sendJournalError } from '../../journal-http';
+
+import { logger, validateCISortField, validateSortDirection } from '@cmdb/common';
 import {
   CI_TRAVERSAL_QUERY_TIMEOUT_MS, createCITraversalWork, enc, getNeo4jClient, getPostgresClient, getAuditService,
 } from '@cmdb/database';
-import { logger, validateCISortField, validateSortDirection } from '@cmdb/common';
+import { Request, Response } from 'express';
 import neo4j from 'neo4j-driver';
+
+import { requestActor, sendJournalError } from '../../journal-http';
 import { requestOrganizationId } from '../../middleware/auth.middleware';
-import { literalFulltextQuery } from './literal-fulltext-query';
 import {
   assertNoCIGap, CIGapError, CI_GAP_RESPONSE, CIListUnavailableError, readCIList,
   readSingleCI, CI_LIST_UNAVAILABLE_RESPONSE,
 } from '../../read-admission';
-import { withNormalizedCIFields } from '../../services/ci-normalized-fields';
 import { withCIHealth } from '../../services/ci-health';
-import { sendTraversalFailure } from './traversal-failure';
-import { impactEnvelope, impactLineageTimeoutMs } from '../impact-envelope';
+import { withNormalizedCIFields } from '../../services/ci-normalized-fields';
 import { loadImpactBusinessContext } from '../../services/impact-business-context';
 import { loadEdgeEvidence, qualifyEdges } from '../edge-evidence';
+import { impactEnvelope, impactLineageTimeoutMs } from '../impact-envelope';
+
+import { mapInSlices, sendJsonSliced } from './ci-list-response';
+import { literalFulltextQuery } from './literal-fulltext-query';
+import { sendTraversalFailure } from './traversal-failure';
 
 /**
  * The one 404 for a CI that is missing or belongs to another organization:
@@ -167,7 +171,9 @@ export class CIController {
         }
         const sortDirection = validateSortDirection((sort_order as string) || 'asc');
         query += ' AND NOT ci.id IN $pending';
-        const { total, cis } = await readCIList(organizationId, async (pending, timeout) => {
+        // Raw node properties only: conversion runs once, after the fence (or locked fallback) has passed, because
+        // readCIList may run this callback twice and the first result is discarded on a fence miss.
+        const { total, rows } = await readCIList(organizationId, async (pending, timeout) => {
           const session = this.neo4jClient.getSession();
           try {
             const queryParams = { ...params, pending, offset: neo4j.int(finalOffset),
@@ -185,20 +191,17 @@ export class CIController {
                SKIP $offset LIMIT $limit`, queryParams, { timeout: remaining() });
             return {
               total: countResult.records[0]!.get('total').toNumber() as number,
-              cis: pageResult.records.map(row =>
-                withNormalizedCIFields(convertNeo4jTypes((row.get('ci') as { properties: Record<string, unknown> }).properties))),
+              rows: pageResult.records.map(row => (row.get('ci') as { properties: Record<string, unknown> }).properties),
             };
           } finally {
             await session.close();
           }
         });
-        res.json({
-          success: true,
-          data: await withCIHealth(getPostgresClient(), organizationId, cis, healthReadFailed),
-          pagination: {
-            total, count: cis.length, offset: finalOffset, limit: finalLimit,
-            page: finalPage, pageSize: finalLimit, totalPages: Math.ceil(total / finalLimit),
-          },
+        const cis = await mapInSlices(rows, raw => withNormalizedCIFields(convertNeo4jTypes(raw)));
+        const data = await withCIHealth(getPostgresClient(), organizationId, cis, healthReadFailed);
+        await sendJsonSliced(res, data, {
+          total, count: cis.length, offset: finalOffset, limit: finalLimit,
+          page: finalPage, pageSize: finalLimit, totalPages: Math.ceil(total / finalLimit),
         });
     } catch (error) {
       if (error instanceof CIListUnavailableError) {

@@ -1,6 +1,7 @@
 // Copyright 2026 Happy Technologies LLC
 // SPDX-License-Identifier: Apache-2.0
 
+import { orgReadGateTotal, orgReadGateWait } from '@cmdb/common';
 import type { NextFunction, Request, Response } from 'express';
 import { requestOrganizationId } from './auth.middleware';
 
@@ -47,26 +48,45 @@ export function orgReadGate(status: number, body: unknown, work: (req: Request, 
       gate.active++;
       work(req, res).catch(next).finally(() => { gate.active--; pump(org, gate); });
     };
-    if (gate.active < MAX_ACTIVE && gate.waiting.length === 0) return run();
+    if (gate.active < MAX_ACTIVE && gate.waiting.length === 0) {
+      orgReadGateTotal.inc({ outcome: 'immediate' });
+      return run();
+    }
     if (gate.waiting.length >= MAX_WAITING) {
+      orgReadGateTotal.inc({ outcome: 'rejected_overflow' });
       res.status(status).json(body);
       return;
     }
-    if (req.socket.destroyed) return;
+    if (req.socket.destroyed) {
+      orgReadGateTotal.inc({ outcome: 'client_left' });
+      return;
+    }
+    const queuedAt = performance.now();
     const leave = () => {
       clearTimeout(deadline);
-      res.off('close', leave);
+      res.off('close', closed);
       const index = gate.waiting.indexOf(admit);
       if (index >= 0) gate.waiting.splice(index, 1);
       pump(org, gate);
     };
+    const closed = (): void => {
+      leave();
+      orgReadGateTotal.inc({ outcome: 'client_left' });
+    };
     const admit = () => {
       clearTimeout(deadline);
-      res.off('close', leave);
+      res.off('close', closed);
+      orgReadGateTotal.inc({ outcome: 'queued_admitted' });
+      orgReadGateWait.observe({ outcome: 'queued_admitted' }, (performance.now() - queuedAt) / 1000);
       run();
     };
-    const deadline = setTimeout(() => { leave(); res.status(status).json(body); }, WAIT_MS);
-    res.once('close', leave);
+    const deadline = setTimeout(() => {
+      leave();
+      orgReadGateTotal.inc({ outcome: 'rejected_deadline' });
+      orgReadGateWait.observe({ outcome: 'rejected_deadline' }, (performance.now() - queuedAt) / 1000);
+      res.status(status).json(body);
+    }, WAIT_MS);
+    res.once('close', closed);
     gate.waiting.push(admit);
   };
 }

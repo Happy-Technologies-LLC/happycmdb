@@ -594,6 +594,10 @@
   "@typescript-eslint/prefer-nullish-coalescing": 1,
   "@typescript-eslint/strict-boolean-expressions": 1
  },
+ "packages/api-server/src/middleware/http-metrics.middleware.ts": {
+  "@typescript-eslint/prefer-nullish-coalescing": 1,
+  "@typescript-eslint/strict-boolean-expressions": 1
+ },
  "packages/api-server/src/middleware/input-validation.middleware.ts": {
   "@typescript-eslint/explicit-function-return-type": 1,
   "@typescript-eslint/no-explicit-any": 12,
@@ -734,6 +738,10 @@
   "@typescript-eslint/strict-boolean-expressions": 13,
   "curly": 9,
   "import/order": 13
+ },
+ "packages/api-server/src/rest/controllers/ci-list-response.ts": {
+  "@typescript-eslint/prefer-nullish-coalescing": 1,
+  "@typescript-eslint/strict-boolean-expressions": 1
  },
  "packages/api-server/src/rest/controllers/ci.controller.ts": {
   "@typescript-eslint/explicit-function-return-type": 2,

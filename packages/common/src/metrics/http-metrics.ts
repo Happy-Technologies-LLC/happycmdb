@@ -53,6 +53,23 @@ export const httpActiveConnections = new Gauge({
   registers: [registry],
 });
 
+// Per-organization read gate (api-server org-read-gate): one count per gate decision, wait only for queued outcomes.
+// Label `outcome` is a fixed enum; never an organization id or any request value.
+export const orgReadGateTotal = new Counter({
+  name: 'cmdb_org_read_gate_total',
+  help: 'Org read gate decisions by outcome',
+  labelNames: ['outcome'],
+  registers: [registry],
+});
+
+export const orgReadGateWait = new Histogram({
+  name: 'cmdb_org_read_gate_wait_seconds',
+  help: 'Time a queued read waited at the org read gate, for admitted and deadline-rejected reads',
+  labelNames: ['outcome'],
+  buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
+  registers: [registry],
+});
+
 /**
  * Middleware to record HTTP metrics
  */

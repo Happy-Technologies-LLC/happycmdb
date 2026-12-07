@@ -6,6 +6,7 @@
 import express from 'express';
 import request from 'supertest';
 import type { ConfigSchema } from '@cmdb/common';
+import { orgReadGateTotal, orgReadGateWait } from '@cmdb/common';
 import type { AuthService } from '../../auth/auth.service';
 import type { AuthMiddleware as AuthMiddlewareClass } from '../auth.middleware';
 
@@ -61,6 +62,15 @@ async function send(running: Sent, ...tokens: string[]): Promise<void> {
   await wait(30);
 }
 
+/** Gate decisions by outcome, and wait-histogram observations by outcome (HAP-865). */
+const decisions = async () => Object.fromEntries(
+  (await orgReadGateTotal.get()).values.map(sample => [sample.labels['outcome'], sample.value]));
+const waitObservations = async () => Object.fromEntries(
+  (await orgReadGateWait.get()).values.filter(sample => sample.metricName === 'cmdb_org_read_gate_wait_seconds_count')
+    .map(sample => [sample.labels['outcome'], sample.value]));
+
+beforeEach(() => { orgReadGateTotal.reset(); orgReadGateWait.reset(); });
+
 afterEach(async () => {
   while (held.length > 0 || active > 0) { releaseAll(); await wait(60); }
   entered.length = 0; maxActive = 0; arrivals = 0;
@@ -75,6 +85,9 @@ it('enters two organization A list reads, queues the rest FIFO, and serves organ
   expect([entered.slice(2), maxActive]).toEqual([['3', '4'], 2]);
   releaseAll();
   for (const response of await Promise.all(running)) expect(response.status).toBe(200);
+  // a-1, a-2 and b-1 ran at once; a-3 and a-4 waited and were admitted.
+  expect(await decisions()).toEqual({ immediate: 3, queued_admitted: 2 });
+  expect(await waitObservations()).toEqual({ queued_admitted: 2 });
 });
 
 it('rejects overflow and expired waiters with the existing static bodies and no controller entry', async () => {
@@ -91,6 +104,9 @@ it('rejects overflow and expired waiters with the existing static bodies and no 
   expect(entered).toHaveLength(2);
   releaseAll();
   for (const response of await Promise.all(running)) expect(response.status).toBe(200);
+  // Overflow: the list, the fulltext search and the impact graph request. Deadline: the 64 waiters, the only waits.
+  expect(await decisions()).toEqual({ immediate: 2, rejected_overflow: 3, rejected_deadline: 64 });
+  expect(await waitObservations()).toEqual({ rejected_deadline: 64 });
 }, 15_000);
 
 it('removes a waiter whose client disconnected, so it never reaches the controller', async () => {

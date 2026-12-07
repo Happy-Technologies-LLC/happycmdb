@@ -769,3 +769,36 @@ Print and keep this handy:
 ---
 
 **Pro Tip**: Create browser bookmark folder with all dashboard links for one-click access during incidents!
+
+---
+
+## Wired HTTP and read-gate metrics
+
+The API server records the following series on the `/metrics` endpoint (the existing queries above use other names; they are not rewritten here). Alert rules that reference `cmdb_http_requests_total` evaluated an empty series before these were wired; they now evaluate real data.
+
+| Metric | Type | Labels |
+|--------|------|--------|
+| `cmdb_http_requests_total` | counter | `method`, `route`, `status_code` |
+| `cmdb_http_request_duration_seconds` | histogram | `method`, `route`, `status_code` |
+| `cmdb_http_request_size_bytes` | histogram | `method`, `route` |
+| `cmdb_http_response_size_bytes` | histogram | `method`, `route` |
+| `cmdb_org_read_gate_total` | counter | `outcome` |
+| `cmdb_org_read_gate_wait_seconds` | histogram | `outcome` |
+
+**Route label.** The mount prefix lowercased, followed by the route template exactly as declared (for example `/api/v1/impact/graph/:rootCiId`). A request no route matched, including bodies the parsers reject with 400 or 413, is `unmatched`. A route declared with a RegExp or an array of paths is `<pattern>`. The label never contains a raw path value.
+
+**Sizes.** Taken from the `Content-Length` header; a request or response without one (chunked, compressed) records no size observation.
+
+**Aborted requests.** A request whose response never finishes (the client disconnected first) is not recorded.
+
+**Read gate outcomes** (per-organization read gate; the label is never an organization id):
+
+| `outcome` | Meaning |
+|-----------|---------|
+| `immediate` | Ran at once |
+| `queued_admitted` | Waited, then ran |
+| `rejected_overflow` | Queue full; answered with the route's static 503 or 429 |
+| `rejected_deadline` | Waited 5 s without a slot; answered with the same static body |
+| `client_left` | The socket was already gone on arrival, or the response closed while queued |
+
+`cmdb_org_read_gate_wait_seconds` is observed only for `queued_admitted` and `rejected_deadline`.

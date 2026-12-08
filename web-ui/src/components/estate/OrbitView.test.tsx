@@ -106,7 +106,8 @@ describe('orbit view: renderer selection', () => {
     const canvas = await screen.findByRole('img', { name: /Orbit view of the estate/ });
     expect(canvas.tagName).toBe('CANVAS');
     expect(screen.queryByRole('group', { name: 'Orbit view of the estate' })).toBeNull();
-    expect(scenes).toHaveLength(1);
+    // The scene is made in a passive effect of the stage, which may run after the canvas is first observed.
+    await waitFor(() => expect(scenes).toHaveLength(1));
   });
 
   it('falls back to the SVG orbit when the renderer cannot start', async () => {

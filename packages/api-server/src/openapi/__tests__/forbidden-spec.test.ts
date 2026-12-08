@@ -32,8 +32,9 @@ const BARE_BODIES: Record<string, string> = {
   noVerifiedOwner: 'Verified credential owner required',
   ownerPrincipalAdminOnly: 'owner_principal_id can be set or changed only by an admin',
 };
-/** The one 403 whose `code` is not a ForbiddenError code (HAP-1613, the happylab-c4 tag rule); no other example may carry such a code. */
+/** The 403s whose `code` is not a ForbiddenError code (HAP-1613 the happylab-c4 tag rule, HAP-1448 the hive-c6 one); no other example may carry such a code. */
 const C4_BODY = { success: false, error: 'Forbidden', code: 'c4_principal_admin_required', message: 'Only organization admins may manage the happylab-c4 credential tag' };
+const HIVE_C6_BODY = { success: false, error: 'Forbidden', code: 'hive_c6_principal_admin_required', message: 'Only organization admins may manage the hive-c6 credential tag' };
 
 const examplesOf = (media: Media): Array<[string, unknown]> => [
   ...(media.example === undefined ? [] : [['example', media.example] as [string, unknown]]),
@@ -85,6 +86,8 @@ describe('403 responses in openapi.yaml', () => {
           expect({ exampleName, body }).toEqual({ exampleName, body: { success: false, error: 'Forbidden', message: BARE_BODIES[exampleName] } });
         } else if (exampleName === 'c4PrincipalAdminRequired') {
           expect({ exampleName, body }).toEqual({ exampleName, body: C4_BODY });
+        } else if (exampleName === 'hiveC6PrincipalAdminRequired') {
+          expect({ exampleName, body }).toEqual({ exampleName, body: HIVE_C6_BODY });
         } else {
           const forbiddenCodes = spec.components.schemas.ForbiddenError!.properties!.code!.enum!;
           expect({ exampleName, isForbiddenCode: forbiddenCodes.includes(body.code) }).toEqual({ exampleName, isForbiddenCode: true });

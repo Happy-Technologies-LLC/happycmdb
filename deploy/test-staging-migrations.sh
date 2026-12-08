@@ -292,7 +292,7 @@ check_no_owned_objects "$scratch/cmdb_app_owned" || exit 1
 check_no_grant_option "$scratch/matrix_baseline" || exit 1
 check_matrix_allowlist deploy/cmdb-app-grants.expected "$scratch/matrix_baseline" || exit 1
 for entry in service_offerings:SELECT,INSERT,UPDATE ai_sync_cursors:SELECT,INSERT,UPDATE portfolio_imports:SELECT,INSERT \
-  portfolio_import_map:SELECT,INSERT relationship_evidence_receipts:SELECT,INSERT estate_kpi_snapshots:SELECT,INSERT; do
+  portfolio_import_map:SELECT,INSERT relationship_evidence_receipts:SELECT,INSERT estate_kpi_snapshots:SELECT,INSERT ai_receipt_index:SELECT,INSERT; do
   for privilege in SELECT INSERT UPDATE DELETE TRUNCATE REFERENCES TRIGGER; do
     expected=f
     case ",${entry#*:}," in *",$privilege,"*) expected=t ;; esac

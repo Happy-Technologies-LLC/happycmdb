@@ -201,7 +201,7 @@ describe('HAP-1749/HAP-1762: rollback.sh PostgreSQL restore, guarded over a live
     const ledger = ['032_secret_table_public_grants', '033_public_business_service_audit_acl', '034_history_sequence_discovery_acl',
       '039_recent_audit_activity_acl', '044_business_service_journal_read_acl', '045_staging_app_login_acl', '046_service_offerings',
       '047_ai_sync_cursors', '048_portfolio_import', '050_bi_cost_view_grants', '051_bi_view_security_barrier',
-      '054_relationship_evidence_receipts', '056_estate_kpi_snapshots'].map((name) => `${name}.sql`);
+      '054_relationship_evidence_receipts', '056_estate_kpi_snapshots', '059_ai_receipt_index'].map((name) => `${name}.sql`);
     mkdirSync(join(dir, 'grant'));
     stub('grant/psql', [
       'echo "psql $*" >> "$OUT.calls"',
@@ -233,6 +233,16 @@ describe('HAP-1749/HAP-1762: rollback.sh PostgreSQL restore, guarded over a live
       expect(snapshotCalls[0]).not.toMatch(/ -f /);
     } else {
       expect(snapshotCalls).toEqual([]);
+    }
+    // 059 is replayed the same way: grants only, SELECT and INSERT, no UPDATE/DELETE.
+    const indexCalls = calls.filter((line) => line.includes('ai_receipt_index'));
+    if (failFile === '') {
+      expect(indexCalls).toHaveLength(1);
+      expect(indexCalls[0]).toContain('GRANT SELECT, INSERT ON public.ai_receipt_index');
+      expect(indexCalls[0]).not.toMatch(/UPDATE|DELETE/);
+      expect(indexCalls[0]).not.toMatch(/ -f /);
+    } else {
+      expect(indexCalls).toEqual([]);
     }
     expect(calls.findIndex((line) => line.includes('REVOKE EXECUTE'))).toBeLessThan(calls.findIndex((line) => line.includes(' -f ')));
     expect(calls.findIndex((line) => line.includes('REVOKE EXECUTE'))).toBeGreaterThanOrEqual(0);

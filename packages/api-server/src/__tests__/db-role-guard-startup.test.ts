@@ -12,6 +12,7 @@ jest.mock('@cmdb/database', () => ({ getPostgresClient: () => ({ pool }), startJ
 jest.mock('@cmdb/discovery-engine', () => ({
   getDiscoveryOrchestrator: () => ({ start: async () => { order.push('discovery'); } }),
   startAISyncC4: async () => undefined,
+  startAISyncC6: async () => undefined,
 }));
 jest.mock('@cmdb/ai-ml-engine', () => ({ getAnomalyDetectionEngine: () => ({ loadConfiguration: async () => undefined }) }));
 jest.mock('../utils/connector-loader', () => ({ loadConnectorsAtStartup: async () => { order.push('connectors'); } }));

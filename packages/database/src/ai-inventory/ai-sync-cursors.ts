@@ -44,6 +44,22 @@ export class AISyncCursors {
     [organizationId, stream, cursor, asOf, lastErrorCode]);
   }
 
+  /**
+   * HAP-1448: records a run that read the source without error but holds no watermark to advance (an organization with no
+   * receipt yet): clears the error code and leaves `cursor` and `as_of` as they were.
+   */
+  async recordSuccess(organizationId: string, stream: AISyncCursorStream): Promise<void> {
+    await this.db.query(`INSERT INTO ai_sync_cursors (organization_id, stream, last_success_at, last_error_code, updated_at)
+      VALUES ($1, $2, now(), NULL, now())
+      ON CONFLICT (organization_id, stream) DO UPDATE SET last_success_at = EXCLUDED.last_success_at, last_error_code = NULL,
+        updated_at = EXCLUDED.updated_at`, [organizationId, stream]);
+  }
+
+  /** HAP-1448: removes this organization's cursor row for the stream. Needs DELETE, which only the migration owner holds (the receipt rebuild). */
+  async reset(organizationId: string, stream: AISyncCursorStream): Promise<void> {
+    await this.db.query('DELETE FROM ai_sync_cursors WHERE organization_id = $1 AND stream = $2', [organizationId, stream]);
+  }
+
   /** HAP-1444: records a failed run's error code for this organization; the cursor and its as-of stay as they were. */
   async recordError(organizationId: string, stream: AISyncCursorStream, code: string): Promise<void> {
     await this.db.query(`INSERT INTO ai_sync_cursors (organization_id, stream, last_error_code, updated_at)

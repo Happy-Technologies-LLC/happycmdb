@@ -25,6 +25,8 @@ export type { OversizedValue } from './journal/encoding';
 export { AISyncWriter, AISyncWriteRefused } from './ai-inventory/ai-sync-writer';
 export { AISyncCursors } from './ai-inventory/ai-sync-cursors';
 export type { AISyncCursor, AISyncCursorStream } from './ai-inventory/ai-sync-cursors';
+export { AIReceiptIndex } from './ai-inventory/ai-receipt-index';
+export type { AIReceiptRow, AIReceiptIndexDb } from './ai-inventory/ai-receipt-index';
 export type { AISyncStream, AICIWrite, AIAttributeValue } from './ai-inventory/ai-sync-writer';
 
 // PostgreSQL exports

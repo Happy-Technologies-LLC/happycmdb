@@ -129,7 +129,7 @@ Create a new credential with affinity matching rules.
 - `400 Bad Request` - Invalid credential data
 - `409 Conflict` - Credential name already exists
 - `401 Unauthorized` - Missing or invalid credential (see [Refusals common to every credential and credential-set route](#refusals-common-to-every-credential-and-credential-set-route))
-- `403 Forbidden` (`code: c4_principal_admin_required`) - Non-admin sent the `happylab-c4` tag (see [The `happylab-c4` tag](#the-happylab-c4-tag))
+- `403 Forbidden` (`code: c4_principal_admin_required` or `hive_c6_principal_admin_required`) - Non-admin sent the `happylab-c4` or `hive-c6` tag (see [The `happylab-c4` tag](#the-happylab-c4-tag) and [The `hive-c6` tag](#the-hive-c6-tag))
 - `403 Forbidden` - Also the refusals listed under [Authentication](#authentication)
 
 ---
@@ -275,7 +275,7 @@ Update credential properties (name, affinity, tags, or credentials).
   - A `credentials` value that is not an object, holds `***REDACTED***` anywhere, has an all-digit key (`0`, `1`, ...) or holds a string made only of `*` is refused with the fixed message `Invalid credentials update` before anything is written (HAP-1227, HAP-1279). These are the shapes the old edit dialog produced from the read placeholder.
 - `409 Conflict` - Another of your credentials already has the new name
 - `401 Unauthorized` - Missing or invalid credential (see [Refusals common to every credential and credential-set route](#refusals-common-to-every-credential-and-credential-set-route))
-- `403 Forbidden` (`code: c4_principal_admin_required`) - Non-admin added the `happylab-c4` tag or edited a credential that carries it
+- `403 Forbidden` (`code: c4_principal_admin_required` or `hive_c6_principal_admin_required`) - Non-admin added the `happylab-c4` or `hive-c6` tag or edited a credential that carries one
 - `403 Forbidden` - Also the refusals listed under [Authentication](#authentication)
 - `500 Internal Server Error` - The updated credential cannot be decrypted or decoded (a stored value that is not valid JSON, or a damaged envelope): `{"success": false, "error": "Failed to update credential", "message": "Internal error"}`. The update is rolled back, so nothing is changed (HAP-1814). Sending a new `credentials` object replaces the stored value and avoids this.
 
@@ -299,12 +299,35 @@ curl -X DELETE "http://localhost:3000/api/v1/credentials/550e8400-e29b-41d4-a716
 - `404 Not Found` - Credential does not exist
 - `409 Conflict` - Credential is in use by discovery definitions, connector configurations or credential sets. The message carries counts of same-organization references only; a reference from another organization (or with no organization) is not counted but still refuses the delete, with a count-free message (`Cannot delete credential: it is currently in use`)
 - `401 Unauthorized` - Missing or invalid credential (see [Refusals common to every credential and credential-set route](#refusals-common-to-every-credential-and-credential-set-route))
-- `403 Forbidden` (`code: c4_principal_admin_required`) - Non-admin deleting a credential tagged `happylab-c4`
+- `403 Forbidden` (`code: c4_principal_admin_required` or `hive_c6_principal_admin_required`) - Non-admin deleting a credential tagged `happylab-c4` or `hive-c6`
 - `403 Forbidden` - Also the refusals listed under [Authentication](#authentication)
 
 ### The `happylab-c4` tag
 
 The organization's `bearer` credential tagged `happylab-c4` is its HappyLab C4 sync principal. Only org admins (role `admin`) may create a credential with this tag, add it on update, edit or rotate a credential that carries it, remove it or delete that credential. Other roles get `403` with `{"success": false, "error": "Forbidden", "code": "c4_principal_admin_required", "message": "Only organization admins may manage the happylab-c4 credential tag"}`. The body names the rule only and echoes no input; a missing or foreign credential is still `404`. Other tags (including case variants) are unaffected.
+
+### The `hive-c6` tag
+
+The organization's `bearer` credential tagged `hive-c6` is its HIVE C6 receipts principal (HAP-1448). The same admin-only rule as `happylab-c4` applies: only org admins may create it, add the tag on update, edit, rotate or remove it, or delete the credential; others get `403` with `{"success": false, "error": "Forbidden", "code": "hive_c6_principal_admin_required", "message": "Only organization admins may manage the hive-c6 credential tag"}`. Keep one per organization: with two the sync refuses that organization (`c6_credential_ambiguous`). A credential with both tags is refused with the `happylab-c4` body first. The credential's token needs the HIVE scope `receipts:read`, granted on the HIVE side; HappyCMDB stores no scope for it (the `scope` field of a credential is its personal or organization visibility).
+
+**What it feeds.** Every 15 minutes the API server syncs each such organization's receipts from HIVE's receipts projection (Suite Contracts v2 C6, `GET /v1/projection/receipts`) into `ai_receipt_index`, a read-only per-organization index of `receipt_id`, `request_id`, `service_id`, `release_digest`, `run_id`, `outcome_status`, `signed_by`, `signed_at` and the `as_of` of the page it came from. It holds no receipt body, previous-receipt hash, config digest or signer key, and no API route serves it yet. The HIVE origin comes from server configuration, `HIVE_C6_URL` (an http(s) URL without userinfo); unset, the sync does not start.
+
+**Resuming.** The sync stores a watermark (the latest `signed_at` it holds, in `ai_sync_cursors.as_of` for stream `c6_receipts`) and asks HIVE for `since = watermark - 24 hours`, because the order of `signed_at` is not verified. Rows are insert-if-absent on (organization, receipt), so the overlap re-reads receipts without storing them twice, and a held row is never edited. HIVE's own cursor is used only within one run. The watermark moves only after the last page; a failed run (HIVE 401/403 `c6_unauthenticated`, 404 `c6_not_found`, 5xx or network `c6_unavailable`, a malformed answer `c6_invalid_response`, more than 200 pages `c6_page_limit`, or a missing, ambiguous or invalid credential `c6_no_credential`, `c6_credential_ambiguous`, `c6_credential_invalid`) keeps the rows it stored, leaves the watermark and records the code in `last_error_code`.
+
+**Rebuilding one organization.** The app logins hold `SELECT` and `INSERT` on the index only, so a rebuild runs as the migration owner login:
+
+```bash
+CMDB_RECEIPT_REBUILD_POSTGRES_HOST=<host> CMDB_RECEIPT_REBUILD_POSTGRES_PORT=5432 \
+CMDB_RECEIPT_REBUILD_POSTGRES_DB=<db> CMDB_RECEIPT_REBUILD_POSTGRES_USER=<migration owner> \
+CMDB_RECEIPT_REBUILD_POSTGRES_PASSWORD=<password> CMDB_RECEIPT_REBUILD_POSTGRES_SSL=verify-full \
+CMDB_RECEIPT_REBUILD_POSTGRES_SSL_CA_FILE=<ca bundle> \
+CREDENTIAL_ENCRYPTION_KEY=<the key the credential was stored with> HIVE_C6_URL=<HIVE origin> \
+  npx ts-node packages/api-server/src/scripts/rebuild-ai-receipt-index.ts --organization <uuid>            # dry run
+  npx ts-node packages/api-server/src/scripts/rebuild-ai-receipt-index.ts --organization <uuid> \
+    --apply --operator <name> --sha256 <sha256 of the dry run>
+```
+
+The connection is defined only by `CMDB_RECEIPT_REBUILD_POSTGRES_{HOST,PORT,DB,USER,PASSWORD,SSL,SSL_CA_FILE}` (an unset `_SSL` on a non-loopback host is refused; the API server's `POSTGRES_SSL_*` toggles are ignored). The dry run reads in a read-only transaction, makes no HIVE call and prints `{ mode, organizationId, rows, sha256 }`, the sha256 being that of the receipt ids sorted ascending and joined by newlines. `--apply` needs `CREDENTIAL_ENCRYPTION_KEY` (at least 32 characters) and `HIVE_C6_URL`, and refuses with exit 2, writing nothing, when the live rows no longer match `--sha256`. Otherwise, in one transaction, it deletes the organization's rows and its `c6_receipts` cursor, resyncs from HIVE on that same connection and commits; if the resync does not succeed, the transaction rolls back (the old rows and cursor stay), the exit code is 1 and the fixed `c6_*` code is printed. It prints before and after counts and hashes and compares every column except `projection_as_of`: `identicalExceptProjectionAsOf`, `missing`, `added`, `changed`. A difference is reported, not an error, because HIVE may have grown since the index was built. It prints counts, hashes and codes only, never the token, the key, a URL or a connection setting.
 
 ---
 

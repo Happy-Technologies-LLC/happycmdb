@@ -14,6 +14,7 @@ export { SSHDiscoveryWorker } from './workers/ssh-discovery.worker';
 export { NmapDiscoveryWorker } from './workers/nmap-discovery.worker';
 export { ActiveDirectoryDiscoveryWorker } from './workers/active-directory-discovery.worker';
 export { startAISyncC4 } from './workers/ai-sync.worker';
+export { startAISyncC6 } from './workers/ai-sync-c6.worker';
 
 // Export ITIL enrichment module
 export { ITILEnricher, ITILClassifier, LifecycleDetector } from './enrichment';

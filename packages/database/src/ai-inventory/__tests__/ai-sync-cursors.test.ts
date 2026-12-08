@@ -44,6 +44,21 @@ it('tenant A cannot read or advance tenant B\'s cursor', async () => {
     expect.objectContaining({ cursor: 'b-1', asOf: asOfB })]);
 });
 
+it('recordSuccess clears the error code, leaves cursor and as_of alone, and holds no watermark of its own', async () => {
+  const cursors = new AISyncCursors({ query: sql });
+  const asOf = new Date('2026-11-05T00:00:00Z');
+  await cursors.advance(A, 'c6_receipts', '2026-11-05T00:00:00.000Z', asOf);
+  await cursors.recordError(A, 'c6_receipts', 'c6_not_found');
+  expect(await cursors.read(A, 'c6_receipts')).toMatchObject({ lastErrorCode: 'c6_not_found' });
+  await cursors.recordSuccess(A, 'c6_receipts');
+  const kept = (await cursors.read(A, 'c6_receipts'))!;
+  expect([kept.cursor, kept.asOf?.toISOString(), kept.lastSuccessAt !== null, kept.lastErrorCode]).toEqual([asOf.toISOString(), asOf.toISOString(), true, null]);
+  // An organization that never advanced gets a row with success recorded and no watermark.
+  await cursors.recordSuccess(B, 'c6_receipts');
+  const fresh = (await cursors.read(B, 'c6_receipts'))!;
+  expect([fresh.cursor, fresh.asOf, fresh.lastSuccessAt !== null, fresh.lastErrorCode]).toEqual([null, null, true, null]);
+});
+
 it('no other product source has SQL on ai_sync_cursors', () => {
   const found: string[] = [];
   const walk = (dir: string): void => {

@@ -15,7 +15,7 @@ import { RestAPIServer, listenTargetFromEnv } from './rest/server';
 import { logger } from '@cmdb/common';
 import { getPostgresClient, startJournalSweeper } from '@cmdb/database';
 import { checkDbRole } from './db-role-guard';
-import { getDiscoveryOrchestrator, startAISyncC4 } from '@cmdb/discovery-engine';
+import { getDiscoveryOrchestrator, startAISyncC4, startAISyncC6 } from '@cmdb/discovery-engine';
 import { getAnomalyDetectionEngine } from '@cmdb/ai-ml-engine';
 import { loadConnectorsAtStartup } from './utils/connector-loader';
 import { getWebSocketService } from './services/websocket.service';
@@ -64,6 +64,8 @@ async function startServer() {
 
     // HAP-1444: the HappyLab C4 release sync runs only when the server names C4 (an http(s) URL without userinfo).
     await startAISyncC4(process.env['HAPPYLAB_C4_URL']);
+    // HAP-1448: the HIVE C6 receipt index sync, likewise gated on HIVE_C6_URL.
+    await startAISyncC6(process.env['HIVE_C6_URL']);
 
     // Start anomaly detection job
     const anomalyEngine = getAnomalyDetectionEngine();

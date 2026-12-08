@@ -25,7 +25,7 @@ import {
   CredentialMatchResult,
   CredentialValidationResult,
 } from '@cmdb/common';
-import { C4PrincipalResolution, CredentialCRUDService, CredentialFilters } from './credential-services/crud.service';
+import { C4PrincipalResolution, CredentialCRUDService, CredentialFilters, HiveC6PrincipalResolution } from './credential-services/crud.service';
 import { CredentialAffinityService } from './credential-services/affinity.service';
 import { CredentialValidationService } from './credential-services/validation.service';
 
@@ -87,6 +87,15 @@ export class UnifiedCredentialService {
 
   async listC4PrincipalOrganizations(): Promise<string[]> {
     return this.crudService.listC4PrincipalOrganizations();
+  }
+
+  // HAP-1448: HIVE C6 receipts principal (read-only; see CredentialCRUDService)
+  async resolveHiveC6Principal(organizationId: string): Promise<HiveC6PrincipalResolution> {
+    return this.crudService.resolveHiveC6Principal(organizationId);
+  }
+
+  async listHiveC6PrincipalOrganizations(): Promise<string[]> {
+    return this.crudService.listHiveC6PrincipalOrganizations();
   }
 
   // Affinity Matching

@@ -40,6 +40,12 @@ const C4_REFUSAL = {
   success: false, error: 'Forbidden', code: C4_PRINCIPAL_ADMIN_REQUIRED,
   message: 'Only organization admins may manage the happylab-c4 credential tag',
 };
+/** HAP-1448: the same rule for the hive-c6 tag. */
+const HIVE_C6_PRINCIPAL_ADMIN_REQUIRED = 'hive_c6_principal_admin_required';
+const HIVE_C6_REFUSAL = {
+  success: false, error: 'Forbidden', code: HIVE_C6_PRINCIPAL_ADMIN_REQUIRED,
+  message: 'Only organization admins may manage the hive-c6 credential tag',
+};
 
 /** SQLSTATE of a pg error, if it carries one. */
 const sqlState = (error: unknown): unknown => (error as { code?: unknown } | null)?.code;
@@ -78,12 +84,14 @@ export class UnifiedCredentialController {
     const role = (req as AuthenticatedRequest).user?._role;
     return role !== undefined && ROLE_PERMISSIONS[role]?.includes('admin') === true;
   }
-  private refusedC4(error: unknown, res: Response): boolean {
-    const refused = (error as { code?: unknown } | null)?.code === C4_PRINCIPAL_ADMIN_REQUIRED;
-    if (refused) {
-      res.status(403).json(C4_REFUSAL);
+  private refusedPrincipalTag(error: unknown, res: Response): boolean {
+    const code = (error as { code?: unknown } | null)?.code;
+    const body = code === C4_PRINCIPAL_ADMIN_REQUIRED ? C4_REFUSAL
+      : code === HIVE_C6_PRINCIPAL_ADMIN_REQUIRED ? HIVE_C6_REFUSAL : null;
+    if (body !== null) {
+      res.status(403).json(body);
     }
-    return refused;
+    return body !== null;
   }
 
   /**
@@ -107,7 +115,7 @@ export class UnifiedCredentialController {
         message: 'Credential created successfully',
       });
     } catch (error) {
-      if (this.refusedC4(error, res)) {
+      if (this.refusedPrincipalTag(error, res)) {
         return;
       }
       logger.error('Error creating credential', { error: errorClassFields(error) });
@@ -241,7 +249,7 @@ export class UnifiedCredentialController {
         message: 'Credential updated successfully',
       });
     } catch (error) {
-      if (this.refusedC4(error, res)) {
+      if (this.refusedPrincipalTag(error, res)) {
         return;
       }
       // HAP-444 K1: the CRUD service refuses an invalid SSH port against the stored protocol; same fixed, value-free 400 as the route rule.
@@ -299,7 +307,7 @@ export class UnifiedCredentialController {
 
       res.status(204).send();
     } catch (error) {
-      if (this.refusedC4(error, res)) {
+      if (this.refusedPrincipalTag(error, res)) {
         return;
       }
       logger.error('Error deleting credential', { error: errorClassFields(error), id: req.params['id'] });

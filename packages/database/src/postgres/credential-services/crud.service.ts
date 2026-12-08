@@ -44,8 +44,29 @@ export type C4PrincipalResolution =
  * the error carries this code only (no id, name or secret).
  */
 export const C4_PRINCIPAL_ADMIN_REQUIRED = 'c4_principal_admin_required';
-const c4AdminRequired = (): Error => Object.assign(new Error(C4_PRINCIPAL_ADMIN_REQUIRED), { code: C4_PRINCIPAL_ADMIN_REQUIRED });
-const carriesC4Tag = (tags: unknown): boolean => Array.isArray(tags) && tags.includes(C4_PRINCIPAL_TAG);
+/** HAP-1448: the tag that marks an organization's HIVE C6 receipts bearer principal (one per organization). */
+export const HIVE_C6_PRINCIPAL_TAG = 'hive-c6';
+export type HiveC6PrincipalResolution =
+  | { token: string }
+  | { code: 'c6_no_credential' | 'c6_credential_ambiguous' | 'c6_credential_invalid' };
+/** HAP-1448: HAP-1613's rule for the hive-c6 tag; the error carries this code only. */
+export const HIVE_C6_PRINCIPAL_ADMIN_REQUIRED = 'hive_c6_principal_admin_required';
+const PRINCIPAL_TAGS = [
+  { tag: C4_PRINCIPAL_TAG, code: C4_PRINCIPAL_ADMIN_REQUIRED },
+  { tag: HIVE_C6_PRINCIPAL_TAG, code: HIVE_C6_PRINCIPAL_ADMIN_REQUIRED },
+] as const;
+/**
+ * The admin-only refusal for a non-admin whose input or stored row carries a principal tag (the C4 tag is checked
+ * first), else null. The error carries the code only (no id, name or secret).
+ */
+function principalTagRefusal(...tagSets: unknown[]): Error | null {
+  for (const { tag, code } of PRINCIPAL_TAGS) {
+    if (tagSets.some(tags => Array.isArray(tags) && tags.includes(tag))) {
+      return Object.assign(new Error(code), { code });
+    }
+  }
+  return null;
+}
 /** HAP-444 K1: every writer (REST, GraphQL, scripts) gets the shared SSH port rule before anything is persisted. */
 function assertSshPort(protocol: unknown, credentials: Record<string, unknown> | undefined): void {
   const port = credentials?.['port'];
@@ -94,8 +115,9 @@ export class CredentialCRUDService {
     organizationId: string,
     isOrgAdmin: boolean
   ): Promise<UnifiedCredential> {
-    if (isOrgAdmin !== true && carriesC4Tag(input.tags)) {
-      throw c4AdminRequired();
+    const refusal = isOrgAdmin === true ? null : principalTagRefusal(input.tags);
+    if (refusal !== null) {
+      throw refusal;
     }
     assertSshPort(input.protocol, input.credentials);
     assertAffinityBounds(input.affinity);
@@ -273,7 +295,9 @@ export class CredentialCRUDService {
     if (rows.length > 1) return { code: 'c4_credential_ambiguous' };
     try {
       const token = this.decodeStoredCredentials(rows[0].credentials)?.['token'];
-      if (typeof token === 'string' && /^[\x21-\x7e]{1,512}$/.test(token)) return { token };
+      if (typeof token === 'string' && /^[\x21-\x7e]{1,512}$/.test(token)) {
+        return { token };
+      }
     } catch {
       // Dropped: the error text can carry plaintext.
     }
@@ -285,6 +309,38 @@ export class CredentialCRUDService {
     const { rows } = await this.pool.query(`SELECT DISTINCT organization_id FROM credentials
       WHERE organization_id IS NOT NULL AND protocol = 'bearer' AND tags @> ARRAY[$1]::text[] ORDER BY organization_id`, [C4_PRINCIPAL_TAG]);
     return rows.map(row => row.organization_id as string);
+  }
+
+  /**
+   * HAP-1448: this organization's HIVE C6 receipts bearer token, read-only; the same rules as resolveC4Principal
+   * (org and tag filter in SQL, one row, fixed codes, nothing logged).
+   */
+  async resolveHiveC6Principal(organizationId: string): Promise<HiveC6PrincipalResolution> {
+    if (typeof organizationId !== 'string' || !UUID.test(organizationId)) {
+      return { code: 'c6_no_credential' };
+    }
+    const { rows } = await this.pool.query(`SELECT credentials FROM credentials
+      WHERE organization_id = $1 AND protocol = 'bearer' AND tags @> ARRAY[$2]::text[] LIMIT 2`, [organizationId, HIVE_C6_PRINCIPAL_TAG]);
+    if (rows.length === 0) {
+      return { code: 'c6_no_credential' };
+    }
+    if (rows.length > 1) {
+      return { code: 'c6_credential_ambiguous' };
+    }
+    try {
+      const token = this.decodeStoredCredentials((rows as Array<{ credentials: unknown }>)[0]?.credentials)?.['token'];
+      if (typeof token === 'string' && /^[\x21-\x7e]{1,512}$/.test(token)) return { token };
+    } catch {
+      // Dropped: the error text can carry plaintext.
+    }
+    return { code: 'c6_credential_invalid' };
+  }
+
+  /** HAP-1448: the organizations that hold a HIVE C6 principal (ids only; nothing is decoded). */
+  async listHiveC6PrincipalOrganizations(): Promise<string[]> {
+    const { rows } = await this.pool.query(`SELECT DISTINCT organization_id FROM credentials
+      WHERE organization_id IS NOT NULL AND protocol = 'bearer' AND tags @> ARRAY[$1]::text[] ORDER BY organization_id`, [HIVE_C6_PRINCIPAL_TAG]);
+    return (rows as Array<{ organization_id: string }>).map(row => row.organization_id);
   }
 
   async list(
@@ -390,8 +446,9 @@ export class CredentialCRUDService {
         // A missing or foreign row matches nothing here and in the UPDATE below, which reports it as not found
         // before any tag check, so the refusal never discloses a row.
         const row = locked.rows[0];
-        if (row !== undefined && isOrgAdmin !== true && (carriesC4Tag(row.tags) || carriesC4Tag(input.tags))) {
-          throw c4AdminRequired();
+        const refusal = row !== undefined && isOrgAdmin !== true ? principalTagRefusal(row.tags, input.tags) : null;
+        if (refusal !== null) {
+          throw refusal;
         }
         if (input.credentials !== undefined) {
           assertSshPort(row?.protocol, input.credentials);
@@ -511,9 +568,10 @@ export class CredentialCRUDService {
       if (owned.rows.length === 0) {
         throw new CredentialNotFoundError(id);
       }
-      // HAP-1613: deleting the C4 principal removes the tag; the final delete query repeats this check atomically.
-      if (isOrgAdmin !== true && carriesC4Tag(owned.rows[0]?.tags)) {
-        throw c4AdminRequired();
+      // HAP-1613: deleting a principal removes its tag; the final delete query repeats this check atomically.
+      const refusal = isOrgAdmin === true ? null : principalTagRefusal(owned.rows[0]?.tags);
+      if (refusal !== null) {
+        throw refusal;
       }
       // Check usage. Only references of the credential's own organization are counted and reported, here and in the
       // list alike. The FK on credential_id (001, ON DELETE RESTRICT) checks no organization, so a row of another
@@ -556,8 +614,8 @@ export class CredentialCRUDService {
 
       const result = await client.query(
         `DELETE FROM credentials WHERE id = $1 AND created_by = $2 AND organization_id = $3
-          AND ($4::boolean OR NOT COALESCE(tags @> ARRAY[$5]::text[], false)) RETURNING id, name`,
-        [id, createdBy, organizationId, isOrgAdmin === true, C4_PRINCIPAL_TAG]
+          AND ($4::boolean OR NOT COALESCE(tags && $5::text[], false)) RETURNING id, name`,
+        [id, createdBy, organizationId, isOrgAdmin === true, PRINCIPAL_TAGS.map(({ tag }) => tag)]
       );
 
       if (result.rows.length === 0) {

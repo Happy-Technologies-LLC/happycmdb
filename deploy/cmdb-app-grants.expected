@@ -28,6 +28,8 @@ public.ai_discovery_sessions|SELECT|t
 public.ai_pattern_review_history|INSERT|t
 public.ai_pattern_review_history|SELECT|t
 public.ai_pattern_usage|SELECT|t
+public.ai_receipt_index|INSERT|t
+public.ai_receipt_index|SELECT|t
 public.ai_sync_cursors|INSERT|t
 public.ai_sync_cursors|SELECT|t
 public.ai_sync_cursors|UPDATE|t

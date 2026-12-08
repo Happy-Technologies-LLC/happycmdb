@@ -204,6 +204,15 @@ Migration `042_co1_access_request_fulfilment_seed.sql` seeds the first CO-1 serv
 
 The migration never overwrites an existing row, and it aborts if either id belongs to another organization. CIs are not seeded: a CI lives in the graph behind the reconciliation journal, which a SQL migration cannot write. Manual rollback: `rollback/042_co1_access_request_fulfilment_seed.down.sql`.
 
+Migration `058_internal_it_planned_services_seed.sql` (HAP-1427) seeds two more services into the same organization, each `planned` with one `planned`, `internal` service offering. Both have owner `Internal IT` and no owner principal: an admin sets it later, and a move to `live` or `retiring` needs one (the 422 rule above).
+
+| Service | `service_id` | Offering | `offering_id` |
+| --- | --- | --- | --- |
+| Incident triage | `bs-a68f121b-8a18-45c9-8c67-634a3526efa2` | Incident triage for internal teams | `so-b79e185a-aaf0-4cce-a64b-785af395de5f` |
+| Service desk knowledge answers | `bs-d95bb0a3-e3a2-4107-b121-56b335d9439e` | Service desk knowledge answers for internal teams | `so-e653ad00-b69e-4c5e-bdc4-327d6e9c4c21` |
+
+After 042, 043 and 058 the internal organization holds four services: the two `live` ones from 042 (which keep no offering) and these two. Like 042, 058 never overwrites an existing row and aborts if a seed service id belongs to another organization or a seed offering id sits under another service. Manual rollback: `rollback/058_internal_it_planned_services_seed.down.sql` (it deletes only the seeded offerings and the services that still carry the seed marker, and fails closed if a service gained other offerings).
+
 ## Verification
 
 The contract tests are `packages/api-server/src/rest/routes/__tests__/business-service-c1-contract.test.ts`, with these scenarios:

@@ -19,12 +19,12 @@ export { startAISyncC6 } from './workers/ai-sync-c6.worker';
 // Export ITIL enrichment module
 export { ITILEnricher, ITILClassifier, LifecycleDetector } from './enrichment';
 
-// Provider-keyed discovery job scheduler (cron schedules for ssh/nmap, backed by BullMQ
-// repeatable jobs). Exported under a distinct name because `getDiscoveryScheduler` below is
-// a long-standing alias for the orchestrator, not this class.
+// The single production discovery scheduler (cron schedules backed by BullMQ repeatable jobs).
+// It is armed only through startDiscoverySchedulingIfEnabled (DISCOVERY_SCHEDULER_ENABLED=true).
 export { DiscoveryScheduler, getDiscoveryScheduler as getDiscoveryJobScheduler } from './schedulers/discovery-scheduler';
+export { startDiscoverySchedulingIfEnabled, DISCOVERY_SCHEDULER_ENV } from './schedulers/scheduling-switch';
 
-// Export singleton getters for orchestrator (alias as scheduler for compatibility)
+// Singleton getter for the orchestrator (manual runs and legacy-payload drain only; no scheduling)
 let orchestratorInstance: DiscoveryOrchestratorClass | null = null;
 
 export function getDiscoveryOrchestrator(): DiscoveryOrchestratorClass {
@@ -33,9 +33,6 @@ export function getDiscoveryOrchestrator(): DiscoveryOrchestratorClass {
   }
   return orchestratorInstance;
 }
-
-// Alias for backward compatibility
-export const getDiscoveryScheduler = getDiscoveryOrchestrator;
 
 // Worker manager is the orchestrator
 export const getDiscoveryWorkerManager = getDiscoveryOrchestrator;

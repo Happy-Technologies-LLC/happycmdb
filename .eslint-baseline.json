@@ -2211,6 +2211,10 @@
   "@typescript-eslint/strict-boolean-expressions": 4,
   "import/order": 1
  },
+ "packages/discovery-engine/src/schedulers/scheduling-switch.ts": {
+  "@typescript-eslint/prefer-nullish-coalescing": 1,
+  "@typescript-eslint/strict-boolean-expressions": 1
+ },
  "packages/discovery-engine/src/services/cost-lookup.service.ts": {
   "@typescript-eslint/no-explicit-any": 11,
   "@typescript-eslint/no-unsafe-argument": 7,

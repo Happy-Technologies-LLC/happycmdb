@@ -3,7 +3,7 @@
 
 import { Request, Response } from 'express';
 import { getQueueManager } from '@cmdb/common';
-import { getDiscoveryScheduler, getDiscoveryJobScheduler } from '@cmdb/discovery-engine';
+import { getDiscoveryJobScheduler } from '@cmdb/discovery-engine';
 import { getNeo4jClient } from '@cmdb/database';
 import { getETLScheduler } from '@cmdb/etl-processor';
 import { JobsController } from '../../src/rest/controllers/jobs.controller';
@@ -20,7 +20,6 @@ jest.mock('@cmdb/common', () => ({
 }));
 
 jest.mock('@cmdb/discovery-engine', () => ({
-  getDiscoveryScheduler: jest.fn(),
   getDiscoveryJobScheduler: jest.fn(),
 }));
 
@@ -50,7 +49,6 @@ describe('JobsController.cleanQueue input validation', () => {
     cleanQueue = jest.fn().mockResolvedValue(undefined);
     (getQueueManager as jest.Mock).mockReturnValue({ cleanQueue });
     (getNeo4jClient as jest.Mock).mockReturnValue({ getSession: jest.fn() });
-    (getDiscoveryScheduler as jest.Mock).mockReturnValue({});
     (getDiscoveryJobScheduler as jest.Mock).mockReturnValue({});
     (getETLScheduler as jest.Mock).mockReturnValue({});
     controller = new JobsController();

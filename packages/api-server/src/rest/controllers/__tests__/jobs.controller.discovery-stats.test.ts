@@ -38,7 +38,6 @@ jest.mock('@cmdb/common', () => ({
 }));
 
 jest.mock('@cmdb/discovery-engine', () => ({
-  getDiscoveryScheduler: () => ({ triggerDiscovery: jest.fn() }),
   getDiscoveryJobScheduler: () => ({
     getSchedule: mockGetSchedule,
     getSchedules: jest.fn(() => []),

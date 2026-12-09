@@ -151,6 +151,7 @@ QUEUE_BACKOFF_TYPE=exponential
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `DISCOVERY_ENABLED` | No | `true` | Enable/disable discovery engine |
+| `DISCOVERY_SCHEDULER_ENABLED` | No | `false` | Arms scheduled discovery (`DiscoveryScheduler` + `SchedulerSyncService`) at API server startup and `worker start discovery --schedulers`. Only the exact string `true` enables. Enable only after the journaled discovery cutover (HAP-444); before that, scheduled jobs are drained and discarded |
 | `DISCOVERY_CONCURRENCY` | No | `5` | Concurrent discovery jobs |
 | `DISCOVERY_INTERVAL` | No | `3600000` | Discovery interval (ms) - 1 hour |
 | `DISCOVERY_TIMEOUT` | No | `1800000` | Discovery job timeout (ms) - 30 minutes |

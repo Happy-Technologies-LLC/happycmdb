@@ -254,15 +254,15 @@ console.log(`Progress: ${JSON.stringify(progress)}`);
 **Start Workers:**
 ```typescript
 import { getDiscoveryWorkerManager } from '@cmdb/discovery-engine';
-import { getDiscoveryScheduler } from '@cmdb/discovery-engine';
+import { startDiscoverySchedulingIfEnabled } from '@cmdb/discovery-engine';
 
 const workerManager = getDiscoveryWorkerManager();
 await workerManager.start();
 
-const scheduler = getDiscoveryScheduler();
-await scheduler.start();
+// Arms the scheduler only when DISCOVERY_SCHEDULER_ENABLED=true (default off)
+const armed = await startDiscoverySchedulingIfEnabled();
 
-console.log('Discovery workers and schedulers started');
+console.log(`Discovery workers started; schedulers armed: ${armed}`);
 ```
 
 ## Cron Patterns

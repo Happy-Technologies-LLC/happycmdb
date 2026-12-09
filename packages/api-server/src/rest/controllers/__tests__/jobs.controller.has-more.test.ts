@@ -26,7 +26,6 @@ jest.mock('@cmdb/common', () => ({
   logger: { info: jest.fn(), error: jest.fn(), warn: jest.fn(), debug: jest.fn() },
 }));
 jest.mock('@cmdb/discovery-engine', () => ({
-  getDiscoveryScheduler: () => ({}),
   getDiscoveryJobScheduler: () => ({}),
 }));
 jest.mock('@cmdb/database', () => ({ getNeo4jClient: () => ({}) }));

@@ -11,6 +11,7 @@ jest.mock('@cmdb/common', () => ({ logger: { info: jest.fn(), warn: jest.fn(), e
 jest.mock('@cmdb/database', () => ({ getPostgresClient: () => ({ pool }), startJournalSweeper: jest.fn() }));
 jest.mock('@cmdb/discovery-engine', () => ({
   getDiscoveryOrchestrator: () => ({ start: async () => { order.push('discovery'); } }),
+  startDiscoverySchedulingIfEnabled: async () => false,
   startAISyncC4: async () => undefined,
   startAISyncC6: async () => undefined,
 }));

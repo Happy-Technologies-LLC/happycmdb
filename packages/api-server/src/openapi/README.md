@@ -215,9 +215,15 @@ organization stamp; SSH/AD/SNMP return fixed 409. Legacy job list/detail/cancel
 require the session organization, hide orgless jobs and return only safe provider,
 timestamps, progress counters, numeric discovered-CI summary and fixed failure
 codes. Raw worker results, errors and configuration remain inaccessible.
-Production scheduler startup/registration
-is tracked separately as HAP-546; direct repeatable-job proof is not proof of
-production scheduling. Credential-backed discovery is restored by HP1-S5
+The single production
+discovery scheduler is `DiscoveryScheduler` (exported as `getDiscoveryJobScheduler`) started together
+with `SchedulerSyncService`; the orchestrator keeps manual runs and the legacy-payload drain only.
+Scheduling is armed only by `DISCOVERY_SCHEDULER_ENABLED=true` (exact string; default off), at API
+server startup and through `worker start discovery --schedulers`. Switch-on condition: only after the
+journaled discovery cutover (HAP-444) replaces the legacy drain workers; before that, enqueued
+repeatables are drained and discarded. Every discovery job carries one data shape
+(`provider`, `config`, `organizationId`, `triggered_by`, `definition_id`). Direct repeatable-job
+proof is not proof of production scheduling. Credential-backed discovery is restored by HP1-S5
 (v16 §10.2.4-10.2.6 org-owned credential sets and run pipeline), tracked as HAP-444.
 
 

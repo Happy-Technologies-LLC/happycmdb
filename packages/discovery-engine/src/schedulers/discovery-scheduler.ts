@@ -13,7 +13,6 @@
 import { getQueueManager, QUEUE_NAMES, logger, safeDiscoveryScanConfig, hasUnsafeDiscoveryDefinitionConfig, parseStoredDiscoveryDefinitionConfig, getDiscoveryQueueNames } from '@cmdb/common';
 import type { DiscoveryJobData, DiscoveryProvider, DiscoveryDefinition } from '@cmdb/common';
 import { getPostgresClient, getScheduleConfigStore } from '@cmdb/database';
-import { v4 as uuidv4 } from 'uuid';
 
 /**
  * Schedule configuration for discovery jobs
@@ -183,11 +182,9 @@ export class DiscoveryScheduler {
 
     try {
       const jobData: DiscoveryJobData = {
-        _jobId: uuidv4(),
-        _provider: provider,
-        _config: safeDiscoveryScanConfig(config),
-        _createdAt: new Date().toISOString(),
-        triggeredBy: 'scheduler',
+        provider,
+        config: safeDiscoveryScanConfig(config),
+        triggered_by: 'scheduler',
       };
 
       await this.queueManager.addRepeatableJob(
@@ -227,12 +224,10 @@ export class DiscoveryScheduler {
     if (provider === 'ssh') throw new Error('Credential-backed discovery execution is unavailable');
 
     const jobData: DiscoveryJobData = {
-      _jobId: uuidv4(),
-      _provider: provider,
-      _config: safeDiscoveryScanConfig(config ?? schedule._config),
-      _createdAt: new Date().toISOString(),
+      provider,
+      config: safeDiscoveryScanConfig(config ?? schedule._config),
       organizationId,
-      triggeredBy: triggeredBy || 'manual',
+      triggered_by: triggeredBy || 'manual',
     };
 
     const job = await this.queueManager.addJob(
@@ -484,7 +479,7 @@ export class DiscoveryScheduler {
     const queueName = this.getQueueNameForProvider(definition.provider);
 
     // Match the Nmap worker's config shape; BullMQ supplies a new job ID on each run.
-    const jobData = {
+    const jobData: DiscoveryJobData = {
       provider: definition.provider,
       config: safeDiscoveryScanConfig(definition.config),
       organizationId,

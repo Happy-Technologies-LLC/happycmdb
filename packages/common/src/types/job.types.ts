@@ -27,11 +27,15 @@ export interface BaseJobData {
 /**
  * Discovery Job Data - Data for discovery jobs
  */
-export interface DiscoveryJobData extends BaseJobData {
+export interface DiscoveryJobData {
   /** Provider to discover */
-  _provider: DiscoveryProvider;
-  /** Configuration for discovery */
-  _config: DiscoveryJobConfig;
+  provider: DiscoveryProvider;
+  /** Credential-free configuration for discovery */
+  config: DiscoveryJobConfig;
+  /** Verified tenant; jobs without it are inaccessible via tenant APIs */
+  organizationId?: string;
+  /** User or system that triggered the job */
+  triggered_by: string;
   /** Optional: Discovery definition ID (if triggered from a definition) */
   definition_id?: string;
 }

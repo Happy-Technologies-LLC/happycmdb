@@ -34,7 +34,7 @@ jest.mock('@cmdb/common', () => ({
 }));
 jest.mock('@cmdb/database', () => ({ getPostgresClient: () => ({}), getNeo4jClient: () => ({}) }));
 jest.mock('@cmdb/discovery-engine', () => ({
-  getDiscoveryScheduler: () => scheduler, getDiscoveryJobScheduler: () => ({}),
+  getDiscoveryJobScheduler: () => ({}),
 }));
 const triggerETL = jest.fn();
 jest.mock('@cmdb/etl-processor', () => ({ getETLScheduler: () => ({ triggerETL }) }));

@@ -15,7 +15,7 @@ import { RestAPIServer, listenTargetFromEnv } from './rest/server';
 import { logger } from '@cmdb/common';
 import { getPostgresClient, startJournalSweeper } from '@cmdb/database';
 import { checkDbRole } from './db-role-guard';
-import { getDiscoveryOrchestrator, startAISyncC4, startAISyncC6 } from '@cmdb/discovery-engine';
+import { getDiscoveryOrchestrator, startDiscoverySchedulingIfEnabled, startAISyncC4, startAISyncC6 } from '@cmdb/discovery-engine';
 import { getAnomalyDetectionEngine } from '@cmdb/ai-ml-engine';
 import { loadConnectorsAtStartup } from './utils/connector-loader';
 import { getWebSocketService } from './services/websocket.service';
@@ -61,6 +61,9 @@ async function startServer() {
     const discoveryOrchestrator = getDiscoveryOrchestrator();
     await discoveryOrchestrator.start();
     logger.info('Discovery workers started');
+
+    // HAP-546: scheduled discovery is armed only by DISCOVERY_SCHEDULER_ENABLED=true (default off); a start failure exits 1.
+    await startDiscoverySchedulingIfEnabled();
 
     // HAP-1444: the HappyLab C4 release sync runs only when the server names C4 (an http(s) URL without userinfo).
     await startAISyncC4(process.env['HAPPYLAB_C4_URL']);

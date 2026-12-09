@@ -10,7 +10,7 @@ jest.mock('@cmdb/common', () => ({
   QUEUE_NAMES: { _DISCOVERY_NMAP: 'discovery-nmap' },
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
-jest.mock('@cmdb/discovery-engine', () => ({ getDiscoveryScheduler: () => ({}), getDiscoveryJobScheduler: () => ({}) }));
+jest.mock('@cmdb/discovery-engine', () => ({ getDiscoveryJobScheduler: () => ({}) }));
 jest.mock('@cmdb/database', () => ({ getNeo4jClient: () => ({}) }));
 jest.mock('@cmdb/etl-processor', () => ({ getETLScheduler: () => ({}) }));
 jest.mock('../../../auth/auth-bootstrap', () => ({ getAuthMiddleware: () => ({

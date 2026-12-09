@@ -3,7 +3,7 @@
 
 import { Request, Response } from 'express';
 import { getQueueManager, ScrubbedJobRetryError } from '@cmdb/common';
-import { getDiscoveryScheduler, getDiscoveryJobScheduler } from '@cmdb/discovery-engine';
+import { getDiscoveryJobScheduler } from '@cmdb/discovery-engine';
 import { getNeo4jClient } from '@cmdb/database';
 import { getETLScheduler } from '@cmdb/etl-processor';
 import { JobsController } from '../../src/rest/controllers/jobs.controller';
@@ -20,7 +20,6 @@ jest.mock('@cmdb/common', () => ({
 }));
 
 jest.mock('@cmdb/discovery-engine', () => ({
-  getDiscoveryScheduler: jest.fn(),
   getDiscoveryJobScheduler: jest.fn(),
 }));
 
@@ -114,9 +113,6 @@ describe('JobsController', () => {
     };
     (getQueueManager as jest.Mock).mockReturnValue(mockQueueManager);
 
-    (getDiscoveryScheduler as jest.Mock).mockReturnValue({
-      triggerDiscovery: jest.fn().mockResolvedValue('job-1'),
-    });
     (getDiscoveryJobScheduler as jest.Mock).mockReturnValue({
       getSchedules: jest.fn(),
       getSchedule: jest.fn(),

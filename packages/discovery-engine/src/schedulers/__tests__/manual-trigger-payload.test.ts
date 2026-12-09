@@ -46,11 +46,11 @@ afterEach(() => {
   expect(JSON.stringify(mockAdded)).not.toContain(SENTINEL);
 });
 
-it('triggerDiscovery strips credentials and credentialsId from the queued _config', async () => {
+it('triggerDiscovery strips credentials and credentialsId from the queued config', async () => {
   const input = { targets: ['192.0.2.20'], credentials: { password: SENTINEL }, credentialsId: SENTINEL };
   await expect(new DiscoveryScheduler(undefined, false).triggerDiscovery('nmap', input, 'u', 'org')).resolves.toBe('job-1');
   expect(mockAdded).toHaveLength(1);
-  expect(mockAdded[0][2]._config).toStrictEqual({ targets: ['192.0.2.20'] });
+  expect(mockAdded[0][2].config).toStrictEqual({ targets: ['192.0.2.20'] });
 });
 
 it.each([
@@ -66,12 +66,12 @@ it.each([
 const providerSchedule = (provider: 'nmap' | 'ssh', config: unknown) =>
   ({ _provider: provider, _queueName: `discovery-${provider}`, _cronPattern: '0 2 * * *', _enabled: true, _config: config });
 
-it('start() schedules the provider repeatable with a credential-free _config', async () => {
+it('start() schedules the provider repeatable with a credential-free config', async () => {
   const config = { targets: ['192.0.2.22'], credentials: { password: SENTINEL }, credentialsId: SENTINEL, password: SENTINEL };
   await expect(new DiscoveryScheduler([providerSchedule('nmap', config)], false).start()).resolves.toBeUndefined();
   expect(mockAdded).toHaveLength(1);
   expect(mockAdded[0].slice(0, 2)).toEqual(['discovery-nmap', 'discovery-nmap']);
-  expect(mockAdded[0][2]._config).toStrictEqual({ targets: ['192.0.2.22'] });
+  expect(mockAdded[0][2].config).toStrictEqual({ targets: ['192.0.2.22'] });
 });
 
 it('ssh provider schedules are refused before any addRepeatableJob', async () => {
@@ -116,4 +116,22 @@ describe('HAP-1737: non-JSON stored definition config fails closed', () => {
     expect(JSON.stringify(mockLogged)).not.toContain(SENTINEL);
     expect(JSON.stringify(mockLogged)).not.toMatch(/JSON|position|token/i);
   });
+});
+
+it('every enqueue path carries only the DiscoveryJobData keys and none of the legacy underscored keys', async () => {
+  const allowed = ['provider', 'config', 'organizationId', 'triggered_by', 'definition_id'];
+  const legacy = ['_jobId', '_provider', '_config', '_createdAt', 'triggeredBy'];
+  const config = { targets: ['192.0.2.24'] };
+  mockRow = { id: 'd1', provider: 'nmap', config, schedule: '0 3 * * *', is_active: true };
+  await new DiscoveryScheduler([providerSchedule('nmap', config)], false).start();
+  const scheduler = new DiscoveryScheduler(undefined, false);
+  await scheduler.triggerDiscovery('nmap', config, 'u', 'org');
+  await scheduler.scheduleDefinition('d1', 'org');
+  expect(mockAdded).toHaveLength(3);
+  for (const [, , data] of mockAdded) {
+    const keys = Object.keys(data);
+    expect(keys.filter((key) => !allowed.includes(key))).toEqual([]);
+    expect(keys.filter((key) => legacy.includes(key))).toEqual([]);
+    expect(keys).toEqual(expect.arrayContaining(['provider', 'config', 'triggered_by']));
+  }
 });

@@ -11,7 +11,8 @@ import { Command } from 'commander';
 import { logger } from '@cmdb/common';
 import {
   getDiscoveryWorkerManager,
-  getDiscoveryScheduler,
+  getDiscoveryJobScheduler,
+  startDiscoverySchedulingIfEnabled,
 } from '@cmdb/discovery-engine';
 import {
   getETLWorkerManager,
@@ -40,9 +41,8 @@ export function createWorkerCommand(): Command {
           logger.info('Discovery workers started');
 
           if (options.schedulers) {
-            const discoveryScheduler = getDiscoveryScheduler();
-            await discoveryScheduler.start();
-            logger.info('Discovery schedulers started');
+            const armed = await startDiscoverySchedulingIfEnabled();
+            logger.info(armed ? 'Discovery schedulers started' : 'Discovery schedulers not started (switch off)');
           }
         }
 
@@ -93,7 +93,7 @@ export function createWorkerCommand(): Command {
         if (type === 'discovery' || type === 'all') {
           const discoveryWorkerManager = getDiscoveryWorkerManager();
           await discoveryWorkerManager.stop();
-          const discoveryScheduler = getDiscoveryScheduler();
+          const discoveryScheduler = getDiscoveryJobScheduler();
           await discoveryScheduler.stop();
           logger.info('Discovery workers and schedulers stopped');
         }

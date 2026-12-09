@@ -320,7 +320,7 @@ export const CIDetail: React.FC<CIDetailProps> = ({
             {/* Focal node: navy in both themes (the DS navy hero idiom) */}
             <div className="relative z-[2] mx-2 min-w-[200px] rounded-lg bg-gradient-to-br from-[var(--hh-navy)] to-[var(--hh-navy-deep)] p-5 text-center text-[var(--hh-on-dark-text)] shadow-lg">
               <span className="mb-3 inline-flex h-[46px] w-[46px] items-center justify-center rounded-md bg-[var(--hh-on-dark-bg)]">
-                {React.cloneElement(typeIcons[ci.type], { size: 24 })}
+                {React.cloneElement(typeIcons[ci.type] as React.ReactElement<{ size?: number }>, { size: 24 })}
               </span>
               <div className="text-sm font-bold leading-tight">{ci.name}</div>
               <div className="mt-1 text-[11px] capitalize opacity-70">

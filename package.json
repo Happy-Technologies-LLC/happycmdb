@@ -79,6 +79,11 @@
   "dependencies": {
     "ldapjs": "^3.0.7"
   },
+  "overrides": {
+    "recharts": {
+      "react-is": "^19.0.0"
+    }
+  },
   "allowScripts": {
     "bcrypt@5.1.1": true,
     "esbuild@0.25.11": true

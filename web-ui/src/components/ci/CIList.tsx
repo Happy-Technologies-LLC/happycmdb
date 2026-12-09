@@ -90,7 +90,7 @@ export const CIList: React.FC<CIListProps> = ({
   // The debounced search commit reads the filters as they are when it fires, not when typing started.
   const filters = useRef({ typeFilter, statusFilter, environmentFilter });
   filters.current = { typeFilter, statusFilter, environmentFilter };
-  const searchTimer = useRef<ReturnType<typeof setTimeout>>();
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(searchTimer.current), []);
 
   // Update URL when filters change

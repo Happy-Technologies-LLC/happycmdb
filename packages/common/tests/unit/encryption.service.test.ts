@@ -7,8 +7,10 @@
  * Tests for AES-256-GCM encryption/decryption functionality
  */
 
+import { createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes } from 'crypto';
+
 import { EncryptionService, getEncryptionService, resetEncryptionService } from '../../src/services/encryption.service';
-import type { EncryptedData } from '../../src/types/credential.types';
+import type { EncryptedData } from '../../src/services/encryption.service';
 
 describe('EncryptionService', () => {
   let encryptionService: EncryptionService;
@@ -377,6 +379,207 @@ describe('EncryptionService', () => {
       resetEncryptionService();
       const instance2 = getEncryptionService(testMasterKey);
       expect(instance1).not.toBe(instance2);
+    });
+  });
+
+  describe('envelope v2 (per-value salt) and legacy values', () => {
+    const LEGACY_SALT = 'happycmdb-cmdb-encryption-salt';
+
+    /** Builds an envelope straight from node:crypto, independent of the service. salt === null builds a legacy envelope. */
+    function buildEnvelope(plaintext: string, salt: Buffer | null, version?: number): EncryptedData {
+      const key = pbkdf2Sync(testMasterKey, salt ?? LEGACY_SALT, 100000, 32, 'sha256');
+      const iv = randomBytes(12);
+      const cipher = createCipheriv('aes-256-gcm', key, iv);
+      const encryptedData = cipher.update(plaintext, 'utf8', 'base64') + cipher.final('base64');
+      return {
+        ...(salt === null && version === undefined ? {} : { v: version ?? 2, salt: (salt as Buffer).toString('base64') }),
+        iv: iv.toString('base64'),
+        encryptedData,
+        authTag: cipher.getAuthTag().toString('base64'),
+      };
+    }
+    const toCredentialString = (envelope: EncryptedData) => Buffer.from(JSON.stringify(envelope)).toString('base64');
+
+    it('writes v: 2 with a 16-byte salt and round-trips through encrypt/decrypt and the credential wrappers', () => {
+      const encrypted = encryptionService.encrypt('round-trip secret');
+
+      expect(encrypted.v).toBe(2);
+      expect(Buffer.from(encrypted.salt as string, 'base64')).toHaveLength(16);
+      expect(encryptionService.decrypt(encrypted)).toBe('round-trip secret');
+
+      const credential = { username: 'test-user', password: 'test-password-1' };
+      const wrapped = encryptionService.encryptCredential(credential);
+      const inner = JSON.parse(Buffer.from(wrapped, 'base64').toString('utf8'));
+      expect(inner.v).toBe(2);
+      expect(encryptionService.decryptCredential(wrapped)).toEqual(credential);
+    });
+
+    it('uses a fresh salt, IV and ciphertext for every encryption of the same plaintext', () => {
+      const first = encryptionService.encrypt('same plaintext');
+      const second = encryptionService.encrypt('same plaintext');
+
+      expect(first.salt).not.toBe(second.salt);
+      expect(first.iv).not.toBe(second.iv);
+      expect(first.encryptedData).not.toBe(second.encryptedData);
+    });
+
+    it('derives the v2 key from the value salt (independent derivation decrypts it)', () => {
+      const encrypted = encryptionService.encrypt('independent check');
+      const key = pbkdf2Sync(testMasterKey, Buffer.from(encrypted.salt as string, 'base64'), 100000, 32, 'sha256');
+      const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(encrypted.iv, 'base64'));
+      decipher.setAuthTag(Buffer.from(encrypted.authTag, 'base64'));
+      expect(decipher.update(encrypted.encryptedData, 'base64', 'utf8') + decipher.final('utf8')).toBe('independent check');
+    });
+
+    it('still decrypts a legacy fixed-salt envelope, directly and through decryptCredential', () => {
+      const legacy = buildEnvelope('legacy secret', null);
+      expect(legacy).not.toHaveProperty('v');
+      expect(legacy).not.toHaveProperty('salt');
+      expect(encryptionService.decrypt(legacy)).toBe('legacy secret');
+
+      const credential = { token: 'fake-sk-0000' };
+      const wrapped = toCredentialString(buildEnvelope(JSON.stringify(credential), null));
+      expect(encryptionService.decryptCredential(wrapped)).toEqual(credential);
+    });
+
+    it('accepts a v2 envelope built independently with a canonical salt', () => {
+      expect(encryptionService.decrypt(buildEnvelope('v2 independent', randomBytes(16)))).toBe('v2 independent');
+    });
+
+    describe('rejects, fail closed with "Decryption failed"', () => {
+      const flip = (value: string) => Buffer.from(value, 'base64').map(byte => byte ^ 0xff).toString('base64');
+
+      it('a flipped authTag or flipped encryptedData', () => {
+        const encrypted = encryptionService.encrypt('tamper me');
+        expect(() => encryptionService.decrypt({ ...encrypted, authTag: flip(encrypted.authTag) })).toThrow('Decryption failed');
+        expect(() => encryptionService.decrypt({ ...encrypted, encryptedData: flip(encrypted.encryptedData) })).toThrow('Decryption failed');
+      });
+
+      it('a salt replaced by another valid 16-byte salt', () => {
+        const encrypted = encryptionService.encrypt('tamper me');
+        const other = randomBytes(16).toString('base64');
+        expect(other).not.toBe(encrypted.salt);
+        expect(() => encryptionService.decrypt({ ...encrypted, salt: other })).toThrow('Decryption failed');
+      });
+
+      it('a v2 value with v deleted (downgrade: never tried with the legacy key)', () => {
+        const { v: _v, ...downgraded } = encryptionService.encrypt('tamper me');
+        expect(() => encryptionService.decrypt(downgraded)).toThrow('Decryption failed');
+      });
+
+      it('a v2 value whose salt is deleted', () => {
+        const { salt: _salt, ...saltless } = encryptionService.encrypt('tamper me');
+        expect(() => encryptionService.decrypt(saltless)).toThrow('Decryption failed');
+      });
+
+      it('an unsupported version, even when the value is otherwise valid', () => {
+        const valid = buildEnvelope('future', randomBytes(16));
+        expect(() => encryptionService.decrypt({ ...valid, v: 3 })).toThrow('Decryption failed');
+        expect(() => encryptionService.decrypt({ ...valid, v: 1 })).toThrow('Decryption failed');
+        expect(() => encryptionService.decrypt({ ...valid, v: null as unknown as number })).toThrow('Decryption failed');
+      });
+
+      it('a salt of 15 bytes, even when the value was genuinely encrypted under it', () => {
+        expect(() => encryptionService.decrypt(buildEnvelope('short salt', randomBytes(15)))).toThrow('Decryption failed');
+      });
+
+      it('non-canonical base64 spellings of a salt under which the value was genuinely encrypted', () => {
+        const zeroSalt = Buffer.alloc(16);
+        const valid = buildEnvelope('canonical only', zeroSalt);
+        expect(valid.salt).toBe('AAAAAAAAAAAAAAAAAAAAAA==');
+        expect(encryptionService.decrypt(valid)).toBe('canonical only');
+        // Same 16 bytes: unpadded, and non-zero trailing bits in the last group.
+        expect(() => encryptionService.decrypt({ ...valid, salt: 'AAAAAAAAAAAAAAAAAAAAAA' })).toThrow('Decryption failed');
+        expect(() => encryptionService.decrypt({ ...valid, salt: 'AAAAAAAAAAAAAAAAAAAAAB==' })).toThrow('Decryption failed');
+      });
+
+      it('a legacy envelope with a salt added', () => {
+        const legacy = buildEnvelope('legacy', null);
+        expect(encryptionService.decrypt(legacy)).toBe('legacy');
+        expect(() => encryptionService.decrypt({ ...legacy, salt: randomBytes(16).toString('base64') })).toThrow('Decryption failed');
+      });
+
+      it('a v2 value under a different master key', () => {
+        const encrypted = encryptionService.encrypt('master key bound');
+        const other = new EncryptionService('test-other-master-key-minimum-32-chars-0000');
+        expect(() => other.decrypt(encrypted)).toThrow('Decryption failed');
+      });
+
+      it('and never puts key material or the master key in the error', () => {
+        const encrypted = encryptionService.encrypt('no leaks');
+        const key = pbkdf2Sync(testMasterKey, Buffer.from(encrypted.salt as string, 'base64'), 100000, 32, 'sha256');
+        let message = '';
+        try {
+          encryptionService.decrypt({ ...encrypted, authTag: flip(encrypted.authTag) });
+        } catch (error) {
+          message = (error as Error).message;
+        }
+        expect(message).toContain('Decryption failed');
+        expect(message).not.toContain(testMasterKey);
+        expect(message).not.toContain(key.toString('hex'));
+        expect(message).not.toContain(key.toString('base64'));
+      });
+    });
+
+    describe('derived-key cache', () => {
+      let pbkdf2: jest.SpyInstance;
+
+      beforeEach(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        pbkdf2 = jest.spyOn(require('crypto'), 'pbkdf2Sync');
+      });
+      afterEach(() => pbkdf2.mockRestore());
+
+      it('rejects a capacity that is not an integer of at least 1', () => {
+        expect(() => new EncryptionService(testMasterKey, { keyCacheMax: 0 })).toThrow('keyCacheMax');
+        expect(() => new EncryptionService(testMasterKey, { keyCacheMax: -1 })).toThrow('keyCacheMax');
+        expect(() => new EncryptionService(testMasterKey, { keyCacheMax: 1.5 })).toThrow('keyCacheMax');
+        expect(() => new EncryptionService(testMasterKey, { keyCacheMax: 1 })).not.toThrow();
+      });
+
+      it('derives once for a repeated salt', () => {
+        const service = new EncryptionService(testMasterKey, { keyCacheMax: 2 });
+        const a = service.encrypt('a');
+        pbkdf2.mockClear();
+        for (let i = 0; i < 3; i++) expect(service.decrypt(a)).toBe('a');
+        expect(pbkdf2).toHaveBeenCalledTimes(1);
+      });
+
+      it('evicts the least recently inserted salt past the capacity', () => {
+        const service = new EncryptionService(testMasterKey, { keyCacheMax: 2 });
+        const [a, b, c] = ['a', 'b', 'c'].map(text => service.encrypt(text));
+        pbkdf2.mockClear();
+        service.decrypt(a!);
+        service.decrypt(b!);
+        service.decrypt(c!); // evicts A
+        expect(pbkdf2).toHaveBeenCalledTimes(3);
+        service.decrypt(a!); // derived again
+        expect(pbkdf2).toHaveBeenCalledTimes(4);
+      });
+
+      it('a hit refreshes recency: A, B, A, C evicts B, so A is still cached', () => {
+        const service = new EncryptionService(testMasterKey, { keyCacheMax: 2 });
+        const [a, b, c] = ['a', 'b', 'c'].map(text => service.encrypt(text));
+        pbkdf2.mockClear();
+        service.decrypt(a!);
+        service.decrypt(b!);
+        service.decrypt(a!); // hit
+        service.decrypt(c!); // evicts B
+        expect(pbkdf2).toHaveBeenCalledTimes(3);
+        expect(service.decrypt(a!)).toBe('a');
+        expect(pbkdf2).toHaveBeenCalledTimes(3);
+      });
+
+      it('derives the legacy key once, lazily on the first legacy decrypt, not in the constructor', () => {
+        pbkdf2.mockClear();
+        const service = new EncryptionService(testMasterKey);
+        expect(pbkdf2).not.toHaveBeenCalled();
+        const legacy = buildEnvelope('legacy', null);
+        pbkdf2.mockClear();
+        service.decrypt(legacy);
+        service.decrypt(legacy);
+        expect(pbkdf2).toHaveBeenCalledTimes(1);
+      });
     });
   });
 });

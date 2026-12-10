@@ -499,10 +499,11 @@ interface EncryptionService {
 }
 
 interface EncryptedData {
-  ciphertext: string;      // Base64-encoded encrypted data
-  iv: string;              // Initialization vector (random per encryption)
+  v?: number;              // 2 = per-value salt; absent = legacy fixed-salt value
+  salt?: string;           // Base64, 16 random bytes; present exactly when v is 2
+  iv: string;              // Initialization vector (base64, random per encryption)
+  encryptedData: string;   // Base64-encoded encrypted data
   authTag: string;         // Authentication tag for integrity verification
-  algorithm: 'aes-256-gcm';
 }
 ```
 
@@ -548,14 +549,15 @@ CREATE TABLE discovery_credentials (
 **Encryption (Create/Update Credential)**:
 1. Receive credential data from API request
 2. Serialize credential object to JSON string
-3. Generate random 12-byte IV
-4. Encrypt JSON with AES-256-GCM using key and IV
-5. Store ciphertext, IV, and auth tag in database as JSONB
+3. Generate a random 16-byte salt and derive the AES key with PBKDF2 (sha256, 100000 iterations) from the master key and that salt
+4. Generate random 12-byte IV
+5. Encrypt JSON with AES-256-GCM using the derived key and IV
+6. Store `v: 2`, salt, IV, ciphertext, and auth tag in database as JSONB
 
 **Decryption (Use Credential)**:
 1. Retrieve encrypted data from database
-2. Extract ciphertext, IV, and auth tag
-3. Decrypt using AES-256-GCM with key
+2. Pick the key by envelope version: `v: 2` derives it from the stored salt (a bounded in-memory LRU caches derived keys by salt); no `v` is a legacy value and uses the key derived with the old fixed salt; any other version, or a `v`/`salt` combination that is inconsistent, is rejected
+3. Decrypt using AES-256-GCM
 4. Verify authentication tag (prevents tampering)
 5. Parse JSON to credential object
 6. Use credential for discovery operation

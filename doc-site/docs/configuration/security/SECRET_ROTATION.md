@@ -215,6 +215,8 @@ echo "IMPORTANT: All users must log in again due to security maintenance"
 - Tested rollback procedure
 - Maintenance window scheduled
 
+**Stored format**: new values are a v2 envelope (`v: 2` plus a random per-value `salt`, with `iv`, `encryptedData`, `authTag`), each encrypted under a key derived from the master key and its own salt. Values without `v` are legacy fixed-salt values and still decrypt. The script below keeps working because `decrypt` accepts both and `encrypt` always writes v2.
+
 **Procedure**:
 
 ```bash

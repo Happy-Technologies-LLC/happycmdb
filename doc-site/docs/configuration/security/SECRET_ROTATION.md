@@ -215,9 +215,48 @@ echo "IMPORTANT: All users must log in again due to security maintenance"
 - Tested rollback procedure
 - Maintenance window scheduled
 
-**Stored format**: new values are a v2 envelope (`v: 2` plus a random per-value `salt`, with `iv`, `encryptedData`, `authTag`). The master key is stretched with PBKDF2 once per process; each value's AES key is then derived from that and its own salt with HKDF-SHA256, so no per-value PBKDF2 runs. Values without `v` are legacy fixed-salt values and still decrypt; `decrypt` accepts both and `encrypt` always writes v2. The re-encryption script shown below is illustrative and is not shipped in this repository.
+**Stored format**: new values are a v2 envelope (`v: 2` plus a random per-value `salt`, with `iv`, `encryptedData`, `authTag`). The master key is stretched with PBKDF2 once per process; each value's AES key is then derived from that and its own salt with HKDF-SHA256, so no per-value PBKDF2 runs. Values without `v` are legacy fixed-salt values and still decrypt; `decrypt` accepts both and `encrypt` always writes v2. The key-rotation script shown below is illustrative and is not shipped in this repository; the script that upgrades legacy values to the v2 envelope (same key) is described next.
 
 **Rollback**: an image older than the v2 envelope cannot decrypt any v2 value (credentials, discovery provider settings, OAuth bundles) written after the upgrade; it fails closed and nothing is lost. Roll forward again, or re-enter the affected credentials, before relying on them.
+
+#### Upgrading stored values to the v2 envelope
+
+`reencrypt-credentials-v2` re-encrypts legacy (no `v`) values to the v2 envelope under the **same** `CREDENTIAL_ENCRYPTION_KEY`; it does not rotate the key. It covers the three stores that hold an envelope:
+
+- `credentials.credentials` (JSONB envelope)
+- `discovery_provider_settings.encrypted_credentials` (base64 of the JSON envelope)
+- `credentials.oauth_metadata` key `bundle_ciphertext` (base64 of the JSON envelope); only that key changes, `provider` and the inner `updated_at` stay as they were
+
+Take a full database backup first, and never point the script at a shared environment from a test. Build, then read the key without echo (it comes from the environment only, never from an argument):
+
+```bash
+npm run build:tenant-fixture --workspace=packages/api-server
+read -rsp 'CREDENTIAL_ENCRYPTION_KEY: ' CREDENTIAL_ENCRYPTION_KEY; echo; export CREDENTIAL_ENCRYPTION_KEY
+```
+
+The default run is a dry run: it only reads, proves every legacy value decrypts with this key, and counts it `pending`. Add `CMDB_REENCRYPT_POSTGRES_SSL=verify-full` and `CMDB_REENCRYPT_POSTGRES_SSL_CA_FILE=<ca-file>` for a remote host.
+
+```bash
+CMDB_REENCRYPT_POSTGRES_HOST=<host> CMDB_REENCRYPT_POSTGRES_PORT=5432 \
+  CMDB_REENCRYPT_POSTGRES_DB=<db> CMDB_REENCRYPT_POSTGRES_USER=<user> \
+  CMDB_REENCRYPT_POSTGRES_PASSWORD=<password> \
+  node packages/api-server/dist/tenant-fixture/api-server/src/scripts/reencrypt-credentials-v2.js
+```
+
+The write run is the same command with `--apply` appended:
+
+```bash
+CMDB_REENCRYPT_POSTGRES_HOST=<host> CMDB_REENCRYPT_POSTGRES_PORT=5432 \
+  CMDB_REENCRYPT_POSTGRES_DB=<db> CMDB_REENCRYPT_POSTGRES_USER=<user> \
+  CMDB_REENCRYPT_POSTGRES_PASSWORD=<password> \
+  node packages/api-server/dist/tenant-fixture/api-server/src/scripts/reencrypt-credentials-v2.js --apply
+```
+
+- `--apply` writes, one transaction per row; v2 values are skipped without being decrypted, so a re-run changes nothing (idempotent). Each new value is decrypted again and compared with the old plaintext before it is written.
+- It must run with the key that encrypted the rows. A row that does not decrypt with it is `failed` (`decrypt_failed`), not converted.
+- `credentials.updated_at` advances on each migrated `credentials` row (stores 1 and 3) because of the table's existing `updated_at` trigger; `discovery_provider_settings.updated_at` does not. Rows that are not rewritten (v2, empty, failed, dry run) keep their `updated_at`.
+- stdout is one JSON summary: `mode` (`dry-run` or `apply`), per store (`credentials`, `discovery_provider_settings`, `oauth_bundle`) the counts `scanned`, `already_v2`, `empty`, `pending`, `migrated`, `failed`, and `failures`, a list of `{store, id, reason}` (`undecodable`, `decrypt_failed`, `verify_failed`, `write_failed`). A failed row is left unchanged and listed by its `id` only; the output never holds a value, ciphertext, user id or the key.
+- Exit codes: `0` completed with no failed row (a dry run with `pending` rows is `0`), `1` a failed row or a runtime error, `2` refused usage or configuration (an unknown argument, a missing or short key, a missing connection setting), always before connecting.
 
 **Procedure**:
 

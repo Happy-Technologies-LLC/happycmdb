@@ -549,14 +549,14 @@ CREATE TABLE discovery_credentials (
 **Encryption (Create/Update Credential)**:
 1. Receive credential data from API request
 2. Serialize credential object to JSON string
-3. Generate a random 16-byte salt and derive the AES key with PBKDF2 (sha256, 100000 iterations) from the master key and that salt
+3. Generate a random 16-byte salt and derive the AES key with HKDF-SHA256 from that salt and a key-encryption key (PBKDF2 sha256, 100000 iterations over the master key, computed once per process)
 4. Generate random 12-byte IV
 5. Encrypt JSON with AES-256-GCM using the derived key and IV
 6. Store `v: 2`, salt, IV, ciphertext, and auth tag in database as JSONB
 
 **Decryption (Use Credential)**:
 1. Retrieve encrypted data from database
-2. Pick the key by envelope version: `v: 2` derives it from the stored salt (a bounded in-memory LRU caches derived keys by salt); no `v` is a legacy value and uses the key derived with the old fixed salt; any other version, or a `v`/`salt` combination that is inconsistent, is rejected
+2. Pick the key by envelope version: `v: 2` derives it from the stored salt with HKDF over the per-process key-encryption key; no `v` is a legacy value and uses the key derived with the old fixed salt; any other version, or a `v`/`salt` combination that is inconsistent, is rejected
 3. Decrypt using AES-256-GCM
 4. Verify authentication tag (prevents tampering)
 5. Parse JSON to credential object

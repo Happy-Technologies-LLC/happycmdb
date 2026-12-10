@@ -11,7 +11,7 @@
  * other credential. No second crypto convention is introduced.
  *
  * The ciphertext is the base64-encoded JSON of the EncryptionService envelope: the v2
- * {v, salt, iv, encryptedData, authTag} (per-value PBKDF2 salt). Legacy values without `v`
+ * {v, salt, iv, encryptedData, authTag} (per-value random salt; key = HKDF over a once-per-process PBKDF2 stretch). Legacy values without `v`
  * (fixed-salt key) still decrypt. Plaintext and tokens are never logged.
  */
 import { getEncryptionService } from '@cmdb/common';

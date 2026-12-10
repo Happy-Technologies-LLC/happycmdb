@@ -232,7 +232,8 @@ beforeAll(async () => {
     await send('query', `INSERT INTO discovery_definitions (id, name, provider, credential_id, credential_set_id, created_by, organization_id, config, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)`,
       [uuid(index + 1), `S5ASENTINEL-NAME ${name}`, provider, credential && uuid(credential), set && uuid(set), OWNER, org, JSON.stringify(config), UPDATED_AT[0]]);
   }
-});
+  // PGlite boots in the forked host and every fixture row is inserted here: over the 5 s unit default on a loaded runner.
+}, 60_000);
 afterAll(() => {
   host.kill();
   rmSync(OUT_DIR, { recursive: true });

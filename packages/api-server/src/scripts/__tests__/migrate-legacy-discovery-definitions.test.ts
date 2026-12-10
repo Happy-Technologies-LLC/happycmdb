@@ -8,7 +8,7 @@
  */
 
 import { fork, spawnSync } from 'child_process';
-import { createHash } from 'crypto';
+import { createCipheriv, createHash, pbkdf2Sync, randomBytes } from 'crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -59,6 +59,15 @@ const PEM = '-----BEGIN OPENSSH PRIVATE KEY-----\nS5ASENTINEL-KEY\n-----END OPEN
 const H = (n: number) => `s5asentinel-h${n}.example`;
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const PASSWORD = { username: U, password: PW };
+// An envelope built straight from node:crypto in the pre-v2 shape: fixed-salt PBKDF2 key, no `v`, no `salt`.
+function legacyEnvelope(plaintext: string) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', pbkdf2Sync(KEY, 'happycmdb-cmdb-encryption-salt', 100000, 32, 'sha256'), iv);
+  const encryptedData = cipher.update(plaintext, 'utf8', 'base64') + cipher.final('base64');
+  return { iv: iv.toString('base64'), encryptedData, authTag: cipher.getAuthTag().toString('base64') };
+}
+const v2Envelope = (payload: object) => new EncryptionService(KEY).encrypt(JSON.stringify(payload));
+const withoutKey = <T extends object>(value: T, key: string) => Object.fromEntries(Object.entries(value).filter(([name]) => name !== key));
 // Stored credentials for the L1d rows: [id, org, owner, protocol, decoded payload, stored value if not the test-key envelope].
 const CREDENTIALS: Array<[number, string, string, string, object, unknown?]> = [
   [90, ORG, OWNER, 'ssh_password', PASSWORD], [91, ORG, OWNER, 'ssh_password', { ...PASSWORD, password: 'S5ASENTINEL-PW-2' }],
@@ -68,6 +77,12 @@ const CREDENTIALS: Array<[number, string, string, string, object, unknown?]> = [
   [97, ORG, OWNER, 'ssh_password', PASSWORD, new EncryptionService('S5ASENTINEL-OTHER-KEY-0123456789abcdef').encrypt(JSON.stringify(PASSWORD))],
   [98, ORG, OWNER, 'ssh_password', PASSWORD, { iv: 'S5A98', encryptedData: 'S5ASENTINEL', authTag: 'S5A98' }],
   [99, ORG, OWNER, 'ssh_password', PASSWORD, PASSWORD],
+  // Envelope shapes (HAP-3448): a genuine legacy fixed-salt envelope (no v, no salt) decodes; the malformed v2 shapes never reach decode.
+  [95, ORG, OWNER, 'ssh_password', PASSWORD, legacyEnvelope(JSON.stringify(PASSWORD))],
+  [100, ORG, OWNER, 'ssh_password', PASSWORD, withoutKey(v2Envelope(PASSWORD), 'salt')],
+  [101, ORG, OWNER, 'ssh_password', PASSWORD, { ...v2Envelope(PASSWORD), extra: 'S5ASENTINEL-X' }],
+  [102, ORG, OWNER, 'ssh_password', PASSWORD, { ...legacyEnvelope(JSON.stringify(PASSWORD)), salt: 'AAAAAAAAAAAAAAAAAAAAAA==' }],
+  [103, ORG, OWNER, 'ssh_password', PASSWORD, { ...v2Envelope(PASSWORD), v: 3 }],
 ];
 const ENVELOPE_IDS = new Map<string, number>(); // envelope iv -> credential number, to see which ones were decoded
 const ssh = (targets: string[], credentials: object = PASSWORD) => ({ targets, credentials });
@@ -149,6 +164,12 @@ const FIXTURES: Array<[string, string, string | null, number | null, number | nu
   ['N8 ports not a port list', 'nmap', ORG, null, null, { targets: [H(6)], ports: 'S5ASENTINEL' }, 'L6 LEAVE UNRECOGNIZED'],
   ['N11 L11 bad host', 'ssh', ORG, null, null, { targets: [`root:${PW}@[2001:db8::5a]`] }, 'L11 LEAVE TARGET_SECRET'],
   ['N12 ssh CIDR', 'ssh', ORG, null, null, ssh(['198.51.100.0/24']), 'L1 LEAVE TARGET_GRAMMAR'],
+  // HAP-3448: an equal stored envelope is STRIP_EQUAL in the legacy shape too; inconsistent v/salt shapes are not "equal".
+  ['L1d equal payload, legacy envelope', 'ssh', ORG, 95, null, ssh([H(1)]), 'L1d STRIP_EQUAL PAYLOAD_EQUAL null'],
+  ['L1d v2 envelope without a salt', 'ssh', ORG, 100, null, ssh([H(1)]), 'L1d LEAVE DUAL_CREDENTIAL_MISMATCH'],
+  ['L1d v2 envelope with an unknown key', 'ssh', ORG, 101, null, ssh([H(1)]), 'L1d LEAVE DUAL_CREDENTIAL_MISMATCH'],
+  ['L1d legacy envelope with a salt', 'ssh', ORG, 102, null, ssh([H(1)]), 'L1d LEAVE DUAL_CREDENTIAL_MISMATCH'],
+  ['L1d envelope with v 3', 'ssh', ORG, 103, null, ssh([H(1)]), 'L1d LEAVE DUAL_CREDENTIAL_MISMATCH'],
 ];
 // Stored at +02:00 with microseconds; the plan must carry it as exact UTC.
 const UPDATED_AT = ['2026-10-01 14:34:56.123456+02', '2026-10-01T12:34:56.123456Z'];
@@ -277,7 +298,7 @@ describe('migrate-legacy-discovery-definitions (dry run, PGlite)', () => {
     const decrypt = jest.spyOn(EncryptionService.prototype, 'decrypt');
     try {
       expect((await run()).code).toBe(0);
-      expect(decrypt.mock.calls.map(([envelope]) => ENVELOPE_IDS.get(envelope.iv)).sort()).toStrictEqual([90, 91, 96, 97, 98]);
+      expect(decrypt.mock.calls.map(([envelope]) => ENVELOPE_IDS.get(envelope.iv)).sort()).toStrictEqual([90, 91, 95, 96, 97, 98]);
     } finally {
       decrypt.mockRestore();
     }
@@ -431,14 +452,14 @@ describe('migrate-legacy-discovery-definitions write modes (S5b, 041 on PGlite; 
     const l1 = await row(1);
     const [credential] = await q('SELECT * FROM credentials WHERE id = $1', [l1['credential_id']]);
     expect(credential).toMatchObject({ name: `legacy-discovery-${uuid(1)}`, protocol: 'ssh_password', scope: 'ssh', created_by: OWNER, organization_id: ORG, tags: ['hap-774-migrated'] });
-    expect([Object.keys(credential!['credentials'] as object).sort(), decrypt(credential!['credentials'])]).toEqual([['authTag', 'encryptedData', 'iv'], { ...PASSWORD, port: 2222 }]);
+    expect([Object.keys(credential!['credentials'] as object).sort(), decrypt(credential!['credentials'])]).toEqual([['authTag', 'encryptedData', 'iv', 'salt', 'v'], { ...PASSWORD, port: 2222 }]);
     expect([publicDiscoveryDefinitionConfig(l1['config']), hasUnsafeDiscoveryDefinitionConfig(l1['config'])]).toEqual([{ targets: [H(1), H(2)] }, false]);
     const [key] = await q('SELECT c.protocol, c.credentials FROM credentials c JOIN discovery_definitions d ON d.credential_id = c.id WHERE d.id = $1', [uuid(fixture('B6 PEM with passphrase'))]);
     expect([key!['protocol'], decrypt(key!['credentials'])]).toEqual(['ssh_key', { username: U, private_key: PEM, passphrase: 'S5ASENTINEL-PP', port: 2200 }]);
     for (const { definition_id: id } of changed) expect(hasUnsafeDiscoveryDefinitionConfig((await q('SELECT config FROM discovery_definitions WHERE id = $1', [id]))[0]!['config'])).toBe(false);
     // Escrow: an envelope of the exact original config per changed row, nothing else.
     const escrow = await q('SELECT definition_id, envelope FROM discovery_definition_migration_escrow');
-    for (const { definition_id: id, envelope } of escrow) expect([Object.keys(JSON.parse(envelope as string)).sort(), decrypt(JSON.parse(envelope as string))]).toEqual([['authTag', 'encryptedData', 'iv'], FIXTURES[Number(String(id).slice(-12)) - 1]![5]]);
+    for (const { definition_id: id, envelope } of escrow) expect([Object.keys(JSON.parse(envelope as string)).sort(), decrypt(JSON.parse(envelope as string))]).toEqual([['authTag', 'encryptedData', 'iv', 'salt', 'v'], FIXTURES[Number(String(id).slice(-12)) - 1]![5]]);
     expectValueFree([seen, result.err, result.out, JSON.stringify(await q('SELECT * FROM discovery_definition_migrations'))].join('\n'));
     expect(JSON.stringify(escrow).toLowerCase()).not.toContain('s5asentinel');
   }, 30_000);

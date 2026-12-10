@@ -10,14 +10,15 @@
  * so OAuth tokens share the same key material and at-rest guarantees as every
  * other credential. No second crypto convention is introduced.
  *
- * The ciphertext is a base64-encoded JSON envelope of the AES-GCM
- * {iv, encryptedData, authTag} triple. Plaintext and tokens are never logged.
+ * The ciphertext is the base64-encoded JSON of the EncryptionService envelope: the v2
+ * {v, salt, iv, encryptedData, authTag} (per-value random salt; key = HKDF over a once-per-process PBKDF2 stretch). Legacy values without `v`
+ * (fixed-salt key) still decrypt. Plaintext and tokens are never logged.
  */
 import { getEncryptionService } from '@cmdb/common';
 import type { SecretCipher } from '@happy-technologies/connector-core';
 
 /** Structural mirror of EncryptionService's EncryptedData (not exported by @cmdb/common). */
-type Envelope = { iv: string; encryptedData: string; authTag: string };
+type Envelope = { v?: number; salt?: string; iv: string; encryptedData: string; authTag: string };
 
 export class CmdbSecretCipher implements SecretCipher {
   encrypt(plaintext: string): string {

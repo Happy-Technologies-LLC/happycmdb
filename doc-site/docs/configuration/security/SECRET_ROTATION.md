@@ -215,6 +215,10 @@ echo "IMPORTANT: All users must log in again due to security maintenance"
 - Tested rollback procedure
 - Maintenance window scheduled
 
+**Stored format**: new values are a v2 envelope (`v: 2` plus a random per-value `salt`, with `iv`, `encryptedData`, `authTag`). The master key is stretched with PBKDF2 once per process; each value's AES key is then derived from that and its own salt with HKDF-SHA256, so no per-value PBKDF2 runs. Values without `v` are legacy fixed-salt values and still decrypt; `decrypt` accepts both and `encrypt` always writes v2. The re-encryption script shown below is illustrative and is not shipped in this repository.
+
+**Rollback**: an image older than the v2 envelope cannot decrypt any v2 value (credentials, discovery provider settings, OAuth bundles) written after the upgrade; it fails closed and nothing is lost. Roll forward again, or re-enter the affected credentials, before relying on them.
+
 **Procedure**:
 
 ```bash

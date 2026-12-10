@@ -10,23 +10,43 @@
  * Security Features:
  * - AES-256-GCM authenticated encryption
  * - Unique IV (Initialization Vector) for each encryption operation
- * - PBKDF2 key derivation from environment variable
+ * - PBKDF2 stretches the master key once per process; HKDF-SHA256 derives a distinct key per value
+ *   from that and a random 16-byte salt (envelope v2)
  * - Authentication tag verification to detect tampering
+ *
+ * Envelope versions:
+ * - v2 (written by `encrypt`): { v: 2, salt, iv, encryptedData, authTag }; the AES key is
+ *   HKDF-SHA256(PBKDF2(masterKey, V2_KEK_SALT), salt, V2_HKDF_INFO) with the value's own random salt.
+ *   The 100000-iteration PBKDF2 runs once per process (memoized), never per value, so neither
+ *   `encrypt` nor a decrypt of many distinct values blocks the event loop.
+ * - legacy (no `v`, no `salt`; still decrypted): the AES key is PBKDF2(masterKey, fixed salt).
  *
  * Environment Variables:
  * - CREDENTIAL_ENCRYPTION_KEY: Master encryption key (required, min 32 chars)
  */
 
-import { createCipheriv, createDecipheriv, randomBytes, pbkdf2Sync } from 'crypto';
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, pbkdf2Sync } from 'crypto';
 
 /**
  * Encrypted data structure for AES-256-GCM
  */
 export interface EncryptedData {
+  v?: number;           // Envelope version: 2 for per-value salt; absent for legacy fixed-salt values
+  salt?: string;        // PBKDF2 salt (base64, 16 bytes); present exactly when v === 2
   iv: string;           // Initialization Vector (base64)
   encryptedData: string; // Encrypted data (base64)
   authTag: string;      // Authentication tag (base64)
 }
+
+/** Fixed PBKDF2 salt of legacy (pre-v2) values. Used only to decrypt them; never for new values. */
+const LEGACY_FIXED_SALT = 'happycmdb-cmdb-encryption-salt';
+/** PBKDF2 salt of the v2 key-encryption key; a constant, distinct from the legacy salt. */
+const V2_KEK_SALT = 'happycmdb-cmdb-credential-v2-kek';
+/** HKDF info string binding per-value keys to this purpose and envelope version. */
+const V2_HKDF_INFO = 'happycmdb-cred-v2';
+const PBKDF2_ITERATIONS = 100000;
+const PBKDF2_DIGEST = 'sha256';
+const SALT_LENGTH = 16;
 
 /**
  * Encryption Service - Handles AES-256-GCM encryption/decryption
@@ -35,7 +55,12 @@ export class EncryptionService {
   private readonly algorithm = 'aes-256-gcm';
   private readonly ivLength = 12; // 96 bits for GCM mode
   private readonly keyLength = 32; // 256 bits for AES-256
-  private readonly encryptionKey: Buffer;
+  private readonly masterKey: string;
+  // Key for legacy fixed-salt values, derived on the first legacy decrypt.
+  private legacyKey: Buffer | null = null;
+  // Key-encryption key of v2 values, stretched once on first use. Per instance, so it is
+  // always tied to this instance's master key. Memory only.
+  private v2Kek: Buffer | null = null;
 
   constructor(masterKey?: string) {
     const key = masterKey || process.env['CREDENTIAL_ENCRYPTION_KEY'];
@@ -52,26 +77,68 @@ export class EncryptionService {
       );
     }
 
-    // Derive encryption key using PBKDF2
-    // Using a fixed salt is acceptable here because the master key should be unique per deployment
-    const salt = 'happycmdb-cmdb-encryption-salt';
-    this.encryptionKey = pbkdf2Sync(key, salt, 100000, this.keyLength, 'sha256');
+    this.masterKey = key;
+  }
+
+  private stretch(salt: string): Buffer {
+    return pbkdf2Sync(this.masterKey, salt, PBKDF2_ITERATIONS, this.keyLength, PBKDF2_DIGEST);
+  }
+
+  /** The AES key of a v2 value: cheap HKDF over the memoized KEK, unique per salt. */
+  private deriveValueKey(salt: Buffer): Buffer {
+    this.v2Kek ??= this.stretch(V2_KEK_SALT);
+    return Buffer.from(hkdfSync('sha256', this.v2Kek, salt, V2_HKDF_INFO, this.keyLength));
   }
 
   /**
-   * Encrypt plaintext string using AES-256-GCM
+   * Select the AES key for an envelope by version. Fails closed: a value that does not
+   * carry a consistent version/salt pair is never decrypted with a guessed key.
+   */
+  private keyFor(encrypted: EncryptedData): Buffer {
+    const { v, salt } = encrypted;
+
+    if (v === undefined) {
+      if (salt !== undefined) {
+        throw new Error('Malformed envelope: salt without version');
+      }
+      this.legacyKey ??= this.stretch(LEGACY_FIXED_SALT);
+      return this.legacyKey;
+    }
+
+    if (v !== 2) {
+      throw new Error('Unsupported envelope version');
+    }
+
+    // Canonical base64 of exactly 16 bytes; re-encoding refuses non-canonical spellings.
+    if (typeof salt !== 'string') {
+      throw new Error('Malformed envelope: invalid salt');
+    }
+    const saltBytes = Buffer.from(salt, 'base64');
+    if (saltBytes.length !== SALT_LENGTH || saltBytes.toString('base64') !== salt) {
+      throw new Error('Malformed envelope: invalid salt');
+    }
+
+    return this.deriveValueKey(saltBytes);
+  }
+
+  /**
+   * Encrypt plaintext string using AES-256-GCM with a fresh random salt (envelope v2)
    *
    * @param plaintext - The data to encrypt
-   * @returns EncryptedData object containing IV, encrypted data, and auth tag
+   * @returns EncryptedData object containing version, salt, IV, encrypted data, and auth tag
    * @throws Error if encryption fails
    */
   encrypt(plaintext: string): EncryptedData {
     try {
+      // A unique salt per value, so every value has its own derived key
+      const salt = randomBytes(SALT_LENGTH);
+      const key = this.deriveValueKey(salt);
+
       // Generate a unique IV for this encryption
       const iv = randomBytes(this.ivLength);
 
       // Create cipher with AES-256-GCM
-      const cipher = createCipheriv(this.algorithm, this.encryptionKey, iv);
+      const cipher = createCipheriv(this.algorithm, key, iv);
 
       // Encrypt the data
       let encrypted = cipher.update(plaintext, 'utf8', 'base64');
@@ -81,6 +148,8 @@ export class EncryptionService {
       const authTag = cipher.getAuthTag();
 
       return {
+        v: 2,
+        salt: salt.toString('base64'),
         iv: iv.toString('base64'),
         encryptedData: encrypted,
         authTag: authTag.toString('base64'),
@@ -91,20 +160,23 @@ export class EncryptionService {
   }
 
   /**
-   * Decrypt encrypted data using AES-256-GCM
+   * Decrypt encrypted data using AES-256-GCM (v2 per-value salt, or legacy fixed salt when `v` is absent)
    *
    * @param encrypted - The EncryptedData object to decrypt
    * @returns Decrypted plaintext string
-   * @throws Error if decryption fails or authentication tag doesn't match (tampering detected)
+   * @throws Error if decryption fails, the envelope is malformed or of an unsupported version,
+   *   or the authentication tag doesn't match (tampering detected)
    */
   decrypt(encrypted: EncryptedData): string {
     try {
+      const key = this.keyFor(encrypted);
+
       // Convert base64 strings back to buffers
       const iv = Buffer.from(encrypted.iv, 'base64');
       const authTag = Buffer.from(encrypted.authTag, 'base64');
 
       // Create decipher with AES-256-GCM
-      const decipher = createDecipheriv(this.algorithm, this.encryptionKey, iv);
+      const decipher = createDecipheriv(this.algorithm, key, iv);
 
       // Set the authentication tag
       decipher.setAuthTag(authTag);

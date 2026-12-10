@@ -102,7 +102,8 @@ function inlineKind(credentials: unknown): Protocol | 'PATH_REFERENCE' | null {
 function storedEquals(row: DefinitionRow, kind: Protocol, inline: Obj, stored?: StoredCredential, decode?: Decode): boolean {
   const envelope = stored?.credentials;
   if (stored === undefined || decode === undefined || stored.organization_id !== row.organization_id || stored.created_by !== row.created_by || stored.protocol !== kind
-      || !isObj(envelope) || !onlyKeys(envelope, 'iv', 'encryptedData', 'authTag') || ![envelope['iv'], envelope['encryptedData'], envelope['authTag']].every(text)) {
+      || !isObj(envelope) || !onlyKeys(envelope, 'iv', 'encryptedData', 'authTag', 'v', 'salt') || ![envelope['iv'], envelope['encryptedData'], envelope['authTag']].every(text)
+      || (envelope['v'] === undefined ? envelope['salt'] !== undefined : envelope['v'] !== 2 || !text(envelope['salt']))) {
     return false;
   }
   const expected: Obj = kind === 'ssh_password'

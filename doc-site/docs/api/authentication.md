@@ -611,6 +611,7 @@ The header the key is read from is `API_KEY_HEADER_NAME`, then the config-file v
 **What changes while the switch is off**
 
 - A request that carries only an API key gets the standard `401`: the API-key header is ignored, so the key is never checked, valid or not. This includes the three key-management routes, where a key-only caller gets `401` instead of the `403` above.
+- To find integrations that still send keys, search the server log. A request with a non-empty API-key header and no bearer token is refused with the same `401` as a request with no credentials, and the server writes one `warn` line `Authentication failed` with `credentialType: "api-key"` and `reason: "api_keys_disabled"`. The key value is never read into the log. Search for `api_keys_disabled` before turning the switch back on. An empty key header is not counted as a key: it is logged as an ordinary no-credentials failure (`credentialType: "none"`, `reason: "invalid"`).
 - A request that carries a valid bearer token is authenticated by the token, whatever else it sends. A bearer token that is invalid is `401`; the server does not fall back to the key.
 - `POST /api/v1/auth/api-key` is refused with `403` and `API keys are disabled`.
 - `GET /api/v1/auth/api-keys` and `DELETE /api/v1/auth/api-key/:keyId` keep working for a JWT session.

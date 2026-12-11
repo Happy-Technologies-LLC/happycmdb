@@ -1,0 +1,59 @@
+# web-ui after S7 (HAP-1921, UX-4b S7): the five stakeholder dashboards, light and dark
+
+Evidence for HAP-1921 S7: screenshots of the five dashboards on `origin/main` `3b4b8e3f` (design-system versions of Executive, CIO, ITSM, FinOps and Business Service), plus the Phase A K1-K6 / N9 checklist. No product code changed in this PR: documentation and images only.
+
+## Capture method
+
+Throwaway, not committed (kept under the lane's scratch dir):
+
+- `npm run build` in `web-ui` at `3b4b8e3f`; the built `dist` served by a small Node server that answers `/api/v1/**` with invented fixtures and falls back to `index.html` for routes.
+- Session restored from stubbed `POST /auth/refresh` + `GET /auth/me` (user "Admin User", role `admin`, fake token). The dashboard calls are stubbed as `GET /dashboards/executive|cio|finops|itsm`, `GET /itil/incidents` and `/itil/changes` (`pagination.total`), and `GET /dashboards/business-service[/<id>]`. Any other call returns an empty list.
+- Headless Chromium (`@sparticuz/chromium` headless shell), 1440 px wide. Theme chosen with `hh-theme` in `localStorage` (`light` / `dark`). Each route is loaded at 1440x900, the document height is measured, and the viewport is resized to that height (900 to 5000 px) for a normal screenshot, as in `../after-s1/README.md`. The ITSM and Business Service pages are shorter than 900 px, so those four shots are 1440x900.
+- Caveats of this Chromium build, identical for light and dark: (1) it crashes the renderer on remote fonts, so the server drops every `@font-face` rule from the served CSS except the Phosphor icon font; text is therefore the fallback face (Open Sans), not Inter / Jost. (2) It aborts when it lays out a native `<input>`/`<select>`, so each is hidden and replaced by a same-class `<div>` showing its value (the range selector, the search box and the Business Service unit selector are stand-ins). The comparison with `../after-s1/` is therefore of layout and DS styling, not of type or of identical data.
+- The `after-s1` fixture server was throwaway and is not in the tree, so the data here is invented again (no real data, no credentials): realistic figures with a few unavailable ones (no health score for `tier_4`, no revenue, cost or ROI for `Internal HR suite`, no trend for `Billing service`, no budget for `Security`, SLA compliance and cloud spend marked unavailable) so the dash rendering shows.
+- FinOps `cloudCosts` is `[]` with `cloudCosts` in `unavailable`, which is what `packages/api-server/src/services/dashboard.service.ts:777` returns today (no cost time series is stored), so the "Cloud spend by provider" notice shows, not a chart.
+- The Business Service page shows its first-load state only. See K5: no request is sent until a service tile is clicked, and the tiles only exist once data has loaded, so the populated page cannot be reached. The server log of the capture run shows no `GET /dashboards/business-service` while that page was open.
+
+## Files and the before image each one compares with
+
+The before images are in `docs/ux/after-s1/` (captured 2026-11-12, before S7, different fixtures); they are not copied here.
+
+| After (this directory) | Before (`docs/ux/after-s1/`) | Size |
+|---|---|---|
+| `16-dash-executive-light.png` / `-dark.png` | `16-dash-executive-light.png` / `-dark.png` | 1440x2860 |
+| `17-dash-cio-light.png` / `-dark.png` | `17-dash-cio-light.png` / `-dark.png` | 1440x3158 |
+| `18-dash-itsm-light.png` / `-dark.png` | `18-dash-itsm-light.png` / `-dark.png` | 1440x900 |
+| `19-dash-finops-light.png` / `-dark.png` | `19-dash-finops-light.png` / `-dark.png` | 1440x3261 |
+| `20-dash-business-service-light.png` / `-dark.png` | `20-dash-business-service-light.png` / `-dark.png` | 1440x900 |
+
+## Before and after
+
+**Executive.** Before: a bare page title with no eyebrow, KPI cards showing `$1.8M`, `0.0%` ROI and `0` high-risk, a one-block `$0` treemap, a two-bar health chart, an all-zero risk matrix and an empty cost-driver chart. After: the DS page header (eyebrow "Dashboards · Executive", range selector, two exports, Refresh), four KPI cards, a populated treemap, cost-trend line, tier health bars, a risk matrix with counts and warning marks, cost drivers with trend badges and a scorecard table in which unknown figures read `—`. The differences in figures come from the new fixtures; the unknown ROI, revenue and cost read as dashes, never `0`.
+
+**CIO.** Same header chrome and four KPI cards (availability, change success, configuration accuracy, IT budget), availability by tier with `Within SLA` / `Below SLA` / `Not available yet` badges, change success pie and counts, MTTR chart with `On Target` / `Over Target` badges, a configuration-accuracy meter and counters, capability cost with "Budget and variance: Not available yet" for the unbudgeted capability, and capacity planning lines. Unknown tier availability reads `—`.
+
+**ITSM.** A short page: DS page header, three KPI cards (open incidents in the danger colour, changes in progress, active CIs, from `GET /dashboards/itsm`), an "SLA compliance: Not available yet" notice, and Incidents / Changes totals from `GET /itil/incidents` and `/itil/changes`. No tables, no incident list.
+
+**FinOps.** DS header with range selector, KPI cards (cloud spend and monthly average read `—` because cloud cost is unavailable, total cost, potential savings), the "Cloud spend by provider: Not available yet" notice, on-prem vs cloud pie and TCO bars, cost-by-tower treemap, budget variance bars with variance badges (the unbudgeted capability shows no badge), unit economics and recommendation cards. In both themes the tower treemap's cells with no fill are white, so a light surface stays in the dark shot.
+
+**Business Service.** DS header (unit selector, two exports, Refresh), a "Service Health by Business Unit" card saying "Select a business unit to view services", and a "Select a Business Service" prompt. No tiles, no KPIs: see K5.
+
+Light and dark are different renders of every page (the pairs differ in hash and in surface colour). The dark set follows the DS dark surface; the exceptions seen are the FinOps treemap above and some chart series with little contrast (for example the Executive tier-health bars).
+
+Visible in the images, not fixed here (no code change in this PR): CIO "Change Success Rates" subtitle reads "Last Last 30 days" (`web-ui/src/pages/dashboards/CIODashboard.tsx:192`, the range label already starts with "Last"); FinOps unit economics values 0.42, 1.87 and 0.09 USD read `$0`, `$2`, `$0` (`web-ui/src/pages/dashboards/FinOpsDashboard.tsx:384` goes through `formatCurrency`, which rounds to whole dollars).
+
+## Checklist: Phase A K1-K6 and N9
+
+Evidence lines verified on this checkout (`3b4b8e3f`). Tests: `cd web-ui && npx vitest run src/pages/dashboards src/components/dashboard` is green, 5 files, 69 tests (`src/components/dashboard/` has no test file). Each dashboard's loading, empty, error and 403 states are in the vitest file named in its row.
+
+| ID | Function | Status | Evidence |
+|---|---|---|---|
+| K1 | Executive, `GET /dashboards/executive` | met | Route `web-ui/src/App.tsx:131`; page `pages/dashboards/ExecutiveDashboard.tsx`; read `services/dashboard.service.ts:319` via `hooks/useDashboardData.ts:46`; server `packages/api-server/src/rest/routes/dashboard.routes.ts:34`. States in `ExecutiveDashboard.test.tsx`: loading `:139`, error with retry `:145`, empty `:161`, 403 "not permitted" `:168`. Image: `16-dash-executive-*`. |
+| K2 | CIO, `GET /dashboards/cio` | met | `App.tsx:132`; `CIODashboard.tsx`; `dashboard.service.ts:329` via `useDashboardData.ts:66`; server `dashboard.routes.ts:41`. `CIODashboard.test.tsx`: loading `:212`, error `:218`, empty `:233`, 403 `:246`. Image: `17-dash-cio-*`. |
+| K3 | ITSM, `GET /itil/incidents` and `GET /itil/changes` | met | `App.tsx:133`; both reads `pages/dashboards/ITSMDashboard.tsx:46-47` (`limit: 1`, totals from `pagination.total`); KPIs `GET /dashboards/itsm` at `dashboard.service.ts:348`, server `dashboard.routes.ts:47`. `ITSMDashboard.test.tsx`: loading `:133`, error `:140`, empty (0 incidents, 0 changes) `:164`, 403 `:173`; endpoints `:61`. The capture run's server log shows both `/itil` reads on every ITSM load. Image: `18-dash-itsm-*`. |
+| K4 | FinOps, `GET /dashboards/finops` | met | `App.tsx:134`; `FinOpsDashboard.tsx`; `dashboard.service.ts:339` via `useDashboardData.ts:86`; server `dashboard.routes.ts:54`. `FinOpsDashboard.test.tsx`: loading `:210`, empty `:218`, error `:227`, 403 `:242`. Image: `19-dash-finops-*`. Latent defect, not a K4 failure today: `FinOpsDashboard.tsx:231-235` draws `cloudCosts` through `CostTrendChart stacked`, whose series are `compute`...`applications` (`components/dashboard/CostTrendChart.tsx:91-131`), while the `cloudCosts` type carries `aws`, `azure`, `gcp` (`dashboard.service.ts`); a non-empty payload of that type draws an empty chart. The API returns `cloudCosts: []` today, so it is not reachable. |
+| K5 | Business service, `GET /dashboards/business-service` | not met | Route `App.tsx:135`; client `dashboard.service.ts:355-358` supports the call. But the page passes `selectedService \|\| undefined` (`BusinessServiceDashboard.tsx:73`) and the hook is `enabled: !!serviceId` (`useDashboardData.ts:140`), so no request is sent on load; the only control that sets `selectedService` is a tile rendered from `serviceHealth.data` (`BusinessServiceDashboard.tsx:270-287`), which is only fetched once a service is selected. The page stays on "Select a business unit to view services" (`:303`). Evidence: `20-dash-business-service-*` and zero `GET /dashboards/business-service` requests in the capture server log; `BusinessServiceDashboard.test.tsx:270` pins "no request before a service is chosen". The other states (loading `:261`, empty `:278`, error `:286`, 403 `:301`) are tested with a service id forced and pass. Missing: a first read without a service id (the server route accepts `/business-service/:serviceId?`, `dashboard.routes.ts:61`) or another way to choose a service. Open item; no code fix in this PR. |
+| K6 | Widgets: KPICard, RiskMatrix, IncidentTable, CostBreakdownChart, CostTrendChart, ServiceHealthChart | not met | Rendered by the dashboards (4 of 6): `KPICard` (`ExecutiveDashboard.tsx:78-100`, `CIODashboard.tsx:112-146`, `FinOpsDashboard.tsx:195-218`, `BusinessServiceDashboard.tsx:317-362`), `CostTrendChart` (`ExecutiveDashboard.tsx:125`, `FinOpsDashboard.tsx:231`), `CostBreakdownChart` (`ExecutiveDashboard.tsx:111`, `FinOpsDashboard.tsx:306`), `RiskMatrix` (`ExecutiveDashboard.tsx:160`); images 16, 17, 19. Not rendered by any page: `IncidentTable` and `ServiceHealthChart` are exported from `components/dashboard/index.ts:11,17` and imported nowhere else under `web-ui/src` (the ITSM page shows totals only). Missing: a screen that uses them, or their removal. Open item. The Business Service KPI cards (`BusinessServiceDashboard.tsx:317-362`) are unreachable (K5), so only images 16, 17 and 19 show widgets. |
+| N9 | No screen ships with `Math.random` numbers (option a) | met | `grep -rn Math.random web-ui/src` has one hit: `web-ui/src/tests/utils/secretDom.ts:8` (a test secret generator, not rendered). No `random\|faker\|mockData\|sampleData` in `pages/dashboards`, `components/dashboard`, `services/dashboard.service.ts` or `hooks/useDashboardData.ts` outside tests. The other `random` hits in non-test source are `crypto.randomUUID` / `getRandomValues` for a tab id (`lib/session.ts:60-61`) and cytoscape `randomize: false` (`components/impact/*`), none a displayed number. Null figures render as `—`, pinned by `ExecutiveDashboard.test.tsx:68`, `CIODashboard.test.tsx:116`, `ITSMDashboard.test.tsx:91`, `FinOpsDashboard.test.tsx:70`, `BusinessServiceDashboard.test.tsx:131`. |
+
+Open items: K5 and K6 (not met), listed in the PR body.

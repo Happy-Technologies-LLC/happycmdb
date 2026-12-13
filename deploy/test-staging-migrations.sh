@@ -181,7 +181,8 @@ rollback_env compose run --rm migrator
 refused=
 for _ in $(seq 60); do
   api_log=$(compose logs api-server 2>&1) || true
-  if [[ "$api_log" == *'REQUIRE_NON_SUPERUSER_DB=true: PostgreSQL login role "cmdb_user"'* ]]; then refused=1; break; fi
+  # The log line is JSON, so the role's quotes arrive backslash-escaped: match around them.
+  if [[ "$api_log" == *'REQUIRE_NON_SUPERUSER_DB=true: PostgreSQL login role '*'cmdb_user'* ]]; then refused=1; break; fi
   sleep 1
 done
 [ -n "$refused" ] || { echo "the API did not refuse to start as cmdb_user with the default REQUIRE_NON_SUPERUSER_DB; log: $api_log" >&2; exit 1; }

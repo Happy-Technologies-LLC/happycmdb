@@ -20,6 +20,16 @@ export function formatCurrency(value: number | null | undefined): string {
   return `$${value.toFixed(0)}`;
 }
 
+/**
+ * Currency for per-unit costs, which are routinely below $1: under $100 keep
+ * cents so $0.42 does not read $0; from $100 up it is formatCurrency.
+ */
+export function formatUnitCurrency(value: number | null | undefined): string {
+  if (!isKnown(value)) return EMPTY_VALUE;
+  if (Math.abs(value) < 100) return `$${value.toFixed(2)}`;
+  return formatCurrency(value);
+}
+
 export function formatPercent(value: number | null | undefined, digits = 1): string {
   return isKnown(value) ? `${value.toFixed(digits)}%` : EMPTY_VALUE;
 }

@@ -17,13 +17,14 @@ import type { BusinessServiceDashboardData } from '@/services/dashboard.service'
 
 vi.mock('@/services/api', () => ({ apiClient: { get: vi.fn() } }));
 
-// The hook only fetches once a service is chosen, and the service tiles it would
-// fetch are the only way to choose one. Two modes replace that at the hook boundary:
+// The hook fetches on mount (the id-less overview, which lists the selectable service
+// tiles) and again with the id once one is chosen. Three modes cover it at the hook boundary:
 //   stub: the per-section shape it builds from the dashboard payload, heat map
 //         always populated, every other section only after a service is selected.
-//   live: the real hook and service layer, with a service id forced so the first
-//         request is sent (loading, empty, error and 403 are the real query states).
-//   idle: the real hook as the app mounts it, before any service is chosen: no request.
+//   live: the real hook and service layer, with a service id forced so the request
+//         carries an id (loading, empty, error and 403 are the real query states).
+//   idle: the real hook as the app mounts it, before any service is chosen: the
+//         id-less overview request, then the id request when a tile is chosen.
 // The export hook is replaced by spies; the export arguments are the contract.
 const mocked = vi.hoisted(() => ({
   mode: 'stub' as 'stub' | 'live' | 'idle',
@@ -267,12 +268,35 @@ describe('page states', () => {
     expect(container.textContent).not.toMatch(/NaN|\$0|0%/);
   });
 
-  it('does not claim the server reported no services before it has been asked', async () => {
+  it('requests the business-service overview on first render without choosing a service', async () => {
+    vi.mocked(apiClient.get).mockReturnValue(new Promise(() => undefined));
     renderLive('idle');
 
-    expect(await screen.findByText('Select a business unit to view services')).toBeVisible();
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading service health…');
+    expect(apiClient.get).toHaveBeenCalledTimes(1);
+    expect(apiClient.get).toHaveBeenCalledWith('/dashboards/business-service');
+    // While the answer is pending the page claims neither an empty overview nor a selection prompt.
+    expect(screen.queryByText('Select a business unit to view services')).not.toBeInTheDocument();
     expect(screen.queryByText('No business services')).not.toBeInTheDocument();
-    expect(apiClient.get).not.toHaveBeenCalled();
+  });
+
+  it('shows the unavailable notice, not tiles or zeros, when the overview reports no service health', async () => {
+    serve(serverPayload);
+    renderLive('idle');
+
+    expect(await screen.findByText('Service health: Not available yet')).toBeVisible();
+    expect(screen.queryByText('Select a business unit to view services')).not.toBeInTheDocument();
+  });
+
+  it('requests the chosen service by id once a tile is clicked', async () => {
+    serve(selectablePayload);
+    renderLive('idle');
+
+    fireEvent.click((await screen.findByText('Quotes')).closest('button')!);
+
+    await waitFor(() =>
+      expect(apiClient.get).toHaveBeenCalledWith('/dashboards/business-service/bs-1'));
+    expect(vi.mocked(apiClient.get).mock.calls[0][0]).toBe('/dashboards/business-service');
   });
 
   it('says so when the server answers with no business services', async () => {

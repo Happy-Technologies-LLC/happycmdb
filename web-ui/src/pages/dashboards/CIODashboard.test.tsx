@@ -296,6 +296,17 @@ describe('CIODashboard controls', () => {
   });
 });
 
+describe('CIODashboard subtitle', () => {
+  it('reads the range label once, not "Last Last 30 days"', async () => {
+    renderDashboard(knownPayload);
+    const heading = await screen.findByRole('heading', { name: 'Change Success Rates' });
+    const section = heading.closest('section') ?? heading.parentElement!.parentElement!;
+
+    expect(within(section as HTMLElement).getByText('Last 30 days')).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/Last Last/);
+  });
+});
+
 describe('CIODashboard structure', () => {
   it('keeps real headings for each section', async () => {
     renderDashboard(knownPayload);

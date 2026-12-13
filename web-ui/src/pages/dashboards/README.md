@@ -148,9 +148,7 @@ Reusable dashboard components in:
 
 - `KPICard` - Key Performance Indicator card
 - `CostTrendChart` - Line/area chart for cost trends
-- `ServiceHealthChart` - Health score over time with incident markers
 - `RiskMatrix` - 4x4 risk matrix (criticality × risk level)
-- `IncidentTable` - Filterable incident table
 - `CostBreakdownChart` - Treemap or pie chart for cost breakdown
 
 ## Performance

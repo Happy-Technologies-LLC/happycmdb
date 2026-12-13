@@ -183,12 +183,37 @@ services:
       PGSSLMODE: ${POSTGRES_SSL_MODE:-disable}
       PGSSLROOTCERT: ${POSTGRES_SSL_CA_FILE:-}
       APP_LOGIN: ${POSTGRES_APP_USER:-cmdb_app}
-      APP_LOGIN_PASSWORD: ${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD is required}
     volumes:
       - ./build01-staging-app-login.sql:/hap1562/build01-staging-app-login.sql:ro
       - ../packages/database/src/postgres/migrations/045_staging_app_login_acl.sql:/hap1562/045_staging_app_login_acl.sql:ro
       - ${POSTGRES_TLS_DIR:-./postgres-tls-off}:/tls:ro
     command: ["psql", "-X", "-f", "/hap1562/build01-staging-app-login.sql"]
+    restart: "no"
+
+  # HAP-1575: one-shot, as the owner login, after app-login: sets the API login's password as a pre-hashed SCRAM-SHA-256
+  # verifier computed here (api-server image), so the plaintext never reaches the server as SQL text. Rollback mode: no-op.
+  app-login-password:
+    profiles: ["migrate"]
+    image: staging-happycmdb/api-server:${IMAGE_TAG:-local}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      app-login:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: cmdb
+      POSTGRES_USER: cmdb_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_SSL_MODE: ${POSTGRES_SSL_MODE:-disable}
+      POSTGRES_SSL_CA_FILE: ${POSTGRES_SSL_CA_FILE:-}
+      APP_LOGIN: ${POSTGRES_APP_USER:-cmdb_app}
+      APP_LOGIN_PASSWORD: ${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD is required}
+    volumes:
+      - ${POSTGRES_TLS_DIR:-./postgres-tls-off}:/tls:ro
+    command: ["node", "--require", "./packages/common/dist/tls-preload.js", "packages/database/dist/postgres/set-app-login-password.js"]
     restart: "no"
 
   migrator:
@@ -198,6 +223,8 @@ services:
       postgres:
         condition: service_healthy
       app-login:
+        condition: service_completed_successfully
+      app-login-password:
         condition: service_completed_successfully
     environment:
       NODE_ENV: production

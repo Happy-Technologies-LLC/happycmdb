@@ -23,7 +23,7 @@ describe('deploy/test-staging-migrations.sh compose dry-run failure', () => {
 args="$*"
 case "$args" in
   *--dry-run*) echo 'fake-registry: manifest unknown' >&2; exit 255 ;;
-  *--profile*config*--services*) printf '%s\\n' api-server app-login; sleep 0.3; printf '%s\\n' migrator postgres ;;
+  *--profile*config*--services*) printf '%s\\n' api-server app-login; sleep 0.3; printf '%s\\n' app-login-password migrator postgres ;;
   *config*--services*) printf '%s\\n' api-server postgres ;;
   *) exit 99 ;;
 esac

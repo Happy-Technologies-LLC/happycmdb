@@ -1,8 +1,8 @@
 -- HAP-1562 (D42): provisions the Build01 staging API login cmdb_app. Run by the `app-login` Compose service (profile
 -- migrate) as the owner login, before every migrator run. Idempotent: creates cmdb_app when missing, then re-asserts
--- its attributes and sets its password from APP_LOGIN_PASSWORD. The password is read from the environment with
--- \getenv, sent only inside a \gexec statement (never echoed), errors are terse (no statement text) and this session
--- does not log statements, so the value reaches neither output nor the server log.
+-- its attributes. It never reads or sends a password (HAP-1575): the `app-login-password` service sets it afterwards as a
+-- pre-hashed SCRAM-SHA-256 verifier computed in the api-server image, so the plaintext never reaches the server as SQL text.
+-- Errors are terse (no statement text) and this session does not log statements.
 -- When 045 is already applied, 045 and the per-table grants of 046, 047, 048, 054, 056 and 059 are re-applied (idempotent), so a
 -- re-created cmdb_app is never left bare (HAP-2126).
 -- Rollback mode: when the API is configured to use the owner login (POSTGRES_APP_USER=<owner>), this does nothing.
@@ -10,9 +10,7 @@
 \set VERBOSITY terse
 \set QUIET on
 \getenv app_login APP_LOGIN
-\getenv app_password APP_LOGIN_PASSWORD
-\getenv owner_password PGPASSWORD
--- Superuser-only settings (the owner is the image's bootstrap superuser), first: later statements carry the passwords.
+-- Superuser-only settings (the owner is the image's bootstrap superuser), first: kept as defence in depth for the statements below.
 SET log_statement = 'none';
 SET log_min_duration_statement = -1;
 SET log_min_error_statement = 'panic';
@@ -22,24 +20,16 @@ SELECT :'app_login' = current_user AS rollback_mode \gset
   \echo 'app-login: the API uses the owner login (rollback mode); nothing to provision'
   \quit
 \endif
-SELECT :'app_login' <> 'cmdb_app' AS wrong_login, length(:'app_password') < 32 AS weak_password,
-  :'app_password' = :'owner_password' AS owner_password \gset
+SELECT :'app_login' <> 'cmdb_app' AS wrong_login \gset
 \if :wrong_login
   DO $$ BEGIN RAISE EXCEPTION 'app-login: POSTGRES_APP_USER must be cmdb_app, or the owner login to roll back'; END $$;
-\endif
-\if :weak_password
-  DO $$ BEGIN RAISE EXCEPTION 'app-login: POSTGRES_APP_PASSWORD must be at least 32 characters'; END $$;
-\endif
-\if :owner_password
-  DO $$ BEGIN RAISE EXCEPTION 'app-login: POSTGRES_APP_PASSWORD must differ from the owner password (restore it after a rollback)'; END $$;
 \endif
 
 SELECT NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cmdb_app') AS creating \gset
 \if :creating
   CREATE ROLE cmdb_app;
 \endif
-SELECT format('ALTER ROLE cmdb_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L',
-  :'app_password') \gexec
+ALTER ROLE cmdb_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 
 -- A member of another role could act as that role (and as a table owner): refuse instead of guessing which to drop.
 DO $$

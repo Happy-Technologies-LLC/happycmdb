@@ -21,7 +21,7 @@ services=$(compose config --services)
 # Both listings are read whole before matching: `compose ... | grep -q` closes the pipe on the first match, and under pipefail
 # compose's next write then dies of SIGPIPE (exit 141) and fails the job.
 migrate_services=$(compose --profile migrate config --services)
-for one_shot in app-login migrator; do
+for one_shot in app-login app-login-password migrator; do
   if grep -qx "$one_shot" <<<"$services"; then
     echo "Default compose services unexpectedly include $one_shot" >&2
     exit 1
@@ -49,6 +49,23 @@ const fs = require("fs");
 const config = JSON.parse(fs.readFileSync(0, "utf8"));
 if (config.services.postgres.volumes.some(volume => volume.target.startsWith("/docker-entrypoint-initdb.d"))) {
   throw new Error("staging postgres still runs initdb SQL");
+}
+'
+
+# HAP-1575: the plaintext app password goes only to the one-shot that hashes it in Node, never to psql (app-login).
+compose --profile migrate config --format json | node -e '
+const fs = require("fs");
+const services = JSON.parse(fs.readFileSync(0, "utf8")).services;
+const env = name => (services[name] || { environment: {} }).environment || {};
+if ("APP_LOGIN_PASSWORD" in env("app-login")) {
+  throw new Error("app-login still receives APP_LOGIN_PASSWORD");
+}
+if (!env("app-login-password").APP_LOGIN_PASSWORD) {
+  throw new Error("app-login-password does not receive APP_LOGIN_PASSWORD");
+}
+const migratorNeeds = (services.migrator.depends_on || {})["app-login-password"];
+if (!migratorNeeds || migratorNeeds.condition !== "service_completed_successfully") {
+  throw new Error("migrator does not wait for app-login-password");
 }
 '
 
@@ -95,6 +112,9 @@ owner_psql() { compose exec -T postgres psql -X -A -t -v ON_ERROR_STOP=1 -U cmdb
 attrs=$(owner_psql -c "SELECT rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolcanlogin
   FROM pg_roles WHERE rolname = 'cmdb_app'")
 [ "$attrs" = 'f|f|f|f|f|t' ] || { echo "cmdb_app attributes: '$attrs'" >&2; exit 1; }
+# HAP-1575: the stored password is the pre-hashed SCRAM-SHA-256 verifier (the server re-hashes anything that is not one).
+verifier=$(owner_psql -c "SELECT rolpassword LIKE 'SCRAM-SHA-256\$4096:%' FROM pg_authid WHERE rolname = 'cmdb_app'")
+[ "$verifier" = t ] || { echo "cmdb_app holds no SCRAM-SHA-256 verifier: '$verifier'" >&2; exit 1; }
 # What a finished install looks like to the app login: its grants and every column of the application schemas.
 app_state() {
   owner_psql -c "

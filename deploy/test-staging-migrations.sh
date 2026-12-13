@@ -166,13 +166,30 @@ SET ROLE cmdb_user
 SQL
 
 # Rollback (deploy/BUILD01-STAGING.md): the API back on the owner login; app-login skips and the migrator still runs.
-rollback_env() (export POSTGRES_APP_USER=cmdb_user POSTGRES_APP_PASSWORD="$POSTGRES_PASSWORD"; "$@")
+# HAP-1575 item 1: staging refuses a privileged API login by default, so the rollback sets the flag off together with the login.
+rollback_env() (export POSTGRES_APP_USER=cmdb_user POSTGRES_APP_PASSWORD="$POSTGRES_PASSWORD" REQUIRE_NON_SUPERUSER_DB=false; "$@")
 rollback_env compose up -d --no-build --no-deps --wait --wait-timeout 600 api-server
 status=0
 rolled_back=$(probe) || status=$?
 [ "$rolled_back $status" = 'current_user=cmdb_user rolsuper=true 2' ] || {
   echo "rollback probe: '$rolled_back' exit $status" >&2; exit 1; }
 rollback_env compose run --rm migrator
+
+# HAP-1575 item 1: the rollback login WITHOUT the flag (its compose default, true) makes the API refuse to start, loudly. The
+# container restarts under `restart: unless-stopped`, so the refusal line is polled for rather than waited on.
+(export POSTGRES_APP_USER=cmdb_user POSTGRES_APP_PASSWORD="$POSTGRES_PASSWORD"; compose up -d --no-build --no-deps api-server)
+refused=
+for _ in $(seq 60); do
+  api_log=$(compose logs api-server 2>&1) || true
+  # The log line is JSON, so the role's quotes arrive backslash-escaped: match around them.
+  if [[ "$api_log" == *'REQUIRE_NON_SUPERUSER_DB=true: PostgreSQL login role '*'cmdb_user'* ]]; then refused=1; break; fi
+  sleep 1
+done
+[ -n "$refused" ] || { echo "the API did not refuse to start as cmdb_user with the default REQUIRE_NON_SUPERUSER_DB; log: $api_log" >&2; exit 1; }
+compose stop api-server
+rollback_env compose up -d --no-build --no-deps --wait --wait-timeout 600 api-server
+rolled_back=$(probe) || true
+[ "$rolled_back" = 'current_user=cmdb_user rolsuper=true' ] || { echo "rollback probe after the refusal: '$rolled_back'" >&2; exit 1; }
 
 compose exec -T postgres psql -X -A -t -v ON_ERROR_STOP=1 -U cmdb_user -d cmdb \
   -c 'SELECT migration_name, checksum, applied_at FROM cmdb.schema_migrations ORDER BY migration_name' > "$scratch/before"
@@ -245,6 +262,34 @@ fi
 compose run --rm migrator
 assert_fresh_end_state 'down + re-up'
 echo 'Disposable generation-94 upgrade and 045 rollback + re-up passed'
+
+# HAP-1575 item 2: app-login is one transaction with its guard first, so a refused run commits nothing (cmdb_app keeps the
+# NOLOGIN it had) and the guard covers every owned object kind (pg_shdepend), not only a relation or schema.
+compose stop api-server
+for _ in $(seq 30); do
+  sessions=$(owner_psql -c "SELECT count(*) FROM pg_stat_activity WHERE usename = 'cmdb_app'")
+  [ "$sessions" = 0 ] && break
+  sleep 1
+done
+[ "$sessions" = 0 ] || { echo 'cmdb_app sessions outlived the API' >&2; exit 1; }
+app_login_refusal() { # <expected message>: app-login must fail with it and leave cmdb_app NOLOGIN
+  if refused_out=$(compose run --rm app-login 2>&1); then
+    echo "app-login accepted a cmdb_app that should be refused ($1): $refused_out" >&2; exit 1
+  fi
+  [[ "$refused_out" == *"$1"* ]] || { echo "app-login refusal lacks '$1': $refused_out" >&2; exit 1; }
+  [ "$(owner_psql -c "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'cmdb_app'")" = f ] \
+    || { echo "a refused app-login ($1) left cmdb_app able to log in" >&2; exit 1; }
+}
+owner_psql -c 'ALTER ROLE cmdb_app NOLOGIN; GRANT pg_monitor TO cmdb_app'
+app_login_refusal 'cmdb_app is a member of another role'
+owner_psql -c 'REVOKE pg_monitor FROM cmdb_app'
+owner_psql -c "CREATE FUNCTION public.hap1575_owned() RETURNS int LANGUAGE sql AS 'SELECT 1'; ALTER FUNCTION public.hap1575_owned() OWNER TO cmdb_app"
+app_login_refusal 'cmdb_app owns an object'
+owner_psql -c 'REASSIGN OWNED BY cmdb_app TO cmdb_user; DROP FUNCTION public.hap1575_owned()'
+compose run --rm app-login
+compose run --rm migrator
+assert_fresh_end_state 'refused app-login, then a clean run'
+echo 'Disposable app-login guard refusals changed nothing and a clean run restored LOGIN'
 
 # shellcheck source=deploy/cmdb-app-grant-checks.sh
 source deploy/cmdb-app-grant-checks.sh

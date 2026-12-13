@@ -5,6 +5,8 @@
 -- Errors are terse (no statement text) and this session does not log statements.
 -- When 045 is already applied, 045 and the per-table grants of 046, 047, 048, 054, 056 and 059 are re-applied (idempotent), so a
 -- re-created cmdb_app is never left bare (HAP-2126).
+-- One transaction with the guard first (HAP-1575): a refused run changes nothing. It refuses (error `app-login: ...`) when cmdb_app is
+-- a member of another role or owns any object.
 -- Rollback mode: when the API is configured to use the owner login (POSTGRES_APP_USER=<owner>), this does nothing.
 \set ON_ERROR_STOP on
 \set VERBOSITY terse
@@ -25,32 +27,44 @@ SELECT :'app_login' <> 'cmdb_app' AS wrong_login \gset
   DO $$ BEGIN RAISE EXCEPTION 'app-login: POSTGRES_APP_USER must be cmdb_app, or the owner login to roll back'; END $$;
 \endif
 
+-- One transaction, guard first: a refused run (the guard raises, psql stops, the session ends) commits nothing, so it can never
+-- leave a LOGIN-capable cmdb_app that the guard just declared unfit, and the check and the changes see the same snapshot.
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '30s';
+
 SELECT NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cmdb_app') AS creating \gset
+
+-- A member of another role could act as that role (and as a table owner), and an owner of any object holds every privilege on it
+-- and can grant it onward: refuse instead of guessing which to drop. pg_shdepend records the ownership of every object kind
+-- (relation, schema, function, type, operator, foreign data wrapper, event trigger, database, tablespace ...); the predicate is the
+-- one of cmdb_app_owned_objects_sql in deploy/cmdb-app-grant-checks.sh.
+DO $hap1575guard$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cmdb_app') THEN
+    RETURN;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_auth_members WHERE member = 'cmdb_app'::regrole) THEN
+    RAISE EXCEPTION 'app-login: cmdb_app is a member of another role; revoke that membership first';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_shdepend d
+              WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = 'cmdb_app'::regrole AND d.deptype = 'o'
+                AND d.dbid IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))) THEN
+    RAISE EXCEPTION 'app-login: cmdb_app owns an object; reassign it to the owner login first';
+  END IF;
+END
+$hap1575guard$;
+
 \if :creating
   CREATE ROLE cmdb_app;
 \endif
 ALTER ROLE cmdb_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 
--- A member of another role could act as that role (and as a table owner): refuse instead of guessing which to drop.
-DO $$
-BEGIN
-  IF EXISTS (SELECT 1 FROM pg_auth_members WHERE member = 'cmdb_app'::regrole) THEN
-    RAISE EXCEPTION 'app-login: cmdb_app is a member of another role; revoke that membership first';
-  END IF;
-  IF EXISTS (SELECT 1 FROM pg_class WHERE relowner = 'cmdb_app'::regrole)
-     OR EXISTS (SELECT 1 FROM pg_namespace WHERE nspowner = 'cmdb_app'::regrole) THEN
-    RAISE EXCEPTION 'app-login: cmdb_app owns a relation or schema; reassign it to the owner login first';
-  END IF;
-END $$;
-
 SELECT to_regclass('cmdb.schema_migrations') IS NOT NULL AS has_ledger \gset
 \if :has_ledger
   SELECT EXISTS (SELECT 1 FROM cmdb.schema_migrations WHERE migration_name = '045_staging_app_login_acl.sql') AS has_045 \gset
   \if :has_045
-    BEGIN;
     \ir 045_staging_app_login_acl.sql
-    SET LOCAL lock_timeout = '3s';
-    SET LOCAL statement_timeout = '30s';
     DO $hap2126$
     DECLARE g record;
     BEGIN
@@ -73,7 +87,7 @@ SELECT to_regclass('cmdb.schema_migrations') IS NOT NULL AS has_ledger \gset
       END LOOP;
     END
     $hap2126$;
-    COMMIT;
   \endif
 \endif
+COMMIT;
 \echo 'app-login: cmdb_app is a NOSUPERUSER, NOCREATEDB, NOCREATEROLE login that owns nothing'

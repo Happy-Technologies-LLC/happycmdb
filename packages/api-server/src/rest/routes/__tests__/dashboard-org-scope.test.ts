@@ -495,6 +495,29 @@ describe('GET /api/v1/dashboards/business-service/:serviceId', () => {
     expect(own.body.data.serviceDependencies.edges.map((e: { healthImpact: unknown }) => e.healthImpact)).toEqual([null]);
     expect(unscopedCIMatches()).toEqual([]);
   });
+  it('an organization over the 500-tile bound gets 503 on the overview and on a selected service, not 500', async () => {
+    const ORG_BIG = '44444444-4444-4444-8444-444444444444';
+    USERS['user-big'] = { _id: 'user-big', _username: 'bigsby', _role: 'admin', _enabled: true, _organizationId: ORG_BIG };
+    const AS_BIG = bearer('user-big', ORG_BIG);
+    await send('exec', `INSERT INTO dim_business_services (service_id, name, service_classification, tbm_tower, business_criticality, operational_status, organization_id)
+      SELECT 'bs-c-' || n, 'C Service ' || n, 'application', 'application', 'low', 'active', '${ORG_BIG}' FROM generate_series(1, 501) AS n`);
+    try {
+      const overview = await request(app).get('/api/v1/dashboards/business-service').set(AS_BIG);
+      const selected = await request(app).get('/api/v1/dashboards/business-service/bs-c-1').set(AS_BIG);
+      for (const res of [overview, selected]) {
+        expect(res.status).toBe(503);
+        expect(res.body).toEqual({ success: false, error: 'Dashboard aggregate resource limit exceeded' });
+      }
+      // Exactly at the bound the list is served in full.
+      await send('exec', `DELETE FROM dim_business_services WHERE service_id = 'bs-c-501'`);
+      const atBound = await request(app).get('/api/v1/dashboards/business-service').set(AS_BIG);
+      expect(atBound.status).toBe(200);
+      expect(atBound.body.data.serviceHealth[0].businessServices).toHaveLength(500);
+    } finally {
+      await send('exec', `DELETE FROM dim_business_services WHERE organization_id = '${ORG_BIG}'`);
+    }
+  });
+
   it('returns a null-health payload for over 100 owned active CIs without querying Neo4j', async () => {
     const baseline = CIS.length;
     try {

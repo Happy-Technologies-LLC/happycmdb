@@ -131,6 +131,9 @@ export class DashboardController {
         if (error instanceof CITraversalLimitError) {
           return { status: 503, message: 'CI traversal resource limit exceeded' };
         }
+        if (error instanceof DashboardAggregateLimitError) {
+          return { status: 503, message: 'Dashboard aggregate resource limit exceeded' };
+        }
         if (dashboardTimedOut(error)) {
           return { status: 504, message: 'Dashboard analysis timed out' };
         }

@@ -13,7 +13,7 @@ const MIN_PASSWORD_LENGTH = 32;
 const APP_LOGIN_ROLE = 'cmdb_app';
 const VERIFIER_FORMAT =
   /^SCRAM-SHA-256\$4096:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/;
-const ASCII_ONLY = /^[\x00-\x7f]*$/;
+const ASCII_ONLY = /^[^\u0080-\uffff]*$/;
 
 /** A refusal of the provisioning rules. The message names the rule only, never a value. */
 export class AppLoginPasswordError extends Error {

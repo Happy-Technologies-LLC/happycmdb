@@ -13,7 +13,7 @@ const MIN_PASSWORD_LENGTH = 32;
 const APP_LOGIN_ROLE = 'cmdb_app';
 const VERIFIER_FORMAT =
   /^SCRAM-SHA-256\$4096:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/;
-const PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
+const ASCII_ONLY = /^[^\u0080-\uffff]*$/;
 
 /** A refusal of the provisioning rules. The message names the rule only, never a value. */
 export class AppLoginPasswordError extends Error {
@@ -26,12 +26,16 @@ export class AppLoginPasswordError extends Error {
 const hmac = (key: Buffer, message: string): Buffer => createHmac('sha256', key).update(message).digest();
 
 /**
- * The PostgreSQL SCRAM-SHA-256 verifier of `password`. SASLprep is not implemented, so a password with a character
- * outside printable ASCII (0x20 to 0x7e) is refused: the verifier must equal what the server would compute.
+ * The PostgreSQL SCRAM-SHA-256 verifier of `password`. SASLprep is not implemented, so a password with a non-ASCII
+ * character (where SASLprep's NFKC normalisation could change the bytes) is refused: the verifier must equal what the
+ * server would compute. ASCII is safe as is: SASLprep leaves printable ASCII unchanged, and for an ASCII control
+ * character (a trailing newline from a secret store, say) it fails, and PostgreSQL then hashes the raw bytes (scram_build_secret),
+ * as the SCRAM client of the API does at login. The password the API presents is the same string, so refusing the
+ * control character would only block a deploy whose login already works.
  */
 export function scramSha256Verifier(password: string, salt: Buffer = randomBytes(SALT_BYTES)): string {
-  if (!PRINTABLE_ASCII.test(password)) {
-    throw new AppLoginPasswordError('the password must use printable ASCII characters only');
+  if (!ASCII_ONLY.test(password)) {
+    throw new AppLoginPasswordError('the password must use ASCII characters only');
   }
   const saltedPassword = pbkdf2Sync(password, salt, ITERATIONS, KEY_BYTES, 'sha256');
   const storedKey = createHash('sha256').update(hmac(saltedPassword, 'Client Key')).digest();

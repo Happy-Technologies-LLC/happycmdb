@@ -104,10 +104,18 @@ describe('scramSha256Verifier', () => {
     expect(keysOf(verifier)).not.toEqual(oracle(PASSWORD, SALT, 4095));
   });
 
-  it.each([['non-ASCII', `${PASSWORD}é`], ['control', `${PASSWORD}\n`], ['DEL', `${PASSWORD}\x7f`]])(
-    'refuses a %s character',
-    (_name, password) => {
-      expect(() => scramSha256Verifier(password, SALT)).toThrow(/printable ASCII/);
+  it('refuses a non-ASCII character', () => {
+    expect(() => scramSha256Verifier(`${PASSWORD}é`, SALT)).toThrow(/ASCII characters only/);
+  });
+
+  // The Build01 staging secret carried a trailing newline (41 bytes): PostgreSQL hashes such a password as raw bytes
+  // (SASLprep fails on a control character), and the API presents the same bytes at login.
+  it.each([['newline', '\n'], ['tab', '\t'], ['DEL', '\x7f']])(
+    'hashes the raw bytes of a password with a trailing %s',
+    (_name, tail) => {
+      const password = `${PASSWORD}${tail}`;
+      expect(keysOf(scramSha256Verifier(password, SALT))).toEqual(oracle(password, SALT, 4096));
+      expect(keysOf(scramSha256Verifier(password, SALT))).not.toEqual(keysOf(scramSha256Verifier(PASSWORD, SALT)));
     },
   );
 });
@@ -142,8 +150,7 @@ describe('provisionAppLoginPassword', () => {
     ['a login other than cmdb_app', { APP_LOGIN: 'someone_else' }, /POSTGRES_APP_USER/],
     ['a 31-character password', { APP_LOGIN_PASSWORD: PASSWORD.slice(0, 31) }, /at least 32/],
     ['the owner password', { APP_LOGIN_PASSWORD: OWNER_PASSWORD, POSTGRES_PASSWORD: OWNER_PASSWORD }, /differ from the owner/],
-    ['a non-ASCII password', { APP_LOGIN_PASSWORD: `${PASSWORD}é` }, /printable ASCII/],
-    ['a control character', { APP_LOGIN_PASSWORD: `${PASSWORD}\t` }, /printable ASCII/],
+    ['a non-ASCII password', { APP_LOGIN_PASSWORD: `${PASSWORD}é` }, /ASCII characters only/],
   ];
   it.each(refusals)('refuses %s without a query or the password in the message', async (_name, overrides, rule) => {
     const { db, statements, transactions } = recordingDb();
@@ -153,6 +160,14 @@ describe('provisionAppLoginPassword', () => {
     expect(error?.message).not.toContain(password);
     expect(statements).toEqual([]);
     expect(transactions()).toBe(0);
+  });
+
+  it('sets the verifier of a password with a trailing newline, as the Build01 staging secret has', async () => {
+    const { db, statements } = recordingDb();
+    const password = `${PASSWORD}\n`;
+    expect(await provisionAppLoginPassword(db, env({ APP_LOGIN_PASSWORD: password }))).toEqual({ status: 'set' });
+    expect(statements.filter((text) => text.startsWith("ALTER ROLE cmdb_app PASSWORD 'SCRAM-SHA-256$4096:"))).toHaveLength(1);
+    expect(statements.some((text) => text.includes(password))).toBe(false);
   });
 
   it('accepts exactly 32 characters', async () => {

@@ -214,6 +214,50 @@ describe('DashboardService carries no fabricated numbers', () => {
   });
 });
 
+describe('Business service dashboard tiles (HAP-1921 K5)', () => {
+  const ORG_OTHER = '22222222-2222-4222-8222-222222222222';
+  const SERVICES = [
+    { service_id: 'bs-a2', name: 'Billing', operational_status: 'maintenance', organization_id: ORG },
+    { service_id: 'bs-a1', name: 'Checkout', operational_status: 'active', organization_id: ORG },
+    { service_id: 'bs-b1', name: 'Other Tenant Payroll', operational_status: 'active', organization_id: ORG_OTHER },
+  ];
+  const seed = () => {
+    mockPgQuery = async (sql, params) => {
+      if (!/FROM dim_business_services\s+WHERE organization_id = \$1/.test(sql)) {
+        throw new Error(`unmodelled Postgres statement: ${sql}`);
+      }
+      return { rows: SERVICES.filter(s => s.organization_id === params![0]).sort((a, b) => a.name.localeCompare(b.name)) };
+    };
+  };
+  afterEach(() => { mockPgQuery = async () => ({ rows: [] }); });
+
+  it("lists the caller organization's services in one bucket with unknown health, never another tenant's", async () => {
+    seed();
+    const own = await service.getBusinessServiceDashboard(ORG);
+
+    expect(own!.serviceHealth).toEqual([{
+      businessUnit: 'All business services',
+      businessServices: [
+        { serviceId: 'bs-a2', serviceName: 'Billing', healthScore: null, status: 'maintenance' },
+        { serviceId: 'bs-a1', serviceName: 'Checkout', healthScore: null, status: 'active' },
+      ],
+    }]);
+    expect(JSON.stringify(own)).not.toContain('bs-b1');
+    // No CI health source exists, so health stays marked unavailable even though the list is returned.
+    expect(own!.unavailable).toContain('serviceHealth');
+
+    const other = await service.getBusinessServiceDashboard(ORG_OTHER);
+    expect(other!.serviceHealth[0]!.businessServices.map(s => s.serviceId)).toEqual(['bs-b1']);
+  });
+
+  it('refuses rather than cuts a list over the tile bound', async () => {
+    mockPgQuery = async () => ({
+      rows: Array.from({ length: 501 }, (_, i) => ({ service_id: `s${i}`, name: `S${i}`, operational_status: 'active' })),
+    });
+    await expect(service.getBusinessServiceDashboard(ORG)).rejects.toThrow('Dashboard aggregate resource limit exceeded');
+  });
+});
+
 describe('ITSM dashboard when the ITIL records cannot be read', () => {
   const pgError = (code: string) => Object.assign(new Error('postgres failure'), { code });
   const isCatalogCheck = (sql: string) => sql.includes('pg_attribute');

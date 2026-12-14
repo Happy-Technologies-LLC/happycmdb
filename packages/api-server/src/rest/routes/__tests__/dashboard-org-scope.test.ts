@@ -378,6 +378,17 @@ app.use(express.json());
 app.use('/api/v1', getAuthMiddleware().authenticate());
 app.use('/api/v1/dashboards', dashboardRoutes);
 
+/** The tile bucket org A sees: its four seeded services by name, health unknown, none of org B's. */
+const A_SERVICE_TILES = {
+  businessUnit: 'All business services',
+  businessServices: [
+    { serviceId: 'bs-a-app', serviceName: 'A App', healthScore: null, status: 'active' },
+    { serviceId: 'bs-hijack', serviceName: 'A Claims B Node', healthScore: null, status: 'active' },
+    { serviceId: 'bs-orphan', serviceName: 'A Claims Orphan Node', healthScore: null, status: 'active' },
+    { serviceId: 'bs-a-nodeless', serviceName: 'A Without Node', healthScore: null, status: 'active' },
+  ],
+};
+
 // Request-supplied org hints that must never reach a query.
 const SPOOF = `organization_id=${ORG_B}&organizationId=${ORG_B}`;
 
@@ -454,12 +465,26 @@ describe('GET /api/v1/dashboards/business-service/:serviceId', () => {
     expect(nodeless.status).toBe(200);
   });
 
-  it("business-service dashboard Cypher and dependency traversal stay inside the caller org", async () => {
+  it("business-service dashboard tiles, Cypher and dependency traversal stay inside the caller org", async () => {
     const own = await request(app).get(`/api/v1/dashboards/business-service/bs-a-app?${SPOOF}`).set(AS_A);
     const all = await request(app).get('/api/v1/dashboards/business-service').set(AS_A);
 
     expect(own.status).toBe(200);
     expect(all.status).toBe(200);
+    // HAP-1921 K5: the tiles list every service of the token org (spoofed org hints ignored) and none of
+    // org B's, in one honest bucket (no business-unit column exists), with health unknown and said so.
+    // Org A's admission window is saturated by this file, so these ride on the reads above.
+    for (const res of [own, all]) {
+      expect(res.body.data.serviceHealth).toEqual([A_SERVICE_TILES]);
+      expect(JSON.stringify(res.body.data.serviceHealth)).not.toMatch(/bs-b-app|B Secret App/);
+      expect(res.body.data.unavailable).toContain('serviceHealth');
+    }
+    const overviewB = await request(app).get('/api/v1/dashboards/business-service').set(bearer('user-b', ORG_B));
+    expect(overviewB.status).toBe(200);
+    expect(overviewB.body.data.serviceHealth).toEqual([{
+      businessUnit: 'All business services',
+      businessServices: [{ serviceId: 'bs-b-app', serviceName: 'B Secret App', healthScore: null, status: 'active' }],
+    }]);
     // a-hidden is in org A but only reachable through org B's b-secret.
     expect(own.body.data.serviceDependencies.nodes.map((n: { id: string }) => n.id).sort()).toEqual(['a-web', 'bs-a-app']);
     expect(own.body.data.serviceDependencies.edges.map(
@@ -475,7 +500,7 @@ describe('GET /api/v1/dashboards/business-service/:serviceId', () => {
     try {
       const small = await request(app).get('/api/v1/dashboards/business-service').set(AS_A);
       expect(small.status).toBe(200);
-      expect(small.body.data.serviceHealth).toEqual([]);
+      expect(small.body.data.serviceHealth).toEqual([A_SERVICE_TILES]);
       expect(small.body.data.unavailable).toContain('serviceHealth');
       expect(cypherRuns).toEqual([]);
       CIS.push(...Array.from({ length: 121 }, (_, index) => ({

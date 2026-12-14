@@ -62,7 +62,7 @@ vi.mock('@/hooks/useDashboardData', async (importOriginal) => {
 });
 vi.mock('cytoscape', () => ({ default: vi.fn(() => ({ destroy: vi.fn() })) }));
 
-/** The payload getBusinessServiceDashboard returns for a service today. */
+/** The payload getBusinessServiceDashboard returns for an organization with no business services (see selectablePayload for one that has them). */
 const serverPayload: BusinessServiceDashboardData = {
   serviceHealth: [],
   revenueAtRisk: {
@@ -297,6 +297,26 @@ describe('page states', () => {
     await waitFor(() =>
       expect(apiClient.get).toHaveBeenCalledWith('/dashboards/business-service/bs-1'));
     expect(vi.mocked(apiClient.get).mock.calls[0][0]).toBe('/dashboards/business-service');
+  });
+
+  it('lists a service of unknown health as a selectable tile; choosing it loads its sections (HAP-1921 K5)', async () => {
+    serve(selectablePayload);
+    renderLive('idle');
+
+    const tile = (await screen.findByText('Quotes')).closest('button')!;
+    // Health is unknown (no CI health source): a dash, not a score, and the overview still offers the tile.
+    expect(tile).toHaveTextContent('Quotes—');
+    expect(tile).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('Select a Business Service')).toBeVisible();
+
+    fireEvent.click(tile);
+
+    await waitFor(() =>
+      expect(apiClient.get).toHaveBeenLastCalledWith('/dashboards/business-service/bs-1'));
+    const chosen = (await screen.findByText('Quotes')).closest('button')!;
+    expect(chosen).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('Select a Business Service')).not.toBeInTheDocument();
+    expect(screen.getByText('Revenue at risk details: Not available yet')).toBeVisible();
   });
 
   it('says so when the server answers with no business services', async () => {

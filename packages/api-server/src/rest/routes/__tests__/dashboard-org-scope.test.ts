@@ -378,6 +378,17 @@ app.use(express.json());
 app.use('/api/v1', getAuthMiddleware().authenticate());
 app.use('/api/v1/dashboards', dashboardRoutes);
 
+/** The tile bucket org A sees: its four seeded services by name, health unknown, none of org B's. */
+const A_SERVICE_TILES = {
+  businessUnit: 'All business services',
+  businessServices: [
+    { serviceId: 'bs-a-app', serviceName: 'A App', healthScore: null, status: 'active' },
+    { serviceId: 'bs-hijack', serviceName: 'A Claims B Node', healthScore: null, status: 'active' },
+    { serviceId: 'bs-orphan', serviceName: 'A Claims Orphan Node', healthScore: null, status: 'active' },
+    { serviceId: 'bs-a-nodeless', serviceName: 'A Without Node', healthScore: null, status: 'active' },
+  ],
+};
+
 // Request-supplied org hints that must never reach a query.
 const SPOOF = `organization_id=${ORG_B}&organizationId=${ORG_B}`;
 
@@ -454,12 +465,26 @@ describe('GET /api/v1/dashboards/business-service/:serviceId', () => {
     expect(nodeless.status).toBe(200);
   });
 
-  it("business-service dashboard Cypher and dependency traversal stay inside the caller org", async () => {
+  it("business-service dashboard tiles, Cypher and dependency traversal stay inside the caller org", async () => {
     const own = await request(app).get(`/api/v1/dashboards/business-service/bs-a-app?${SPOOF}`).set(AS_A);
     const all = await request(app).get('/api/v1/dashboards/business-service').set(AS_A);
 
     expect(own.status).toBe(200);
     expect(all.status).toBe(200);
+    // HAP-1921 K5: the tiles list every service of the token org (spoofed org hints ignored) and none of
+    // org B's, in one honest bucket (no business-unit column exists), with health unknown and said so.
+    // Org A's admission window is saturated by this file, so these ride on the reads above.
+    for (const res of [own, all]) {
+      expect(res.body.data.serviceHealth).toEqual([A_SERVICE_TILES]);
+      expect(JSON.stringify(res.body.data.serviceHealth)).not.toMatch(/bs-b-app|B Secret App/);
+      expect(res.body.data.unavailable).toContain('serviceHealth');
+    }
+    const overviewB = await request(app).get('/api/v1/dashboards/business-service').set(bearer('user-b', ORG_B));
+    expect(overviewB.status).toBe(200);
+    expect(overviewB.body.data.serviceHealth).toEqual([{
+      businessUnit: 'All business services',
+      businessServices: [{ serviceId: 'bs-b-app', serviceName: 'B Secret App', healthScore: null, status: 'active' }],
+    }]);
     // a-hidden is in org A but only reachable through org B's b-secret.
     expect(own.body.data.serviceDependencies.nodes.map((n: { id: string }) => n.id).sort()).toEqual(['a-web', 'bs-a-app']);
     expect(own.body.data.serviceDependencies.edges.map(
@@ -470,12 +495,35 @@ describe('GET /api/v1/dashboards/business-service/:serviceId', () => {
     expect(own.body.data.serviceDependencies.edges.map((e: { healthImpact: unknown }) => e.healthImpact)).toEqual([null]);
     expect(unscopedCIMatches()).toEqual([]);
   });
+  it('an organization over the 500-tile bound gets 503 on the overview and on a selected service, not 500', async () => {
+    const ORG_BIG = '44444444-4444-4444-8444-444444444444';
+    USERS['user-big'] = { _id: 'user-big', _username: 'bigsby', _role: 'admin', _enabled: true, _organizationId: ORG_BIG };
+    const AS_BIG = bearer('user-big', ORG_BIG);
+    await send('exec', `INSERT INTO dim_business_services (service_id, name, service_classification, tbm_tower, business_criticality, operational_status, organization_id)
+      SELECT 'bs-c-' || n, 'C Service ' || n, 'application', 'application', 'low', 'active', '${ORG_BIG}' FROM generate_series(1, 501) AS n`);
+    try {
+      const overview = await request(app).get('/api/v1/dashboards/business-service').set(AS_BIG);
+      const selected = await request(app).get('/api/v1/dashboards/business-service/bs-c-1').set(AS_BIG);
+      for (const res of [overview, selected]) {
+        expect(res.status).toBe(503);
+        expect(res.body).toEqual({ success: false, error: 'Dashboard aggregate resource limit exceeded' });
+      }
+      // Exactly at the bound the list is served in full.
+      await send('exec', `DELETE FROM dim_business_services WHERE service_id = 'bs-c-501'`);
+      const atBound = await request(app).get('/api/v1/dashboards/business-service').set(AS_BIG);
+      expect(atBound.status).toBe(200);
+      expect(atBound.body.data.serviceHealth[0].businessServices).toHaveLength(500);
+    } finally {
+      await send('exec', `DELETE FROM dim_business_services WHERE organization_id = '${ORG_BIG}'`);
+    }
+  });
+
   it('returns a null-health payload for over 100 owned active CIs without querying Neo4j', async () => {
     const baseline = CIS.length;
     try {
       const small = await request(app).get('/api/v1/dashboards/business-service').set(AS_A);
       expect(small.status).toBe(200);
-      expect(small.body.data.serviceHealth).toEqual([]);
+      expect(small.body.data.serviceHealth).toEqual([A_SERVICE_TILES]);
       expect(small.body.data.unavailable).toContain('serviceHealth');
       expect(cypherRuns).toEqual([]);
       CIS.push(...Array.from({ length: 121 }, (_, index) => ({

@@ -192,9 +192,14 @@ it('default business-service dashboard reads no graph even with over 100 active 
     const foreign = await request(app).get('/api/v1/dashboards/business-service').set(auth('b'));
     expect(own.status).toBe(200);
     expect(foreign.status).toBe(200);
-    // No per-service health exists in the graph, so the list is empty (never fabricated) and says so.
-    expect(own.body.data.serviceHealth).toEqual([]);
-    expect(foreign.body.data.serviceHealth).toEqual([]);
+    // The tiles are each tenant's own dim_business_services rows (real Postgres), never the other's, and no
+    // health exists in the graph, so every score is null (never fabricated) and serviceHealth says so.
+    const tiles = (serviceId: string, serviceName: string) => [{
+      businessUnit: 'All business services',
+      businessServices: [{ serviceId, serviceName, healthScore: null, status: 'active' }],
+    }];
+    expect(own.body.data.serviceHealth).toEqual(tiles('t2-a', 'A'));
+    expect(foreign.body.data.serviceHealth).toEqual(tiles('t2-b', 'B'));
     expect(own.body.data.unavailable).toContain('serviceHealth');
     expect(Object.keys(own.body.data).sort()).toEqual(Object.keys(foreign.body.data).sort());
     expect(statements).toEqual([]);

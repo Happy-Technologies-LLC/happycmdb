@@ -36,7 +36,7 @@ See [Authentication Guide](/api/authentication) for JWT token generation.
 - Every `/api/v1/dashboards/*` endpoint requires an organization claim on the token. A token without one gets `403 {"success":false,"error":"Forbidden","message":"Organization claim required","_error":"Forbidden","_message":"Organization claim required","code":"ORGANIZATION_REQUIRED"}` before any data is read; read `code`, show `message` (every refusal built by the role-contract middleware carries `code`). The organization always comes from the token, never from request parameters.
 - Every dashboard is computed only from your organization's CIs (`:CI.organization_id`); dependency traversals never pass through or return another organization's CI.
 - `GET /business-service/:serviceId` (and `?serviceId=`) only covers business services your organization owns (`dim_business_services.organization_id`). Another organization's service, a missing service, and an owned id whose Neo4j `:BusinessService` node belongs to another organization or has no `organization_id` return the same `404 {"success":false,"error":"Not Found","message":"Business service not found"}`. An owned service with no `:BusinessService` node is served from your organization's CIs.
-- Business-service dependency graphs use at most three undirected, organization-scoped hops, 100 distinct CIs, and 400 adjacency rows. Each Neo4j statement has a five-second transaction timeout; the mounted endpoint admits at most one active dashboard analysis per principal and two per tenant, with rate and five-second deadline protection. A graph exceeding its budget returns `503 {"success":false,"error":"CI traversal resource limit exceeded"}` rather than a partial graph; admission refusal returns HTTP 429.
+- Business-service dependency graphs use at most three undirected, organization-scoped hops, 100 distinct CIs, and 400 adjacency rows. Each Neo4j statement has a five-second transaction timeout; the mounted endpoint admits at most one active dashboard analysis per principal and two per tenant, with rate and five-second deadline protection. A graph exceeding its budget returns `503 {"success":false,"error":"CI traversal resource limit exceeded"}` rather than a partial graph; the business-service service list is bounded at 500 tiles and returns `503 {"success":false,"error":"Dashboard aggregate resource limit exceeded"}` beyond it; admission refusal returns HTTP 429.
 
 ## Endpoints
 
@@ -534,95 +534,45 @@ curl -X GET "http://localhost:3000/api/v1/dashboards/business-service" \
 {
   "success": true,
   "data": {
-    "service": {
-      "id": "bs-ecommerce",
-      "name": "E-Commerce Platform",
-      "tier": "tier_0",
-      "healthScore": 97.5,
-      "description": "Customer-facing online store and checkout"
+    "serviceHealth": [
+      {
+        "businessUnit": "All business services",
+        "businessServices": [
+          { "serviceId": "bs-ecommerce", "serviceName": "E-Commerce Platform", "healthScore": null, "status": "active" },
+          { "serviceId": "bs-payments", "serviceName": "Payments", "healthScore": null, "status": "maintenance" }
+        ]
+      }
+    ],
+    "revenueAtRisk": { "totalAnnualRevenue": null, "revenueAtRisk": null, "percentageAtRisk": null, "affectedIncidents": [] },
+    "customerImpact": { "totalCustomers": null, "customersImpacted": null, "estimatedUserImpact": null, "incidents": [] },
+    "complianceStatus": {
+      "pciCompliant": null, "hipaaCompliant": null, "soxCompliant": null, "gdprCompliant": null,
+      "lastAuditDate": null, "nonCompliantItems": []
     },
-    "dependencyGraph": {
+    "valueStreamHealth": { "stages": [], "flowRate": null, "cycleTime": null },
+    "serviceDependencies": {
       "nodes": [
-        {
-          "id": "bs-ecommerce",
-          "name": "E-Commerce Platform",
-          "type": "business_service",
-          "criticality": "tier_0"
-        },
-        {
-          "id": "srv-web-01",
-          "name": "Web Frontend Server",
-          "type": "virtual-machine",
-          "criticality": "tier_1"
-        }
+        { "id": "bs-ecommerce", "label": "E-Commerce Platform", "type": "server", "healthScore": null, "status": "active", "layer": 0 }
       ],
-      "edges": [
-        {
-          "source": "bs-ecommerce",
-          "target": "srv-web-01",
-          "type": "USES",
-          "criticality": "critical"
-        }
-      ]
+      "edges": []
     },
-    "impactMetrics": {
-      "totalCIs": 42,
-      "criticalCIs": 12,
-      "tier0CIs": 12,
-      "tier1CIs": 18,
-      "tier2CIs": 12,
-      "totalMonthlyCost": 125000.00,
-      "annualRevenue": 25000000.00,
-      "customersFacing": true,
-      "customersAffected": 125000
-    },
-    "kpis": [
-      {
-        "name": "Availability",
-        "value": 99.95,
-        "unit": "%",
-        "target": 99.9,
-        "status": "healthy"
-      },
-      {
-        "name": "Response Time",
-        "value": 245,
-        "unit": "ms",
-        "target": 300,
-        "status": "healthy"
-      }
-    ],
-    "recentIncidents": [
-      {
-        "id": "INC0012340",
-        "title": "Slow checkout performance",
-        "priority": "P2",
-        "status": "resolved",
-        "createdAt": "2025-11-15T14:20:00Z",
-        "resolvedAt": "2025-11-15T16:45:00Z",
-        "mttr": 145
-      }
-    ],
-    "upcomingChanges": [
-      {
-        "id": "CHG0009880",
-        "title": "Deploy new checkout flow v2.5",
-        "scheduledDate": "2025-11-22T02:00:00Z",
-        "riskLevel": "low"
-      }
+    "unavailable": [
+      "serviceHealth", "revenueAtRisk", "customerImpact", "complianceStatus", "valueStreamHealth",
+      "serviceDependencies.healthScore", "serviceDependencies.healthImpact"
     ]
-  }
+  },
+  "serviceId": "bs-ecommerce"
 }
 ```
 
 **Response Fields:**
 
-- **service**: Business service metadata (ID, name, tier, health score)
-- **dependencyGraph**: Neo4j graph visualization data (nodes and edges)
-- **impactMetrics**: CI count, cost, revenue, and customer impact
-- **kpis**: Service-specific KPIs (availability, performance, throughput, etc.)
-- **recentIncidents**: Recent incidents affecting this service
-- **upcomingChanges**: Scheduled changes that may impact this service
+- **serviceHealth**: One bucket, `All business services`, listing every business service your organization owns (`dim_business_services`, ordered by name then id) as a selectable tile, whatever its lifecycle. `status` is the service's `operational_status`. `healthScore` is always `null`: no CI health state exists yet, so none is invented. It is returned on the overview and on a selected-service request, and is named in `unavailable`. More than 500 services returns `503 {"success":false,"error":"Dashboard aggregate resource limit exceeded"}` for the overview and for every selected-service request, rather than a cut list.
+- **revenueAtRisk**, **customerImpact**, **complianceStatus**, **valueStreamHealth**: no source feeds these yet; values are `null` or empty and are named in `unavailable`.
+- **serviceDependencies**: Organization-scoped dependency graph (nodes and edges); health scores and edge impacts are `null`.
+- **unavailable**: Fields with no backing data in this payload.
+
+The overview needs the `dim_business_services` table; a deployment without it returns 500.
 
 ---
 

@@ -19,6 +19,13 @@ import { itilRecordTablesAvailable } from './itil-record-schema';
 
 const MAX_ITSM_ROWS = 25;
 const MAX_TOP_FAILING_CIS = 5;
+/** Selectable service tiles one organization may list; more is refused, never silently cut. */
+const MAX_SERVICE_TILES = 500;
+/**
+ * dim_business_services has no business-unit column and the contract names no other source, so
+ * every service sits in this one bucket instead of an invented unit.
+ */
+const SERVICE_TILE_BUCKET = 'All business services';
 const TOP_FAILING_WINDOW_DAYS = 90;
 
 export class DashboardAggregateLimitError extends Error {
@@ -833,12 +840,14 @@ export class DashboardService {
         }
       }
 
-      // No CI health state exists yet (BW1), no incident source feeds revenue or customer
-      // impact, and no compliance, audit or value-stream record is stored.
+      // The tiles list the organization's real services. No CI health state exists yet (BW1), so
+      // every healthScore is null; no incident source feeds revenue or customer impact, and no
+      // compliance, audit or value-stream record is stored.
+      const serviceHealth = await this.listBusinessServiceTiles(organizationId);
       const serviceDependencies = await this.getServiceDependencies(organizationId, serviceId);
 
       return {
-        serviceHealth: [],
+        serviceHealth,
         revenueAtRisk: {
           totalAnnualRevenue: null, revenueAtRisk: null, percentageAtRisk: null, affectedIncidents: [],
         },
@@ -863,6 +872,39 @@ export class DashboardService {
   }
 
   // Helper methods
+
+  /**
+   * The organization's business services as selectable tiles, in one bucket (see
+   * SERVICE_TILE_BUCKET). Read from Postgres dim_business_services, the tenant authority for
+   * service ids, by organization_id only. Health is unknown (null) for every service.
+   */
+  private async listBusinessServiceTiles(
+    organizationId: string
+  ): Promise<BusinessServiceDashboardData['serviceHealth']> {
+    const result = await this.postgres.query(
+      `SELECT service_id, name, operational_status
+         FROM dim_business_services
+        WHERE organization_id = $1
+        ORDER BY name, service_id
+        LIMIT ${MAX_SERVICE_TILES + 1}`,
+      [organizationId]
+    );
+    if (result.rows.length > MAX_SERVICE_TILES) {
+      throw new DashboardAggregateLimitError();
+    }
+    if (result.rows.length === 0) {
+      return [];
+    }
+    return [{
+      businessUnit: SERVICE_TILE_BUCKET,
+      businessServices: result.rows.map((row: { service_id: string; name: string; operational_status: string }) => ({
+        serviceId: row.service_id,
+        serviceName: row.name,
+        healthScore: null,
+        status: row.operational_status,
+      })),
+    }];
+  }
 
   private async aggregateCostByCapability(
     session: Session, organizationId: string

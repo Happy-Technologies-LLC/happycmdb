@@ -137,7 +137,8 @@ export const useBusinessServiceDashboard = (serviceId?: string, _businessUnit?: 
     queryFn: () => dashboardService.getBusinessServiceDashboard(serviceId),
     staleTime: 30000,
     refetchInterval: 30000,
-    enabled: !!serviceId, // Only fetch if serviceId is provided
+    // Runs on mount without an id (the overview, which lists the selectable services);
+    // re-keyed and re-run with the id once a service is chosen.
   });
 
   return {

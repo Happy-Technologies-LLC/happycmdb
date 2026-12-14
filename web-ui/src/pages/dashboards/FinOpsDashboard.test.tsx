@@ -325,6 +325,21 @@ describe('uncosted and genuinely zero figures', () => {
     expect(text).not.toMatch(/NaN|\$0|0\.0%|0%/);
   });
 
+  it('shows cents on unit costs below $100 instead of rounding them to whole dollars', async () => {
+    servePayload({
+      ...noBackingData,
+      unitEconomics: [
+        { metric: 'Cost per GB', value: 0.42, unit: 'per month', trend: null, changePercent: null },
+        { metric: 'Cost per request', value: 1.87, unit: 'per 1k', trend: null, changePercent: null },
+      ],
+      unavailable: [],
+    });
+    renderWithShell();
+
+    expect(await screen.findByText('$0.42')).toBeVisible();
+    expect(screen.getByText('$1.87')).toBeVisible();
+  });
+
   it('renders a costed segment of exactly zero as $0, not as unavailable', async () => {
     servePayload({
       ...noBackingData,
@@ -335,8 +350,9 @@ describe('uncosted and genuinely zero figures', () => {
     renderWithShell();
 
     // The cloud row and the unit metric, each a costed zero.
-    expect(await screen.findAllByText('$0')).toHaveLength(2);
+    expect(await screen.findAllByText('$0')).toHaveLength(1);
     expect(screen.queryByText('On-premise vs cloud cost: Not available yet')).not.toBeInTheDocument();
-    expect(screen.getByText('Cost per VM').parentElement).toHaveTextContent('$0');
+    // A unit cost keeps cents, so its zero reads $0.00.
+    expect(screen.getByText('Cost per VM').parentElement).toHaveTextContent('$0.00');
   });
 });

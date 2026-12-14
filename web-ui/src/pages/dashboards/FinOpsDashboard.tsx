@@ -19,6 +19,7 @@ import {
   EMPTY_VALUE,
   averageKnown,
   formatCurrency,
+  formatUnitCurrency,
   formatDecimal,
   isKnown,
   isUnavailable,
@@ -381,7 +382,7 @@ export const FinOpsDashboard: React.FC = () => {
               <div key={metric.metric} className="rounded-lg bg-[var(--hh-bg-elevated)] p-4">
                 <p className="text-sm text-[var(--hh-text-muted)]">{metric.metric}</p>
                 <p className="mt-1 text-2xl font-bold">
-                  {typeof metric.value === 'number' ? formatCurrency(metric.value) : metric.value ?? EMPTY_VALUE}
+                  {typeof metric.value === 'number' ? formatUnitCurrency(metric.value) : metric.value ?? EMPTY_VALUE}
                 </p>
                 <p className="text-xs text-[var(--hh-text-muted)]">{metric.unit}</p>
                 {metric.trend && isKnown(metric.changePercent) && (

@@ -189,7 +189,7 @@ const CIOContent: React.FC<{ data: CIOMetricsData; timeRange: TimeRange }> = ({ 
           </div>
         </DashboardSection>
 
-        <DashboardSection title="Change Success Rates" description={`Last ${timeRange.label}`}>
+        <DashboardSection title="Change Success Rates" description={timeRange.label}>
           {changeData.length > 0 ? (
             <ResponsiveContainer width="100%" height={300}>
               <PieChart>

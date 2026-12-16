@@ -708,6 +708,14 @@ jobs:
         run: npm ci
       - name: Type-check tests/e2e (HAP-1212)
         run: npm run typecheck:e2e
+      # HAP-3598: build:tenant-fixture compiles src/scripts plus the database sources it imports under api-server's
+      # tsconfig (strictNullChecks off), which neither the package builds nor ts-jest exercise. The HAP-3525
+      # `!read.ok` narrowing break reached the daily co1-s7-cmdb-real run before any happycmdb check saw it.
+      - name: Build the tenant fixture (common, database, then build:tenant-fixture; HAP-3598)
+        run: |
+          npm run build --workspace=packages/common
+          npm run build --workspace=packages/database
+          npm run build:tenant-fixture --workspace=packages/api-server
 
   staging-migrations:
     name: Staging Migration Contract

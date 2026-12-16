@@ -103,7 +103,9 @@ export class SecretRefResolver {
       stored.ref.path,
       stored.ref.field
     );
-    if (!read.ok) {
+    // `=== false`, not `!read.ok`: api-server's tsconfig.scripts.json (build:tenant-fixture) compiles this file with
+    // strictNullChecks off, where `!read.ok` does not narrow the union.
+    if (read.ok === false) {
       return this.refuse(attribution, stored, read.reason);
     }
     // Audit is part of the use: the value is returned only after the `resolved` row is committed.

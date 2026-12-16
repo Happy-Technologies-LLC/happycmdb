@@ -4,7 +4,7 @@
 
 The HappyCMDB Connector Framework is a plugin-based architecture that enables dynamic integration with external systems for data discovery, synchronization, and management. Introduced in v2.0, it replaces the v1.0 ad-hoc discovery workers with a standardized, scalable integration platform.
 
-> **Status (2026-12-02, Observed at `d4aec907`):** connectors run, but their output is not persisted. `BaseConnector.run()` returns `Promise<void>` (`packages/integration-framework/src/core/base-connector.ts:262`), `IntegrationManager` discards it and reports hard-coded `records_loaded: 0` (`packages/integration-framework/src/core/integration-manager.ts:195-207`), so a completed run does not mean records reached the CMDB. See [current behavior vs target state](../../../docs/service-mapping-and-discovery-status.md).
+> **Status (2026-12-16):** connectors run, but their output is not persisted. `BaseIntegrationConnector.run()` resolves `{ recordsExtracted, recordsTransformed, recordsFailed }`, and `IntegrationManager.runConnector` writes those real counters to `connector_run_history`, the run result and the `connector.run.completed` event. `records_loaded` is always 0 until a loader exists, so a completed run does not mean records reached the CMDB. See [current behavior vs target state](../../../docs/service-mapping-and-discovery-status.md).
 
 ### R-CRED-2 organization and credential-reference boundary
 
@@ -87,7 +87,7 @@ abstract class BaseIntegrationConnector extends EventEmitter {
   abstract extractIdentifiers(data: any): IdentificationAttributes;
 
   // Orchestration
-  async run(): Promise<RunResult>;
+  async run(): Promise<ConnectorRunCounts>; // { recordsExtracted, recordsTransformed, recordsFailed }; records_loaded is always 0 until a loader exists
   getHealth(): ConnectorHealth;
 }
 ```

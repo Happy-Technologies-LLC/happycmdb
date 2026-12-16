@@ -20,7 +20,7 @@ HappyCMDB is an enterprise CMDB platform that tracks configuration items and the
 
 ### Key Capabilities
 
-- **43 Integration Connectors** (17 TypeScript + 26 JSON declarative) — AWS, Azure, GCP, ServiceNow, Jira, VMware, Kubernetes, SCCM, Datadog, and more. *Current behavior (2026-12-02):* connectors run, but the integration manager discards their output and reports `records_loaded: 0`, so they do not yet load data into the CMDB.
+- **43 Integration Connectors** (17 TypeScript + 26 JSON declarative) — AWS, Azure, GCP, ServiceNow, Jira, VMware, Kubernetes, SCCM, Datadog, and more. *Current behavior (2026-12-16):* connectors run and report real extracted, transformed and failed record counters, but `records_loaded` is always 0 and their output is not persisted, so they do not yet load data into the CMDB.
 - **AI Discovery engine** *(built, not wired — 2026-12-02)* — `packages/ai-discovery` (LLM-based discovery, Anthropic/OpenAI, pattern learning) is built and security-tested, but no run path calls it; only the pattern-administration API imports it.
 - **Graph-Based Relationships** — Neo4j stores declared CI dependencies, hosting, and connectivity. Impact analysis follows the declared graph only; the API reports `runtime_blast_radius: "not_established"`.
 - **ITIL v4 + TBM v5 + BSM** — Built-in service management, cost transparency, and business service impact frameworks

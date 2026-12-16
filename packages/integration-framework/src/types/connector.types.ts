@@ -177,6 +177,15 @@ export interface IdentificationAttributes {
 }
 
 /**
+ * Record counters returned by a connector run
+ */
+export interface ConnectorRunCounts {
+  recordsExtracted: number;
+  recordsTransformed: number;
+  recordsFailed: number;
+}
+
+/**
  * Connector Run Result
  */
 export interface ConnectorRunResult {
@@ -187,6 +196,7 @@ export interface ConnectorRunResult {
   status: 'running' | 'completed' | 'failed';
   records_extracted: number;
   records_transformed: number;
+  records_failed: number;
   records_loaded: number;
   errors?: string[];
 }

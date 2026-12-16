@@ -136,6 +136,7 @@ export interface ConnectorRunCompletedEvent extends BaseEvent {
   duration_ms: number;
   records_extracted: number;
   records_transformed: number;
+  records_failed?: number;
   records_loaded: number;
 }
 

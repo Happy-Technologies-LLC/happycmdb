@@ -89,6 +89,30 @@ export {
   type ProxmoxConfig,
 } from './services/credential-protocol-adapter';
 
+// HAP-3525: secret_ref credential shape rules and the Vault KV v2 adapter
+export {
+  INVALID_SECRET_REF,
+  SECRET_REF_PROTOCOLS,
+  isSecretRefCredentials,
+  parseSecretRefCredentials,
+  pathWithinPrefix,
+  isSecretPath,
+  isSecretField,
+  isVaultMount,
+  isPathPrefix,
+  isVaultAddressShape,
+  vaultAddressUrl,
+  type SecretRef,
+  type SecretRefProtocol,
+  type SecretRefParse,
+} from './services/secret-ref';
+export {
+  VaultKvV2Adapter,
+  type VaultBindingForRead,
+  type VaultReadFailure,
+  type VaultReadResult,
+} from './services/vault-kv-adapter';
+
 // Export security validators (SQL/Cypher injection prevention)
 export {
   validateTableName,

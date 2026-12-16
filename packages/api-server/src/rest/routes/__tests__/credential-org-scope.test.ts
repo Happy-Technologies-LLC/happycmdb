@@ -720,3 +720,76 @@ it('HAP-1448: an org admin manages the hive-c6 credential; resolveHiveC6Principa
   expect((await request(app).delete(`/api/v1/credentials/${id}`).set(as('admin'))).status).toBe(204);
   expect(await c6(A)).toEqual({ code: 'c6_no_credential' });
 });
+
+describe('HAP-3525: secret_ref SSH credentials', () => {
+  const FIXED = 'Invalid secret reference';
+  const ref = { provider: 'vault', path: 'tenants/a/discovery/linux-ro', field: 'password' };
+  const body = (credentials: unknown, protocol = 'ssh_password') => ({ name: `ref-${Math.random().toString(36).slice(2)}`, protocol, scope: 'ssh', credentials });
+  const stored = async (id: string) => (await sql('SELECT credentials::text AS c, updated_at, validation_status FROM credentials WHERE id = $1', [id]))[0];
+  const decoded = async (id: string) => JSON.parse(getEncryptionService().decrypt(JSON.parse((await stored(id))!['c'] as string)));
+  const plainRows = async () => (await sql('SELECT credentials::text AS c FROM credentials')).map((row) => row['c'] as string).join('\n');
+
+  it('accepts a valid reference (201), returns and lists only ***REDACTED***, and stores the reference in the AES envelope', async () => {
+    const created = await request(app).post('/api/v1/credentials').set(as('a')).send(body({ username: 'svc', port: 2222, secret_ref: ref }));
+    expect(created.status).toBe(201);
+    expect(created.body.data.credentials).toBe('***REDACTED***');
+    const got = await request(app).get(`/api/v1/credentials/${created.body.data.id}`).set(as('a'));
+    expect([got.status, got.body.data.credentials]).toEqual([200, '***REDACTED***']);
+    expect(JSON.stringify([created.body, got.body])).not.toContain('tenants/a/discovery');
+    expect(await decoded(created.body.data.id)).toEqual({ username: 'svc', port: 2222, secret_ref: ref });
+    expect(await plainRows()).not.toContain('tenants/a/discovery');
+  });
+
+  it('refuses a stored secret beside the reference, a non-SSH protocol and an unsafe path with a fixed 400 and stores nothing', async () => {
+    const before = await sql('SELECT count(*)::int AS n FROM credentials');
+    const cases: Array<[string, unknown, string]> = [
+      ['passphrase on ssh_key', { username: 'svc', secret_ref: { ...ref, field: 'private_key' }, passphrase: 'test-passphrase-1' }, 'ssh_key'],
+      ['password on ssh_password', { username: 'svc', secret_ref: ref, password: 'test-password-1' }, 'ssh_password'],
+      ['private_key on ssh_key', { username: 'svc', secret_ref: ref, private_key: 'fake-key-1' }, 'ssh_key'],
+      ['api_key protocol', { username: 'svc', secret_ref: ref }, 'api_key'],
+      ['.. path', { username: 'svc', secret_ref: { ...ref, path: 'tenants/a/../b/x' } }, 'ssh_password'],
+      ['null reference', { username: 'svc', secret_ref: null }, 'ssh_password'],
+      ['missing username', { secret_ref: ref }, 'ssh_password'],
+    ];
+    for (const [label, credentials, protocol] of cases) {
+      const res = await request(app).post('/api/v1/credentials').set(as('a')).send(body(credentials, protocol));
+      expect([label, res.status, JSON.stringify(res.body).includes(FIXED)]).toEqual([label, 400, true]);
+      expect(JSON.stringify(res.body)).not.toMatch(/test-passphrase-1|test-password-1|fake-key-1|\.\.\/b/);
+    }
+    expect(await sql('SELECT count(*)::int AS n FROM credentials')).toEqual(before);
+  });
+
+  it('refuses a malformed reference on update (400, row unchanged) and replaces a password credential with a valid reference', async () => {
+    const key = await request(app).post('/api/v1/credentials').set(as('a')).send(body({ username: 'svc', private_key: 'fake-key-2' }, 'ssh_key'));
+    const pw = await request(app).post('/api/v1/credentials').set(as('a')).send(body({ username: 'svc', password: 'test-password-2' }));
+    const [keyId, pwId] = [key.body.data.id as string, pw.body.data.id as string];
+    const before = await stored(keyId);
+    const bad = await request(app).put(`/api/v1/credentials/${keyId}`).set(as('a')).send({ credentials: { username: 'svc', secret_ref: { ...ref, field: 'private_key' }, passphrase: 'test-passphrase-2' } });
+    expect([bad.status, JSON.stringify(bad.body).includes(FIXED), JSON.stringify(bad.body).includes('test-passphrase-2')]).toEqual([400, true, false]);
+    expect(await stored(keyId)).toEqual(before);
+    const ok = await request(app).put(`/api/v1/credentials/${pwId}`).set(as('a')).send({ credentials: { username: 'svc', secret_ref: ref } });
+    expect([ok.status, ok.body.data.credentials]).toEqual([200, '***REDACTED***']);
+    expect(await decoded(pwId)).toEqual({ username: 'svc', secret_ref: ref }); // the stored password is gone
+  });
+
+  it('answers 404 for a missing or another organization\'s id whatever the body holds, never 400', async () => {
+    const foreign = await request(app).post('/api/v1/credentials').set(as('b')).send(body({ username: 'svc', password: 'test-password-3' }));
+    const foreignId = foreign.body.data.id as string;
+    const before = await stored(foreignId);
+    for (const credentials of [{ username: 'svc', secret_ref: ref, passphrase: 'test-passphrase-3' }, { username: 'svc', secret_ref: ref }, { username: 'svc', password: 'x' }]) {
+      const [onMissing, onForeign] = [
+        await request(app).put(`/api/v1/credentials/${missing}`).set(as('a')).send({ credentials }),
+        await request(app).put(`/api/v1/credentials/${foreignId}`).set(as('a')).send({ credentials }),
+      ];
+      expect([onMissing.status, onForeign.status]).toEqual([404, 404]);
+      expect(onForeign.body).toEqual(onMissing.body);
+    }
+    expect(await stored(foreignId)).toEqual(before);
+  });
+
+  it('resolveDiscoveryCredential never returns a reference as a secret', async () => {
+    const created = await request(app).post('/api/v1/credentials').set(as('a')).send(body({ username: 'svc', secret_ref: ref }));
+    const crud = new CredentialCRUDService(pool as unknown as Pool);
+    expect(await crud.resolveDiscoveryCredential(created.body.data.id, A, ['ssh_password', 'ssh_key'])).toEqual({ ok: false, code: 'ERR_CREDENTIAL_SECRET_REF' });
+  });
+});

@@ -92,12 +92,17 @@ public.connector_run_history|SELECT|t
 public.connector_run_history|UPDATE|t
 public.connector_run_log_entries_sequence_seq|USAGE|t
 public.connector_run_log_entries|INSERT|t
+public.credential_secret_ref_events|INSERT|t
+public.credential_secret_ref_events|SELECT|t
 public.credential_set_summaries|SELECT|t
 public.credential_sets|DELETE|t
 public.credential_sets|INSERT|t
 public.credential_sets|SELECT|t
 public.credential_sets|UPDATE|t
 public.credential_summaries|SELECT|t
+public.credential_vault_bindings|INSERT|t
+public.credential_vault_bindings|SELECT|t
+public.credential_vault_bindings|UPDATE|t
 public.credentials|DELETE|t
 public.credentials|INSERT|t
 public.credentials|SELECT|t

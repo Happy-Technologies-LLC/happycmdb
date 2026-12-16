@@ -44,7 +44,8 @@ const MIGRATIONS = join(__dirname, '..');
 const migration = (name: string) => readFileSync(join(MIGRATIONS, name), 'utf8');
 const APP_LOGIN_SCRIPT = readFileSync(join(__dirname, '../../../../../../deploy/build01-staging-app-login.sql'), 'utf8');
 const TABLE_MIGRATIONS = ['046_service_offerings.sql', '047_ai_sync_cursors.sql', '048_portfolio_import.sql',
-  '054_relationship_evidence_receipts.sql', '056_estate_kpi_snapshots.sql', '059_ai_receipt_index.sql'];
+  '054_relationship_evidence_receipts.sql', '056_estate_kpi_snapshots.sql', '059_ai_receipt_index.sql',
+  '060_credential_vault_bindings.sql'];
 
 const TAG = '$hap2126$';
 /**
@@ -113,6 +114,8 @@ const EXPECTED: Record<string, string[]> = {
   'public.relationship_evidence_receipts': ['SELECT', 'INSERT'],
   'public.estate_kpi_snapshots': ['SELECT', 'INSERT'],
   'public.ai_receipt_index': ['SELECT', 'INSERT'],
+  'public.credential_vault_bindings': ['SELECT', 'INSERT', 'UPDATE'],
+  'public.credential_secret_ref_events': ['SELECT', 'INSERT'],
 };
 
 /**
@@ -183,6 +186,8 @@ describe('the $hap2126$ block in the app-login script', () => {
     expect(await held(query, 'cmdb_app', 'public.relationship_evidence_receipts')).toEqual(['SELECT', 'INSERT']);
     expect(await held(query, 'cmdb_app', 'public.estate_kpi_snapshots')).toEqual(['SELECT', 'INSERT']);
     expect(await held(query, 'cmdb_app', 'public.ai_receipt_index')).toEqual(['SELECT', 'INSERT']);
+    expect(await held(query, 'cmdb_app', 'public.credential_vault_bindings')).toEqual(['SELECT', 'INSERT', 'UPDATE']);
+    expect(await held(query, 'cmdb_app', 'public.credential_secret_ref_events')).toEqual(['SELECT', 'INSERT']);
     expect(await held(query, 'cmdb_app', 'public.service_offerings')).toEqual(['SELECT', 'INSERT', 'UPDATE']);
     expect(await grantOptionsSweep(query, 'cmdb_app')).toEqual([]);
   }, 60000);
@@ -278,9 +283,9 @@ describe('whole-grant matrix: a re-created cmdb_app equals a freshly migrated on
     return tables.map(table => `CREATE TABLE ${table} (id serial PRIMARY KEY);`).join('\n');
   };
 
-  it('has an empty difference, over a matrix that carries the seven per-table grants', async () => {
+  it('has an empty difference, over a matrix that carries the nine per-table grants', async () => {
     const [baseline, recreated] = [open(), open()];
-    // Baseline, as a fresh staging install: app-login creates cmdb_app before the migrator, which then runs 045 to 059 in order.
+    // Baseline, as a fresh staging install: app-login creates cmdb_app before the migrator, which then runs 045 to 060 in order.
     await prepare(baseline, true, standIns());
     for (const name of ['045_staging_app_login_acl.sql', ...TABLE_MIGRATIONS]) await migrate(baseline, name);
     // Re-creation: the migrations ran without cmdb_app, then app-login created it and re-applied 045 and the block.
@@ -1009,16 +1014,16 @@ describe('the $hap2126$ block cannot silently drift from the migrations (grants,
 
   it('runs the strict row parse and the loose row count on the same uncommented text, so a commented strict row cannot pay for a loose row', () => {
     const real = blockText();
-    const last = /\('public\.ai_receipt_index',\s*'SELECT, INSERT'\)/;
+    const last = /\('public\.credential_secret_ref_events',\s*'SELECT, INSERT'\)/;
     expect(real).toMatch(last);
-    // The last row becomes a comment, and a loose row that no strict parse reads takes its place: raw-text counts see 7 strict, 7 loose.
-    const swapped = real.replace(last, "-- ('public.ai_receipt_index', 'SELECT, INSERT')\n        ('public.api_keys' ,'DELETE')");
-    expect(rowListOf(swapped)).toHaveLength(7);
-    expect(looseRowCount(uncommentedOf(swapped))).toBe(7);
+    // The last row becomes a comment, and a loose row that no strict parse reads takes its place: raw-text counts see 9 strict, 9 loose.
+    const swapped = real.replace(last, "-- ('public.credential_secret_ref_events', 'SELECT, INSERT')\n        ('public.api_keys' ,'DELETE')");
+    expect(rowListOf(swapped)).toHaveLength(9);
+    expect(looseRowCount(uncommentedOf(swapped))).toBe(9);
     expect(blockShapeProblems(swapped)).toEqual([expect.stringContaining('another shape')]);
     // A commented row alone is no row: it is dropped from the parsed rows too.
-    const commented = real.replace(last, "-- ('public.ai_receipt_index', 'SELECT, INSERT')").replace(/'SELECT, INSERT'\),(\s*)-- /, "'SELECT, INSERT')$1-- ");
-    expect(rowListOf(uncommentedOf(commented))).toHaveLength(6);
+    const commented = real.replace(last, "-- ('public.credential_secret_ref_events', 'SELECT, INSERT')").replace(/\),(\s*)-- /, ')$1-- ');
+    expect(rowListOf(uncommentedOf(commented))).toHaveLength(8);
     expect(blockShapeProblems(commented)).toEqual([]);
   });
 

@@ -37,5 +37,6 @@ END
 $acl$;
 DELETE FROM cmdb.schema_migrations
   WHERE migration_name IN ('045_staging_app_login_acl.sql', '046_service_offerings.sql', '047_ai_sync_cursors.sql',
-    '048_portfolio_import.sql', '054_relationship_evidence_receipts.sql', '056_estate_kpi_snapshots.sql', '059_ai_receipt_index.sql');
+    '048_portfolio_import.sql', '054_relationship_evidence_receipts.sql', '056_estate_kpi_snapshots.sql', '059_ai_receipt_index.sql',
+    '060_credential_vault_bindings.sql');
 COMMIT;

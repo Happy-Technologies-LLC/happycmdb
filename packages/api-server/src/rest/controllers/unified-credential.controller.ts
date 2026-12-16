@@ -12,6 +12,7 @@ import {
   logger,
   errorClassFields,
   CredentialProtocolAdapter,
+  INVALID_SECRET_REF,
   DuplicateCredentialNameError,
   CredentialInUseError,
   CredentialNotFoundError,
@@ -116,6 +117,11 @@ export class UnifiedCredentialController {
       });
     } catch (error) {
       if (this.refusedPrincipalTag(error, res)) {
+        return;
+      }
+      // HAP-3525: the CRUD service refuses a malformed secret_ref (any protocol); same fixed, value-free 400 as the route rule.
+      if (error instanceof Error && error.message === INVALID_SECRET_REF) {
+        res.status(400).json({ _success: false, _error: 'Validation Error', _message: INVALID_SECRET_REF });
         return;
       }
       logger.error('Error creating credential', { error: errorClassFields(error) });
@@ -255,6 +261,11 @@ export class UnifiedCredentialController {
       // HAP-444 K1: the CRUD service refuses an invalid SSH port against the stored protocol; same fixed, value-free 400 as the route rule.
       if (error instanceof Error && error.message === CredentialProtocolAdapter.INVALID_SSH_PORT) {
         res.status(400).json({ _success: false, _error: 'Validation Error', _message: CredentialProtocolAdapter.INVALID_SSH_PORT });
+        return;
+      }
+      // HAP-3525: only reachable for a row the caller owns (the service never checks a missing or foreign id), so it discloses nothing.
+      if (error instanceof Error && error.message === INVALID_SECRET_REF) {
+        res.status(400).json({ _success: false, _error: 'Validation Error', _message: INVALID_SECRET_REF });
         return;
       }
       logger.error('Error updating credential', { error: errorClassFields(error), id: req.params['id'] });

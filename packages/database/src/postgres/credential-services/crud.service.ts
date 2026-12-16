@@ -15,7 +15,7 @@ import {
   UnifiedCredentialSummary,
 } from '@cmdb/common';
 import { getEncryptionService, CredentialProtocolAdapter, DuplicateCredentialNameError, CredentialInUseError, CredentialNotFoundError } from '@cmdb/common';
-import { logger, errorClassFields, assertAffinityBounds } from '@cmdb/common';
+import { logger, errorClassFields, assertAffinityBounds, INVALID_SECRET_REF, isSecretRefCredentials, parseSecretRefCredentials, type SecretRef, type SecretRefProtocol } from '@cmdb/common';
 
 export interface CredentialFilters {
   protocol?: string;
@@ -30,9 +30,15 @@ export interface CredentialFilters {
 export const DISCOVERY_CREDENTIAL_PROTOCOLS = ['ssh_password', 'ssh_key'] as const;
 export type DiscoveryCredentialProtocol = (typeof DISCOVERY_CREDENTIAL_PROTOCOLS)[number];
 export const ERR_CREDENTIAL_DECODE = 'ERR_CREDENTIAL_DECODE';
+/** HAP-3525: the row is a `secret_ref` credential; its value is not stored, so only SecretRefResolver can resolve it. */
+export const ERR_CREDENTIAL_SECRET_REF = 'ERR_CREDENTIAL_SECRET_REF';
 export type DiscoveryCredentialResolution =
   | { ok: true; protocol: DiscoveryCredentialProtocol; credentials: Record<string, unknown> }
-  | { ok: false; code: typeof ERR_CREDENTIAL_DECODE };
+  | { ok: false; code: typeof ERR_CREDENTIAL_DECODE | typeof ERR_CREDENTIAL_SECRET_REF };
+/** HAP-3525: what a stored credential is, as far as the secret_ref resolver is concerned. */
+export type SecretRefCredentialRead =
+  | { kind: 'none' | 'not_secret_ref' | 'malformed' }
+  | { kind: 'secret_ref'; protocol: DiscoveryCredentialProtocol; username: string; port?: number; ref: SecretRef };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** HAP-1444: the tag that marks an organization's HappyLab C4 bearer principal (one per organization). */
 export const C4_PRINCIPAL_TAG = 'happylab-c4';
@@ -72,6 +78,13 @@ function assertSshPort(protocol: unknown, credentials: Record<string, unknown> |
   const port = credentials?.['port'];
   if ((DISCOVERY_CREDENTIAL_PROTOCOLS as readonly unknown[]).includes(protocol) && port !== undefined && !CredentialProtocolAdapter.isSshPort(port)) {
     throw new Error(CredentialProtocolAdapter.INVALID_SSH_PORT);
+  }
+}
+
+/** HAP-3525: a credential that carries `secret_ref` must be a well-formed reference (no stored secret beside it); the error is fixed and value-free. */
+function assertSecretRef(protocol: unknown, credentials: Record<string, unknown> | undefined): void {
+  if (isSecretRefCredentials(credentials) && !parseSecretRefCredentials(protocol, credentials).ok) {
+    throw new Error(INVALID_SECRET_REF);
   }
 }
 
@@ -120,6 +133,7 @@ export class CredentialCRUDService {
       throw refusal;
     }
     assertSshPort(input.protocol, input.credentials);
+    assertSecretRef(input.protocol, input.credentials);
     assertAffinityBounds(input.affinity);
     const client = await this.pool.connect();
     try {
@@ -274,6 +288,10 @@ export class CredentialCRUDService {
     try {
       const credentials = this.decodeStoredCredentials(row.credentials);
       if (typeof credentials === 'object' && credentials !== null && !Array.isArray(credentials)) {
+        if (isSecretRefCredentials(credentials)) {
+          logger.error('Discovery credential is a secret reference', { code: ERR_CREDENTIAL_SECRET_REF });
+          return { ok: false, code: ERR_CREDENTIAL_SECRET_REF };
+        }
         return { ok: true, protocol: row.protocol, credentials };
       }
     } catch {
@@ -281,6 +299,34 @@ export class CredentialCRUDService {
     }
     logger.error('Discovery credential decode failed', { code: ERR_CREDENTIAL_DECODE });
     return { ok: false, code: ERR_CREDENTIAL_DECODE };
+  }
+
+  /**
+   * HAP-3525: reads a discovery credential for SecretRefResolver. Same SQL org and protocol filter as resolveDiscoveryCredential
+   * (another organization's id is `none`); the stored object is never returned, only the parsed reference and the non-secret
+   * SSH identity. A decode failure or any stored secret beside the reference is `malformed`. Nothing is logged.
+   */
+  async readSecretRefCredential(id: string, organizationId: string): Promise<SecretRefCredentialRead> {
+    const row = (await this.findDiscoveryCredential('protocol, credentials', id, organizationId, DISCOVERY_CREDENTIAL_PROTOCOLS)) as
+      | { protocol: SecretRefProtocol; credentials: unknown }
+      | null;
+    if (row === null) {
+      return { kind: 'none' };
+    }
+    try {
+      const credentials: unknown = this.decodeStoredCredentials(row.credentials);
+      if (!isSecretRefCredentials(credentials)) {
+        return { kind: 'not_secret_ref' };
+      }
+      const parsed = parseSecretRefCredentials(row.protocol, credentials);
+      if (!parsed.ok) {
+        return { kind: 'malformed' };
+      }
+      return { kind: 'secret_ref', protocol: row.protocol, username: parsed.username, ...(parsed.port === undefined ? {} : { port: parsed.port }), ref: parsed.ref };
+    } catch {
+      // Dropped: the error text can carry plaintext.
+      return { kind: 'malformed' };
+    }
   }
 
   /**
@@ -452,6 +498,10 @@ export class CredentialCRUDService {
         }
         if (input.credentials !== undefined) {
           assertSshPort(row?.protocol, input.credentials);
+          // Only for a row this caller owns: a missing or foreign id must keep answering not found (never disclose it by a 400).
+          if (row !== undefined) {
+            assertSecretRef(row.protocol, input.credentials);
+          }
         }
       }
 

@@ -10,7 +10,7 @@
 
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import Joi from 'joi';
-import { CredentialProtocolAdapter, MAX_AFFINITY_ITEMS, MAX_HOSTNAME_LENGTH, MAX_IPV4_LENGTH, MAX_NETWORK_LENGTH } from '@cmdb/common';
+import { CredentialProtocolAdapter, INVALID_SECRET_REF, parseSecretRefCredentials, MAX_AFFINITY_ITEMS, MAX_HOSTNAME_LENGTH, MAX_IPV4_LENGTH, MAX_NETWORK_LENGTH } from '@cmdb/common';
 import { UnifiedCredentialController, REDACTED_PLACEHOLDER, INVALID_CREDENTIALS_UPDATE, isRedactionArtefact } from '../controllers/unified-credential.controller';
 import { CredentialSetController } from '../controllers/credential-set.controller';
 import { validateRequest, validateOptional } from '../middleware/validation.middleware';
@@ -107,6 +107,17 @@ const sshPortSchema = Joi.any()
   .error(new Error(CredentialProtocolAdapter.INVALID_SSH_PORT));
 
 /**
+ * HAP-3525: a `secret_ref` credential holds only username, port and the reference (no stored secret beside it). The check
+ * reads the sibling credentials object and the body's protocol; the bare fixed Error carries no client value.
+ */
+const secretRefSchema = Joi.any()
+  .custom((value, helpers) => {
+    const [credentials, body] = helpers.state.ancestors as [Record<string, unknown>, { protocol?: unknown }];
+    return parseSecretRefCredentials(body?.protocol, credentials).ok ? (value as unknown) : helpers.error('any.invalid');
+  })
+  .error(new Error(INVALID_SECRET_REF));
+
+/**
  * Create Credential schema
  */
 const createCredentialSchema = Joi.object({
@@ -114,7 +125,7 @@ const createCredentialSchema = Joi.object({
   description: descriptionSchema,
   protocol: authProtocolSchema.required(),
   scope: credentialScopeSchema.required(),
-  credentials: Joi.object().required().when('protocol', { is: Joi.valid('ssh_password', 'ssh_key'), then: Joi.object({ port: sshPortSchema }).unknown(true) }),
+  credentials: Joi.object().required().when('protocol', { is: Joi.valid('ssh_password', 'ssh_key'), then: Joi.object({ port: sshPortSchema, secret_ref: secretRefSchema }).unknown(true) }),
   affinity: credentialAffinitySchema.optional(),
   tags: Joi.array().items(Joi.string()).optional(),
 });

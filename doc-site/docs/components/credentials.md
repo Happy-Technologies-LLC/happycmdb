@@ -373,6 +373,37 @@ class CredentialProtocolAdapter {
 }
 ```
 
+#### Vault-held SSH secrets (`secret_ref`)
+
+An `ssh_password` or `ssh_key` credential can hold a reference to a secret in the organization's own HashiCorp Vault (KV v2) or OpenBao instead of the secret itself. The record stores where the secret lives, never the value.
+
+**Request body** (`POST /api/v1/credentials`, protocol `ssh_password` or `ssh_key`):
+
+```json
+{
+  "name": "linux-readonly",
+  "protocol": "ssh_key",
+  "scope": "ssh",
+  "credentials": {
+    "username": "svc-discovery",
+    "port": 22,
+    "secret_ref": { "provider": "vault", "path": "tenants/acme/discovery/linux-ro", "field": "private_key" }
+  }
+}
+```
+
+- `username` is required; `port` is optional (1 to 65535). `secret_ref` has exactly `provider` (`vault`), `path` and `field`. The `path` is relative to the KV v2 mount (1 to 512 characters, `/`-separated segments of letters, digits, `_`, `.`, `-`; no `.` or `..` segment, no empty segment, no leading or trailing `/`), and `field` is the key inside that secret (up to 128 characters of the same set). For `ssh_password` the field value is used as the password, for `ssh_key` as the private key.
+- No `password`, `private_key`, `passphrase` or any other key may sit beside `secret_ref`: such a body is refused with `400` (`Invalid secret reference`) on create and on update, and a passphrase for a Vault-held key is not supported. Only `ssh_password` and `ssh_key` credentials can hold a reference; any other protocol is refused the same way. Updating a credential id that does not exist, or belongs to another organization, still answers `404` whatever the body holds.
+- The API returns `***REDACTED***` for the whole `credentials` object, so the reference is never returned.
+
+**Resolution.** Each organization has one Vault binding (address, KV mount, AppRole `role_id` and `secret_id`, and a path prefix such as `tenants/acme`), kept in its own table; the `secret_id` is stored in the same AES envelope as other credentials and is never returned or logged. The resolver (`SecretRefResolver` in `@cmdb/database`) reads the secret from the organization's Vault at the moment of use: it logs in with the AppRole, reads the one field, revokes the short-lived token, and returns the value in memory only (nothing is cached, nothing is written to job data). A reference outside the organization's path prefix is refused before any network call; Vault's own per-tenant AppRole policy is the second barrier.
+
+**Audit and failure.** Every use writes one row to `credential_secret_ref_events` naming the credential, provider, path, field, collector, target, outcome and, for a refusal, a short reason code (for example `no_binding`, `path_outside_prefix`, `vault_not_found`, `vault_auth_failed`, `vault_unreachable`). The row never holds a value, token or `secret_id`, and the value is returned only after the `resolved` row is committed. Anything that cannot be resolved (no binding, malformed or missing reference, another organization's credential, Vault unreachable or refusing, a failed audit write) fails closed with the single job-visible code `credential_unresolved`; no stored or fallback value exists.
+
+`resolveDiscoveryCredential` refuses such rows with `ERR_CREDENTIAL_SECRET_REF`: a reference is never returned as if it were a secret.
+
+**Not available yet.** No discovery collector consumes `secret_ref` credentials yet, and there is no API or UI to manage an organization's Vault binding yet; both are later slices. Only the SSH protocols and only Vault KV v2 with AppRole are supported.
+
 ### API Key Credentials
 
 **Type**: `api_key`

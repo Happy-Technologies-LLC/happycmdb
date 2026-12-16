@@ -47,6 +47,11 @@ export {
   migratePlaintextCredentials
 } from './postgres/credential-services/migrate-plaintext';
 
+export { VaultBindingService } from './postgres/credential-services/vault-binding.service';
+export type { VaultBindingView } from './postgres/credential-services/vault-binding.service';
+export { SecretRefResolver } from './postgres/credential-services/secret-ref-resolver.service';
+export type { SecretRefResolution, SecretRefResolveInput } from './postgres/credential-services/secret-ref-resolver.service';
+
 // Data Mart exports
 export { DataMartClient, getDataMartClient, resetDataMartClient } from './clients/datamart.client';
 

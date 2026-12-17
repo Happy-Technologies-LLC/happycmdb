@@ -15,9 +15,10 @@
     "test:ui": "vitest --ui",
     "test:run": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "lint:ds": "node scripts/ds-adherence.mjs",
+    "lint:ds": "node scripts/ds-adherence.mjs --deny-warnings",
     "check:ds-tokens": "node scripts/check-ds-tokens.mjs",
     "ds-share": "node scripts/ds-share.mjs",
+    "check:ds-share": "node scripts/ds-share.mjs --min 80",
     "test:scripts": "node --test scripts/ds-gates.node-test.mjs scripts/stage-tokens.node-test.mjs"
   },
   "dependencies": {

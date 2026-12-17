@@ -79,8 +79,8 @@ export const CostBreakdownChart: React.FC<CostBreakdownChartProps> = ({
           width={width}
           height={height}
           style={{
-            fill: depth < 2 ? props.fill : '#fff',
-            stroke: '#fff',
+            fill: depth < 2 ? props.fill : 'white',
+            stroke: 'white',
             strokeWidth: 2,
             cursor: 'pointer',
           }}
@@ -91,7 +91,7 @@ export const CostBreakdownChart: React.FC<CostBreakdownChartProps> = ({
               x={x + width / 2}
               y={y + height / 2 - 10}
               textAnchor="middle"
-              fill={depth < 2 ? '#fff' : '#000'}
+              fill={depth < 2 ? 'white' : 'black'}
               fontSize={14}
               fontWeight="bold"
             >
@@ -101,7 +101,7 @@ export const CostBreakdownChart: React.FC<CostBreakdownChartProps> = ({
               x={x + width / 2}
               y={y + height / 2 + 10}
               textAnchor="middle"
-              fill={depth < 2 ? '#fff' : '#000'}
+              fill={depth < 2 ? 'white' : 'black'}
               fontSize={12}
             >
               {formatCurrency(value)}
@@ -163,7 +163,7 @@ export const CostBreakdownChart: React.FC<CostBreakdownChartProps> = ({
             data={data}
             dataKey="value"
             aspectRatio={4 / 3}
-            stroke="#fff"
+            stroke="white"
             fill={brand.sky}
             content={<CustomTreemapContent />}
             onClick={(data) => onItemClick?.(data)}

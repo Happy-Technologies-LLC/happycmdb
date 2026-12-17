@@ -1,7 +1,6 @@
 import React from 'react';
-import { Icon } from '@happy-technologies/design-system';
+import { Badge, Icon } from '@happy-technologies/design-system';
 import { LiquidGlass } from '@/components/ui/liquid-glass';
-import { Badge } from '@/components/ui/badge';
 
 export interface KPICardProps {
   title: string;
@@ -49,11 +48,10 @@ export const KPICard: React.FC<KPICardProps> = ({
     return <Icon name="minus" size={16} />;
   };
 
-  const getTrendColor = () => {
-    if (!trend) return '';
-    if (trend === 'up') return 'text-success';
-    if (trend === 'down') return 'text-danger';
-    return 'text-ink-soft';
+  const getTrendVariant = () => {
+    if (trend === 'up') return 'success';
+    if (trend === 'down') return 'danger';
+    return 'neutral';
   };
 
   const getVariant = () => {
@@ -90,7 +88,7 @@ export const KPICard: React.FC<KPICardProps> = ({
         {(trend || description) && (
           <div className="flex items-center gap-2">
             {trend && (
-              <Badge variant="outline" className={`flex items-center gap-1 ${getTrendColor()}`}>
+              <Badge variant={getTrendVariant()} className="flex items-center gap-1">
                 {getTrendIcon()}
                 {trendValue !== undefined && (
                   <span className="text-xs">{trendValue > 0 ? '+' : ''}{trendValue}%</span>

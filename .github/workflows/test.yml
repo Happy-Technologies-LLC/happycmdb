@@ -118,12 +118,14 @@ jobs:
         run: npm run build --workspace=web-ui
       - name: Design-system token check, hard gate (HAP-1252 S0)
         run: npm run check:ds-tokens --workspace=web-ui
-      - name: Design-system adherence lint, warn-first (HAP-1252 S0; --deny-warnings from S2)
+      - name: Design-system adherence lint, hard gate (HAP-1252 N10, --deny-warnings)
         run: npm run lint:ds --workspace=web-ui
       - name: Design-system share (HAP-1252 S0; N10 target 80% by end of S8)
         run: |
           echo '### web-ui design-system share' >> "$GITHUB_STEP_SUMMARY"
           npm run --silent ds-share --workspace=web-ui | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Design-system share, hard gate (HAP-1252 N10, at least 80%)
+        run: npm run check:ds-share --workspace=web-ui
       - name: Design-system gate scripts behave (HAP-1252 S0)
         run: npm run test:scripts --workspace=web-ui
       - name: Verify built web UI references no Google Fonts or api.happycmdb.io and has no inline script (HAP-1211 H0, HAP-1210 S2b)

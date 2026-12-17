@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React from 'react';
-import { Icon } from '@happy-technologies/design-system';
+import { Icon, IconButton } from '@happy-technologies/design-system';
 import {
   Table,
   TableBody,
@@ -205,40 +205,38 @@ function DataTable<T extends Record<string, any>>({
                       <TableCell className="text-right" onClick={(event) => event.stopPropagation()}>
                         <div className="flex gap-1 justify-end">
                           {onView && (
-                            <Button
+                            <IconButton
+                              icon="eye"
                               variant="ghost"
-                              size="icon"
-                              className="h-8 w-8"
+                              size="sm"
+                              shape="rounded"
                               title="View Details"
+                              aria-label="View"
                               onClick={() => onView(row)}
-                            >
-                              <Icon name="eye" size={16} />
-                              <span className="sr-only">View</span>
-                            </Button>
+                            />
                           )}
                           {onEdit && (
-                            <Button
+                            <IconButton
+                              icon="pencil-simple"
                               variant="ghost"
-                              size="icon"
-                              className="h-8 w-8"
+                              size="sm"
+                              shape="rounded"
                               title="Edit"
+                              aria-label="Edit"
                               onClick={() => onEdit(row)}
-                            >
-                              <Icon name="pencil-simple" size={16} />
-                              <span className="sr-only">Edit</span>
-                            </Button>
+                            />
                           )}
                           {onDelete && (
-                            <Button
+                            <IconButton
+                              icon="trash"
                               variant="ghost"
-                              size="icon"
-                              className="h-8 w-8 text-destructive"
+                              size="sm"
+                              shape="rounded"
+                              className="text-[var(--hh-error-text)]!"
                               title="Delete"
+                              aria-label="Delete"
                               onClick={() => onDelete(row)}
-                            >
-                              <Icon name="trash" size={16} />
-                              <span className="sr-only">Delete</span>
-                            </Button>
+                            />
                           )}
                         </div>
                       </TableCell>

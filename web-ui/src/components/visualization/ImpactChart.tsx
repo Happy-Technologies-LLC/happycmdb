@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React from 'react';
-import { Icon } from '@happy-technologies/design-system';
+import { Badge, Icon } from '@happy-technologies/design-system';
 import {
   Treemap,
   ResponsiveContainer,
@@ -13,7 +13,6 @@ import CITypeBadge from '../ci/CITypeBadge';
 import CIStatusBadge from '../ci/CIStatusBadge';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert';
-import { Badge } from '../ui/badge';
 import { Separator } from '../ui/separator';
 import { brand, ciTypeColors } from '@/lib/brandColors';
 
@@ -87,7 +86,7 @@ export const ImpactChart: React.FC<ImpactChartProps> = ({ data }) => {
             x={x + width / 2}
             y={y + height / 2}
             textAnchor="middle"
-            fill="#fff"
+            fill="white"
             fontSize={12}
           >
             {name.length > 15 ? `${name.substring(0, 15)}...` : name}
@@ -118,9 +117,7 @@ export const ImpactChart: React.FC<ImpactChartProps> = ({ data }) => {
             <p className="text-sm text-muted-foreground mb-4">
               Impact Score
             </p>
-            <Badge
-              className={impactLevel === 'high' ? 'bg-danger text-white' : impactLevel === 'medium' ? 'bg-warning text-white' : 'bg-success text-white'}
-            >
+            <Badge variant={impactLevel === 'high' ? 'danger' : impactLevel === 'medium' ? 'warning' : 'success'}>
               {impactLevel.toUpperCase()}
             </Badge>
           </CardContent>
@@ -165,7 +162,7 @@ export const ImpactChart: React.FC<ImpactChartProps> = ({ data }) => {
             </h3>
             <div className="flex gap-2 flex-wrap">
               {data.affected_environments.map((env) => (
-                <Badge key={env} variant="outline" className="capitalize">
+                <Badge key={env} variant="neutral" className="capitalize">
                   {env}
                 </Badge>
               ))}
@@ -191,7 +188,7 @@ export const ImpactChart: React.FC<ImpactChartProps> = ({ data }) => {
                   data={upstreamTreemapData}
                   dataKey="size"
                   aspectRatio={4 / 3}
-                  stroke="#fff"
+                  stroke="white"
                   content={<CustomTreemapContent />}
                 >
                   <RechartsTooltip
@@ -255,7 +252,7 @@ export const ImpactChart: React.FC<ImpactChartProps> = ({ data }) => {
                   data={downstreamTreemapData}
                   dataKey="size"
                   aspectRatio={4 / 3}
-                  stroke="#fff"
+                  stroke="white"
                   content={<CustomTreemapContent />}
                 >
                   <RechartsTooltip

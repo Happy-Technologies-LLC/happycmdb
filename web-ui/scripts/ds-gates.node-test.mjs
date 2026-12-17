@@ -3,7 +3,7 @@
 // Named `*.node-test.mjs`, not `*.test.mjs`, so check-test-discovery.mjs (vitest files only) leaves it alone.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -141,5 +141,49 @@ describe('ds-share', () => {
     const empty = node('ds-share.mjs', tree({ 'a.tsx': 'export const A = () => <div />;\n' }));
     assert.equal(empty.status, 1);
     assert.match(empty.stderr, /empty scan/);
+  });
+});
+
+describe('the CI gate scripts of web-ui/package.json', () => {
+  const webUi = path.resolve(here, '..');
+  const scripts = JSON.parse(readFileSync(path.join(webUi, 'package.json'), 'utf8')).scripts;
+  // Runs the script exactly as `npm run <name> -- <target>` would, through the shell, from web-ui.
+  const gate = (name, target) => {
+    assert.equal(typeof scripts[name], 'string', `package.json has no "${name}" script`);
+    const cmd = target === undefined ? scripts[name] : `${scripts[name]} '${target}'`;
+    return spawnSync('sh', ['-c', cmd], { cwd: webUi, encoding: 'utf8' });
+  };
+  const clean = "import { Button } from '@happy-technologies/design-system';\nexport const A = () => <Button variant=\"primary\">ok</Button>;\n";
+  const dirty =
+    "import { Button } from '@happy-technologies/design-system';\n" +
+    "export const A = () => <Button variant=\"nope\" style={{ color: '#123456' }}>x</Button>;\n";
+  // 4 design-system sites and 1 raw <button>: exactly 80%, and 3 + 2 = 60%.
+  const shareOf = (ds, raw) => ({
+    'pages/P.tsx':
+      "import { Button } from '@happy-technologies/design-system';\n" +
+      `export const P = () => (<div>${'<Button />'.repeat(ds)}${'<button />'.repeat(raw)}</div>);\n`,
+  });
+
+  it('lint:ds exits 1 on a tree with an adherence finding and 0 on a clean tree', () => {
+    const bad = gate('lint:ds', tree({ 'a.tsx': dirty }));
+    assert.equal(bad.status, 1, bad.stdout + bad.stderr);
+    const good = gate('lint:ds', tree({ 'a.tsx': clean }));
+    assert.equal(good.status, 0, good.stdout + good.stderr);
+  });
+
+  it('check:ds-share exits 1 below 80% and 0 at or above it', () => {
+    const below = gate('check:ds-share', tree(shareOf(3, 2)));
+    assert.equal(below.status, 1, below.stdout + below.stderr);
+    const at = gate('check:ds-share', tree(shareOf(4, 1)));
+    assert.equal(at.status, 0, at.stdout + at.stderr);
+    const above = gate('check:ds-share', tree(shareOf(9, 1)));
+    assert.equal(above.status, 0, above.stdout + above.stderr);
+  });
+
+  it('both gates pass on the real web-ui/src tree', () => {
+    for (const name of ['lint:ds', 'check:ds-share']) {
+      const r = gate(name);
+      assert.equal(r.status, 0, `${name}\n${r.stdout}${r.stderr}`);
+    }
   });
 });

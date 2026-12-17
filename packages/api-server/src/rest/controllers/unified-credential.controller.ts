@@ -47,6 +47,12 @@ const HIVE_C6_REFUSAL = {
   success: false, error: 'Forbidden', code: HIVE_C6_PRINCIPAL_ADMIN_REQUIRED,
   message: 'Only organization admins may manage the hive-c6 credential tag',
 };
+/** HAP-1354: the same rule for the hivecell-c8 tag. */
+const HIVECELL_C8_PRINCIPAL_ADMIN_REQUIRED = 'hivecell_c8_principal_admin_required';
+const HIVECELL_C8_REFUSAL = {
+  success: false, error: 'Forbidden', code: HIVECELL_C8_PRINCIPAL_ADMIN_REQUIRED,
+  message: 'Only organization admins may manage the hivecell-c8 credential tag',
+};
 
 /** SQLSTATE of a pg error, if it carries one. */
 const sqlState = (error: unknown): unknown => (error as { code?: unknown } | null)?.code;
@@ -88,7 +94,8 @@ export class UnifiedCredentialController {
   private refusedPrincipalTag(error: unknown, res: Response): boolean {
     const code = (error as { code?: unknown } | null)?.code;
     const body = code === C4_PRINCIPAL_ADMIN_REQUIRED ? C4_REFUSAL
-      : code === HIVE_C6_PRINCIPAL_ADMIN_REQUIRED ? HIVE_C6_REFUSAL : null;
+      : code === HIVE_C6_PRINCIPAL_ADMIN_REQUIRED ? HIVE_C6_REFUSAL
+      : code === HIVECELL_C8_PRINCIPAL_ADMIN_REQUIRED ? HIVECELL_C8_REFUSAL : null;
     if (body !== null) {
       res.status(403).json(body);
     }

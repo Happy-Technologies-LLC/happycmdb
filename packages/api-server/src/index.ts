@@ -15,7 +15,7 @@ import { RestAPIServer, listenTargetFromEnv } from './rest/server';
 import { logger } from '@cmdb/common';
 import { getPostgresClient, startJournalSweeper } from '@cmdb/database';
 import { checkDbRole } from './db-role-guard';
-import { getDiscoveryOrchestrator, startDiscoverySchedulingIfEnabled, startAISyncC4, startAISyncC6 } from '@cmdb/discovery-engine';
+import { getDiscoveryOrchestrator, startDiscoverySchedulingIfEnabled, startAISyncC4, startAISyncC6, startAISyncC8 } from '@cmdb/discovery-engine';
 import { getAnomalyDetectionEngine } from '@cmdb/ai-ml-engine';
 import { loadConnectorsAtStartup } from './utils/connector-loader';
 import { getWebSocketService } from './services/websocket.service';
@@ -69,6 +69,8 @@ async function startServer() {
     await startAISyncC4(process.env['HAPPYLAB_C4_URL']);
     // HAP-1448: the HIVE C6 receipt index sync, likewise gated on HIVE_C6_URL.
     await startAISyncC6(process.env['HIVE_C6_URL']);
+    // HAP-1354: the Hive Cell C8 cell inventory sync, likewise gated on HIVECELL_C8_URL.
+    await startAISyncC8(process.env['HIVECELL_C8_URL']);
 
     // Start anomaly detection job
     const anomalyEngine = getAnomalyDetectionEngine();

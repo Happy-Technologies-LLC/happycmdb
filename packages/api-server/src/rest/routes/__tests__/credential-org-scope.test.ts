@@ -721,6 +721,88 @@ it('HAP-1448: an org admin manages the hive-c6 credential; resolveHiveC6Principa
   expect(await c6(A)).toEqual({ code: 'c6_no_credential' });
 });
 
+// HAP-1354: the hivecell-c8 tag (the Hive Cell C8 cell inventory bearer principal) follows the same admin-only rule.
+const C8 = 'hivecell-c8';
+const c8Refusal = { success: false, error: 'Forbidden', code: 'hivecell_c8_principal_admin_required', message: 'Only organization admins may manage the hivecell-c8 credential tag' };
+const c8 = (org: string) => new CredentialCRUDService(hivePool).resolveHiveCellC8Principal(org);
+afterEach(() => sql('DELETE FROM credentials WHERE $1 = ANY(tags)', [C8]));
+
+it('HAP-1354: a non-admin cannot create or tag a hivecell-c8 credential, in the 403 body the spec declares', async () => {
+  const create = await request(app).post('/api/v1/credentials').set(as('a')).send(bearer('A-c8-plant', ['ops', C8]));
+  expect([create.status, create.body]).toEqual([403, c8Refusal]);
+  expect(violations(declaredResponse('/credentials', 'post', '403').schema!, create.body)).toEqual([]);
+  const own = await request(app).post('/api/v1/credentials').set(as('a')).send(bearer('A-c8-own', ['ops']));
+  const add = await request(app).put(`/api/v1/credentials/${own.body.data.id}`).set(as('a')).send({ tags: ['ops', C8] });
+  expect([add.status, add.body]).toEqual([403, c8Refusal]);
+  expect(violations(declaredResponse('/credentials/{id}', 'put', '403').schema!, add.body)).toEqual([]);
+  expect(await sql('SELECT id FROM credentials WHERE $1 = ANY(tags)', [C8])).toEqual([]);
+  expect(await c8(A)).toEqual({ code: 'c8_no_credential' });
+});
+
+it('HAP-1354: a non-admin owner cannot rotate, retag, rename or delete an existing hivecell-c8 credential; the C4 and C6 refusals are unchanged', async () => {
+  const id = '55555555-5555-4555-8555-555555555559';
+  await sql(`INSERT INTO credentials (id, name, protocol, scope, credentials, tags, created_by, organization_id) VALUES ($1, 'A-legacy-c8', 'bearer', 'api', $2, $3, 'd', $4)`,
+    [id, JSON.stringify(getEncryptionService().encrypt('{"token":"legacy-c8-token"}')), [C8], A]);
+  const before = await sql('SELECT * FROM credentials WHERE id = $1', [id]);
+  for (const body of [{ tags: [] }, { tags: ['other'] }, { credentials: { token: 'planted-token' } }, { name: 'renamed' }]) {
+    const put = await request(app).put(`/api/v1/credentials/${id}`).set(as('d')).send(body);
+    expect([put.status, put.body]).toEqual([403, c8Refusal]);
+  }
+  const del = await request(app).delete(`/api/v1/credentials/${id}`).set(as('d'));
+  expect([del.status, del.body]).toEqual([403, c8Refusal]);
+  expect(violations(declaredResponse('/credentials/{id}', 'delete', '403').schema!, del.body)).toEqual([]);
+  expect(await sql('SELECT * FROM credentials WHERE id = $1', [id])).toEqual(before);
+  expect(await c8(A)).toEqual({ token: 'legacy-c8-token' });
+  // A credential carrying several principal tags is refused with the earlier tag's body first (C4, then C6, then C8).
+  const withC4 = await request(app).post('/api/v1/credentials').set(as('a')).send(bearer('A-c4-c8', [C8, C4]));
+  expect([withC4.status, withC4.body]).toEqual([403, c4Refusal]);
+  const withC6 = await request(app).post('/api/v1/credentials').set(as('a')).send(bearer('A-c6-c8', [C8, C6]));
+  expect([withC6.status, withC6.body]).toEqual([403, c6Refusal]);
+});
+
+it('HAP-1354: the final DELETE refuses a hivecell-c8 tag added after the ownership check, for a non-admin', async () => {
+  const id = '55555555-5555-4555-8555-55555555555a';
+  await sql(`INSERT INTO credentials (id, name, protocol, scope, credentials, tags, created_by, organization_id) VALUES ($1, 'A-race-c8', 'bearer', 'api', $2, $3, 'd', $4)`,
+    [id, JSON.stringify(getEncryptionService().encrypt('{"token":"race-c8-token"}')), ['ops'], A]);
+  const racing = { connect: async () => ({ release: () => undefined, query: async (text: string, params?: unknown[]) => {
+    if (text.trimStart().startsWith('DELETE FROM credentials')) await sql('UPDATE credentials SET tags = ARRAY[$2]::text[] WHERE id = $1', [id, C8]);
+    return { rows: await sql(text, params) };
+  } }) } as unknown as Pool;
+  await expect(new CredentialCRUDService(racing).delete(id, 'd', A, false)).rejects.toMatchObject({ name: 'CredentialNotFoundError' });
+  expect(await sql('SELECT tags FROM credentials WHERE id = $1', [id])).toEqual([{ tags: [C8] }]);
+  await new CredentialCRUDService(pool as unknown as Pool).delete(id, 'd', A, true);
+  expect(await sql('SELECT id FROM credentials WHERE id = $1', [id])).toEqual([]);
+});
+
+it('HAP-1354: an org admin manages the hivecell-c8 credential; resolveHiveCellC8Principal returns that organization\'s token only, and fixed codes otherwise', async () => {
+  const created = await request(app).post('/api/v1/credentials').set(as('admin')).send(bearer('A-c8', [C8]));
+  expect(created.status).toBe(201);
+  const id: string = created.body.data.id;
+  expect([await c8(A), await c8(B)]).toEqual([{ token: 'tok-A-c8' }, { code: 'c8_no_credential' }]);
+  expect(await new CredentialCRUDService(hivePool).listHiveCellC8PrincipalOrganizations()).toEqual([A]);
+  // The C4 and C6 resolvers do not see a hivecell-c8 row.
+  expect([await c4(A), await c6(A)]).toEqual([{ code: 'c4_no_credential' }, { code: 'c6_no_credential' }]);
+  expect(await new CredentialCRUDService(hivePool).listHiveC6PrincipalOrganizations()).toEqual([]);
+  // A second tagged bearer credential in the organization is ambiguous, never picked arbitrarily.
+  const second = await request(app).post('/api/v1/credentials').set(as('admin')).send(bearer('A-c8-second', [C8]));
+  expect(second.status).toBe(201);
+  expect(await c8(A)).toEqual({ code: 'c8_credential_ambiguous' });
+  expect((await request(app).delete(`/api/v1/credentials/${second.body.data.id}`).set(as('admin'))).status).toBe(204);
+  // A token that is not a plain header value is invalid; its text is not returned.
+  expect((await request(app).put(`/api/v1/credentials/${id}`).set(as('admin')).send({ credentials: { token: 'two words' } })).status).toBe(200);
+  expect(await c8(A)).toEqual({ code: 'c8_credential_invalid' });
+  expect((await request(app).put(`/api/v1/credentials/${id}`).set(as('admin')).send({ tags: [C8], credentials: { token: 'tok-rotated' } })).status).toBe(200);
+  expect(await c8(A)).toEqual({ token: 'tok-rotated' });
+  // The reverse: the C8 resolver does not see a happylab-c4 or hive-c6 row.
+  await sql('DELETE FROM credentials WHERE $1 = ANY(tags)', [C8]);
+  const c4row = await request(app).post('/api/v1/credentials').set(as('admin')).send(bearer('A-c4-only', [C4]));
+  const c6row = await request(app).post('/api/v1/credentials').set(as('admin')).send(bearer('A-c6-only', [C6]));
+  expect([c4row.status, c6row.status]).toEqual([201, 201]);
+  expect(await c8(A)).toEqual({ code: 'c8_no_credential' });
+  expect(await new CredentialCRUDService(hivePool).listHiveCellC8PrincipalOrganizations()).toEqual([]);
+  await sql('DELETE FROM credentials WHERE id = ANY($1::uuid[])', [[c4row.body.data.id, c6row.body.data.id]]);
+});
+
 describe('HAP-3525: secret_ref SSH credentials', () => {
   const FIXED = 'Invalid secret reference';
   const ref = { provider: 'vault', path: 'tenants/a/discovery/linux-ro', field: 'password' };

@@ -14,6 +14,7 @@ jest.mock('@cmdb/discovery-engine', () => ({
   startDiscoverySchedulingIfEnabled: async () => false,
   startAISyncC4: async () => undefined,
   startAISyncC6: async () => undefined,
+  startAISyncC8: async () => undefined,
 }));
 jest.mock('@cmdb/ai-ml-engine', () => ({ getAnomalyDetectionEngine: () => ({ loadConfiguration: async () => undefined }) }));
 jest.mock('../utils/connector-loader', () => ({ loadConnectorsAtStartup: async () => { order.push('connectors'); } }));

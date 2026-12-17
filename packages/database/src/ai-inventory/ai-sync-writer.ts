@@ -39,7 +39,7 @@ const STREAMS: Record<AISyncStream, { source: AuthoritativeSource; classes: read
   links: readonly { type: string; from: SourceOwnedCIType; to: SourceOwnedCIType }[]; asOf?: string }> = {
   c4_releases: { source: 'happylab-c4', classes: ['agent-release', 'ai-model'], asOf: 'c4_as_of',
     links: [{ type: 'USES', from: 'agent-release', to: 'ai-model' }] },
-  c8_cells: { source: 'hivecell-c8', classes: ['cell'], links: [] },
+  c8_cells: { source: 'hivecell-c8', classes: ['cell'], asOf: 'c8_as_of', links: [] },
   c8_admissions: { source: 'hivecell-c8', classes: ['ai-deployment'], links: [] },
 };
 
@@ -104,6 +104,11 @@ function sameValue(stored: unknown, next: AIAttributeValue | undefined): boolean
   return stored === next;
 }
 
+/** The CI id of one natural key: a stable hash of organization, class and key, so every write of a key meets one CI. */
+function ciIdOf(organizationId: string, cls: SourceOwnedCIType, key: readonly string[]): string {
+  return `ai_${createHash('sha256').update(JSON.stringify([organizationId, cls, ...key])).digest('hex').slice(0, 32)}`;
+}
+
 export class AISyncWriter {
   constructor(private readonly neo4j: Neo4jClient) {}
 
@@ -114,7 +119,7 @@ export class AISyncWriter {
   async upsert(organizationId: string, stream: AISyncStream, write: AICIWrite): Promise<{ ciId: string; action: 'created' | 'updated' | 'unchanged' }> {
     const { key, properties } = validatedProperties(stream, write);
     const createOnly = storableAttributes(write.createOnly ?? {});
-    const ciId = `ai_${createHash('sha256').update(JSON.stringify([organizationId, write.class, ...key])).digest('hex').slice(0, 32)}`;
+    const ciId = ciIdOf(organizationId, write.class, key);
     const actor = `sync:${stream}`;
     const existing = await this.neo4j.getCIProperties(ciId, organizationId);
     if (existing && existing['type'] !== write.class) throw new AISyncWriteRefused(`CI ${ciId} is not a ${write.class}`);
@@ -137,6 +142,42 @@ export class AISyncWriter {
     const updated = await this.neo4j.updateCIProperties(ciId, next, organizationId, actor, SOURCE_OWNED_WRITE, 'system');
     if (!updated) throw new AISyncWriteRefused(`CI ${ciId} is missing`);
     return { ciId, action: 'updated' };
+  }
+
+  /**
+   * Retire the CI of this natural key the source stopped serving: one journaled update of `lifecycle: retired` and the
+   * stream's as-of attribute, by `sync:<stream>` (actor type `system`). An absent CI is `missing` (never created), an
+   * already retired one `unchanged` (no write, no audit row). Nothing deletes.
+   */
+  async retire(organizationId: string, stream: AISyncStream, cls: SourceOwnedCIType, naturalKey: string, asOfValue: string):
+    Promise<'retired' | 'unchanged' | 'missing'> {
+    const route = Object.hasOwn(STREAMS, stream) ? STREAMS[stream] : undefined;
+    if (route === undefined || !route.classes.includes(cls)) {
+      throw new AISyncWriteRefused(`stream ${String(stream)} does not write ${String(cls)}`);
+    }
+    if (NATURAL_KEYS[cls].length !== 1 || typeof naturalKey !== 'string' || naturalKey === '') {
+      throw new AISyncWriteRefused('natural key');
+    }
+    const ciId = ciIdOf(organizationId, cls, [naturalKey]);
+    const existing = await this.neo4j.getCIProperties(ciId, organizationId);
+    if (existing === null) {
+      return 'missing';
+    }
+    if (existing['type'] !== cls) {
+      throw new AISyncWriteRefused(`CI ${ciId} is not a ${cls}`);
+    }
+    if (existing['lifecycle'] === 'retired') {
+      return 'unchanged';
+    }
+    const changes: Record<string, AIAttributeValue> = { lifecycle: 'retired' };
+    if (route.asOf !== undefined) {
+      changes[route.asOf] = asOfValue;
+    }
+    const updated = await this.neo4j.updateCIProperties(ciId, changes, organizationId, `sync:${stream}`, SOURCE_OWNED_WRITE, 'system');
+    if (updated === null) {
+      throw new AISyncWriteRefused(`CI ${ciId} is missing`);
+    }
+    return 'retired';
   }
 
   /**

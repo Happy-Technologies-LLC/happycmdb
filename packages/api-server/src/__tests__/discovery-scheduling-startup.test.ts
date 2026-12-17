@@ -17,6 +17,7 @@ jest.mock('@cmdb/discovery-engine', () => ({
     jest.requireActual('../../../discovery-engine/src/schedulers/scheduling-switch').startDiscoverySchedulingIfEnabled(...args),
   startAISyncC4: async () => { order.push('ai-sync-c4'); },
   startAISyncC6: async () => { order.push('ai-sync-c6'); },
+  startAISyncC8: async () => { order.push('ai-sync-c8'); },
 }));
 jest.mock('../../../discovery-engine/src/schedulers/discovery-scheduler', () => ({
   getDiscoveryScheduler: () => ({ start: () => schedulerStart() }),
@@ -77,7 +78,7 @@ test('switch true: the scheduler then the sync service start right after the orc
   process.env['DISCOVERY_SCHEDULER_ENABLED'] = 'true';
   jest.isolateModules(() => { require('../index'); });
   await settle();
-  expect(order).toEqual(['guard', 'connectors', 'listen', 'discovery', 'scheduler-start', 'sync-start', 'ai-sync-c4', 'ai-sync-c6']);
+  expect(order).toEqual(['guard', 'connectors', 'listen', 'discovery', 'scheduler-start', 'sync-start', 'ai-sync-c4', 'ai-sync-c6', 'ai-sync-c8']);
   expect(exit).not.toHaveBeenCalled();
 });
 

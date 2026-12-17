@@ -57,9 +57,17 @@ export type HiveC6PrincipalResolution =
   | { code: 'c6_no_credential' | 'c6_credential_ambiguous' | 'c6_credential_invalid' };
 /** HAP-1448: HAP-1613's rule for the hive-c6 tag; the error carries this code only. */
 export const HIVE_C6_PRINCIPAL_ADMIN_REQUIRED = 'hive_c6_principal_admin_required';
+/** HAP-1354 (AAI S3a): the tag that marks an organization's Hive Cell C8 cell-inventory bearer principal (one per organization). */
+export const HIVECELL_C8_PRINCIPAL_TAG = 'hivecell-c8';
+export type HiveCellC8PrincipalResolution =
+  | { token: string }
+  | { code: 'c8_no_credential' | 'c8_credential_ambiguous' | 'c8_credential_invalid' };
+/** HAP-1354: HAP-1613's rule for the hivecell-c8 tag; the error carries this code only. */
+export const HIVECELL_C8_PRINCIPAL_ADMIN_REQUIRED = 'hivecell_c8_principal_admin_required';
 const PRINCIPAL_TAGS = [
   { tag: C4_PRINCIPAL_TAG, code: C4_PRINCIPAL_ADMIN_REQUIRED },
   { tag: HIVE_C6_PRINCIPAL_TAG, code: HIVE_C6_PRINCIPAL_ADMIN_REQUIRED },
+  { tag: HIVECELL_C8_PRINCIPAL_TAG, code: HIVECELL_C8_PRINCIPAL_ADMIN_REQUIRED },
 ] as const;
 /**
  * The admin-only refusal for a non-admin whose input or stored row carries a principal tag (the C4 tag is checked
@@ -386,6 +394,40 @@ export class CredentialCRUDService {
   async listHiveC6PrincipalOrganizations(): Promise<string[]> {
     const { rows } = await this.pool.query(`SELECT DISTINCT organization_id FROM credentials
       WHERE organization_id IS NOT NULL AND protocol = 'bearer' AND tags @> ARRAY[$1]::text[] ORDER BY organization_id`, [HIVE_C6_PRINCIPAL_TAG]);
+    return (rows as Array<{ organization_id: string }>).map(row => row.organization_id);
+  }
+
+  /**
+   * HAP-1354: this organization's Hive Cell C8 bearer token, read-only; the same rules as resolveHiveC6Principal
+   * (org and tag filter in SQL, one row, fixed codes, nothing logged).
+   */
+  async resolveHiveCellC8Principal(organizationId: string): Promise<HiveCellC8PrincipalResolution> {
+    if (typeof organizationId !== 'string' || !UUID.test(organizationId)) {
+      return { code: 'c8_no_credential' };
+    }
+    const { rows } = await this.pool.query(`SELECT credentials FROM credentials
+      WHERE organization_id = $1 AND protocol = 'bearer' AND tags @> ARRAY[$2]::text[] LIMIT 2`, [organizationId, HIVECELL_C8_PRINCIPAL_TAG]);
+    if (rows.length === 0) {
+      return { code: 'c8_no_credential' };
+    }
+    if (rows.length > 1) {
+      return { code: 'c8_credential_ambiguous' };
+    }
+    try {
+      const token = this.decodeStoredCredentials((rows as Array<{ credentials: unknown }>)[0]?.credentials)?.['token'];
+      if (typeof token === 'string' && /^[\x21-\x7e]{1,512}$/.test(token)) {
+        return { token };
+      }
+    } catch {
+      // Dropped: the error text can carry plaintext.
+    }
+    return { code: 'c8_credential_invalid' };
+  }
+
+  /** HAP-1354: the organizations that hold a Hive Cell C8 principal (ids only; nothing is decoded). */
+  async listHiveCellC8PrincipalOrganizations(): Promise<string[]> {
+    const { rows } = await this.pool.query(`SELECT DISTINCT organization_id FROM credentials
+      WHERE organization_id IS NOT NULL AND protocol = 'bearer' AND tags @> ARRAY[$1]::text[] ORDER BY organization_id`, [HIVECELL_C8_PRINCIPAL_TAG]);
     return (rows as Array<{ organization_id: string }>).map(row => row.organization_id);
   }
 

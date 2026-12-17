@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { Icon } from '@happy-technologies/design-system';
+import { Icon, IconButton } from '@happy-technologies/design-system';
 import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
 
@@ -143,26 +142,28 @@ const SearchBar: React.FC<SearchBarProps> = ({
         />
         {value && (
           <>
-            <Button
+            <IconButton
+              icon="x"
               variant="ghost"
-              size="icon"
+              size="sm"
+              shape="rounded"
               onClick={handleClear}
-              className="h-6 w-6"
-            >
-              <Icon name="x" size={16} />
-            </Button>
+              aria-label="Clear search"
+              className="h-6! w-6!"
+            />
             <Separator orientation="vertical" className="h-6" />
           </>
         )}
         {showFilters && (
-          <Button
+          <IconButton
+            icon="funnel"
             variant="ghost"
-            size="icon"
+            size="sm"
+            shape="rounded"
             onClick={onFilterClick}
-            className="h-6 w-6"
-          >
-            <Icon name="funnel" size={16} />
-          </Button>
+            aria-label="Filters"
+            className="h-6! w-6!"
+          />
         )}
       </div>
 

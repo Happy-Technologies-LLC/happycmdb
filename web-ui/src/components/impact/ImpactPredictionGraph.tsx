@@ -15,6 +15,7 @@ import { impactApi } from '../../api/impact';
 import { ImpactAnalysis, DependencyGraph } from '../../types';
 import Cytoscape from 'cytoscape';
 import { Icon } from '@happy-technologies/design-system';
+import { brand } from '@/lib/brandColors';
 
 interface ImpactPredictionGraphProps {
   ciId: string;
@@ -78,13 +79,13 @@ export const ImpactPredictionGraph: React.FC<ImpactPredictionGraphProps> = ({ ci
           style: {
             'background-color': (ele: any) => {
               const criticality = ele.data('criticality');
-              if (criticality > 80) return '#EF4444'; // red
-              if (criticality > 60) return '#F59E0B'; // orange
-              if (criticality > 40) return '#FBBF24'; // yellow
-              return '#3B82F6'; // blue
+              if (criticality > 80) return brand.severityCritical; // red
+              if (criticality > 60) return brand.severityHigh; // orange
+              if (criticality > 40) return brand.severityMedium; // yellow
+              return brand.severityLow; // blue
             },
             label: 'data(label)',
-            color: '#fff',
+            color: 'white',
             'text-valign': 'center',
             'text-halign': 'center',
             'font-size': '12px',
@@ -103,9 +104,9 @@ export const ImpactPredictionGraph: React.FC<ImpactPredictionGraphProps> = ({ ci
           style: {
             width: 2,
             'line-color': (ele: any) =>
-              ele.data('critical') ? '#DC2626' : '#94A3B8',
+              ele.data('critical') ? brand.edgeCritical : brand.edgeMuted,
             'target-arrow-color': (ele: any) =>
-              ele.data('critical') ? '#DC2626' : '#94A3B8',
+              ele.data('critical') ? brand.edgeCritical : brand.edgeMuted,
             'target-arrow-shape': 'triangle',
             'curve-style': 'bezier',
             label: 'data(label)',

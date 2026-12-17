@@ -11,6 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import { impactApi } from '../../api/impact';
 import { useImpactAnalysis } from '../../hooks/useCIRelationships';
 import { Icon } from '@happy-technologies/design-system';
+import { brand } from '@/lib/brandColors';
 import { LiquidGlass } from '@/components/ui/liquid-glass';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -90,20 +91,20 @@ const CustomTreemapContent = (props: any) => {
   if (width < 60 || height < 30 || !name) return null;
 
   const typeColors: Record<string, string> = {
-    server: '#1976d2',
-    'virtual-machine': '#9c27b0',
-    container: '#0288d1',
-    application: '#f57c00',
-    service: '#388e3c',
-    database: '#d32f2f',
-    'network-device': '#512da8',
-    storage: '#00796b',
-    'load-balancer': '#c2185b',
-    'cloud-resource': '#5e35b1',
+    server: brand.impactServer,
+    'virtual-machine': brand.impactVirtualMachine,
+    container: brand.impactContainer,
+    application: brand.impactApplication,
+    service: brand.impactService,
+    database: brand.impactDatabase,
+    'network-device': brand.impactNetworkDevice,
+    storage: brand.impactStorage,
+    'load-balancer': brand.impactLoadBalancer,
+    'cloud-resource': brand.impactCloudResource,
   };
 
-  const bgColor = typeColors[type] || '#757575';
-  const borderColor = status === 'active' ? '#4caf50' : '#f44336';
+  const bgColor = typeColors[type] || brand.impactUnknown;
+  const borderColor = status === 'active' ? brand.impactActive : brand.impactInactive;
 
   return (
     <g>
@@ -124,7 +125,7 @@ const CustomTreemapContent = (props: any) => {
           x={x + width / 2}
           y={y + height / 2}
           textAnchor="middle"
-          fill="#fff"
+          fill="white"
           fontSize={12}
         >
           {name.length > 15 ? `${name.substring(0, 15)}...` : name}
@@ -207,13 +208,13 @@ export const ImpactPredictionPanel: React.FC<ImpactPredictionPanelProps> = ({
           style: {
             'background-color': (ele: any) => {
               const criticality = ele.data('criticality');
-              if (criticality > 80) return '#EF4444';
-              if (criticality > 60) return '#F59E0B';
-              if (criticality > 40) return '#FBBF24';
-              return '#3B82F6';
+              if (criticality > 80) return brand.severityCritical;
+              if (criticality > 60) return brand.severityHigh;
+              if (criticality > 40) return brand.severityMedium;
+              return brand.severityLow;
             },
             label: 'data(label)',
-            color: '#fff',
+            color: 'white',
             'text-valign': 'center',
             'text-halign': 'center',
             'font-size': '12px',
@@ -225,8 +226,8 @@ export const ImpactPredictionPanel: React.FC<ImpactPredictionPanelProps> = ({
           selector: 'edge',
           style: {
             width: 2,
-            'line-color': (ele: any) => ele.data('critical') ? '#DC2626' : '#94A3B8',
-            'target-arrow-color': (ele: any) => ele.data('critical') ? '#DC2626' : '#94A3B8',
+            'line-color': (ele: any) => ele.data('critical') ? brand.edgeCritical : brand.edgeMuted,
+            'target-arrow-color': (ele: any) => ele.data('critical') ? brand.edgeCritical : brand.edgeMuted,
             'target-arrow-shape': 'triangle',
             'curve-style': 'bezier',
             label: 'data(label)',
@@ -664,7 +665,7 @@ export const ImpactPredictionPanel: React.FC<ImpactPredictionPanelProps> = ({
                     }))}
                     dataKey="size"
                     aspectRatio={4 / 3}
-                    stroke="#fff"
+                    stroke="white"
                     content={<CustomTreemapContent />}
                   >
                     <RechartsTooltip
@@ -733,7 +734,7 @@ export const ImpactPredictionPanel: React.FC<ImpactPredictionPanelProps> = ({
                     }))}
                     dataKey="size"
                     aspectRatio={4 / 3}
-                    stroke="#fff"
+                    stroke="white"
                     content={<CustomTreemapContent />}
                   >
                     <RechartsTooltip

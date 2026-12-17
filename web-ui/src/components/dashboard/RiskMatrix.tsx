@@ -3,8 +3,7 @@
 
 import React, { useState } from 'react';
 import { LiquidGlass } from '@/components/ui/liquid-glass';
-import { Badge } from '@/components/ui/badge';
-import { Icon } from '@happy-technologies/design-system';
+import { Badge, Icon } from '@happy-technologies/design-system';
 
 export interface RiskItem {
   id: string;
@@ -203,10 +202,10 @@ export const RiskMatrix: React.FC<RiskMatrixProps> = ({
                         )}
                       </div>
                       <div className="flex gap-1">
-                        <Badge variant="outline" className="capitalize">
+                        <Badge variant="neutral" className="capitalize">
                           {item.criticality}
                         </Badge>
-                        <Badge variant="outline" className="capitalize">
+                        <Badge variant="neutral" className="capitalize">
                           {item.riskLevel}
                         </Badge>
                       </div>

@@ -3,6 +3,7 @@
 
 import React from 'react';
 import { JSONTree } from 'react-json-tree';
+import { brand } from '@/lib/brandColors';
 
 interface JSONViewerProps {
   data: any;
@@ -24,21 +25,21 @@ export const JSONViewer: React.FC<JSONViewerProps> = ({
     scheme: 'happycmdb',
     author: 'HappyCMDB',
     base00: 'transparent', // background
-    base01: '#2a2a2a', // lighter background
-    base02: '#3a3a3a', // selection background
-    base03: '#6e7681', // comments, invisibles
-    base04: '#8b949e', // dark foreground
-    base05: '#c9d1d9', // default foreground
-    base06: '#d0d0d0', // light foreground
-    base07: '#ffffff', // light background
-    base08: '#f85149', // variables, XML tags, markup link text
-    base09: '#ff9e64', // integers, boolean, constants
-    base0A: '#e0af68', // classes, markup bold
-    base0B: '#98c379', // strings, markup code
-    base0C: '#56b6c2', // support, regex, escape chars
-    base0D: '#5cc3fb', // functions, methods, headings (brand sky)
-    base0E: '#bb9af7', // keywords, storage, selector
-    base0F: '#e06c75', // deprecated, embedded
+    base01: brand.jsonRaised, // lighter background
+    base02: brand.jsonSelection, // selection background
+    base03: brand.jsonComment, // comments, invisibles
+    base04: brand.jsonFgDim, // dark foreground
+    base05: brand.jsonFg, // default foreground
+    base06: brand.jsonFgLight, // light foreground
+    base07: 'white', // light background
+    base08: brand.jsonVariable, // variables, XML tags, markup link text
+    base09: brand.jsonNumber, // integers, boolean, constants
+    base0A: brand.jsonClass, // classes, markup bold
+    base0B: brand.jsonString, // strings, markup code
+    base0C: brand.jsonSupport, // support, regex, escape chars
+    base0D: brand.sky, // functions, methods, headings (brand sky)
+    base0E: brand.jsonKeyword, // keywords, storage, selector
+    base0F: brand.jsonDeprecated, // deprecated, embedded
   };
 
   // Determine if nodes should be collapsed

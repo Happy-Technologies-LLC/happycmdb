@@ -3,7 +3,6 @@
 
 import { Button } from "@/components/ui/button";
 import { LiquidGlass } from "@/components/ui/liquid-glass";
-import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { RequirePermission } from "@/components/common/RequirePermission";
 /**
@@ -15,7 +14,7 @@ import React, { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { driftApi } from '../../api/drift';
 import { DriftDetectionResult } from '../../types';
-import { Icon } from '@happy-technologies/design-system';
+import { Badge, Icon } from '@happy-technologies/design-system';
 import { toast } from 'sonner';
 import { formatDistanceToNow, format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, isToday, isSameMonth } from 'date-fns';
 
@@ -391,7 +390,7 @@ export const DriftTrackingPanel: React.FC<DriftTrackingPanelProps> = ({
                             {drift.has_drift ? 'Drift Detected' : 'No Drift'}
                           </span>
                           {drift.has_drift && (
-                            <Badge variant="outline" className={getDriftScoreColor(drift.drift_score)}>
+                            <Badge variant="neutral" className={getDriftScoreColor(drift.drift_score)}>
                               Score: {drift.drift_score}
                             </Badge>
                           )}
@@ -414,7 +413,7 @@ export const DriftTrackingPanel: React.FC<DriftTrackingPanelProps> = ({
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-2 mb-1 flex-wrap">
                                 <span className="font-medium">{field.field_name}</span>
-                                <Badge variant="outline" className={getSeverityColor(field.severity)}>
+                                <Badge variant="neutral" className={getSeverityColor(field.severity)}>
                                   {field.severity}
                                 </Badge>
                               </div>
@@ -480,7 +479,7 @@ export const DriftTrackingPanel: React.FC<DriftTrackingPanelProps> = ({
                               {drift.has_drift ? 'Drift Detected' : 'No Drift'}
                             </h5>
                             {drift.has_drift && (
-                              <Badge variant="outline" className={getDriftScoreColor(drift.drift_score)}>
+                              <Badge variant="neutral" className={getDriftScoreColor(drift.drift_score)}>
                                 Score: {drift.drift_score}
                               </Badge>
                             )}
@@ -508,7 +507,7 @@ export const DriftTrackingPanel: React.FC<DriftTrackingPanelProps> = ({
                                 <div className="flex-1 min-w-0">
                                   <div className="flex items-center gap-2 mb-1 flex-wrap">
                                     <span className="font-medium">{field.field_name}</span>
-                                    <Badge variant="outline" className={getSeverityColor(field.severity)}>
+                                    <Badge variant="neutral" className={getSeverityColor(field.severity)}>
                                       {field.severity}
                                     </Badge>
                                   </div>

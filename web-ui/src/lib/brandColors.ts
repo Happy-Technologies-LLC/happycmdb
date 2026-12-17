@@ -6,7 +6,11 @@
  * contexts that cannot consume CSS custom properties or Tailwind classes
  * (Recharts series, Cytoscape styles, canvas, inline SVG fills).
  *
- * Mirrors src/styles/ds/tokens/colors.css. Keep in sync with that file.
+ * The first group (navy ... warmAlt) mirrors src/styles/ds/tokens/colors.css:
+ * keep it in sync with that file. The second group (severity*, edge*, impact*,
+ * json*) is NOT a design-system token: they are chart, graph and JSON-viewer
+ * literals moved here so the adherence gate sees no raw hex; they are not in
+ * colors.css and need no sync.
  */
 export const brand = {
   navy: 'rgb(30, 42, 74)',

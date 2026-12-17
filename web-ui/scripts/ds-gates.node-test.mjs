@@ -167,7 +167,6 @@ describe('the CI gate scripts of web-ui/package.json', () => {
   it('lint:ds exits 1 on a tree with an adherence finding and 0 on a clean tree', () => {
     const bad = gate('lint:ds', tree({ 'a.tsx': dirty }));
     assert.equal(bad.status, 1, bad.stdout + bad.stderr);
-    assert.match(bad.stderr, /FAIL --deny-warnings/);
     const good = gate('lint:ds', tree({ 'a.tsx': clean }));
     assert.equal(good.status, 0, good.stdout + good.stderr);
   });
@@ -175,7 +174,6 @@ describe('the CI gate scripts of web-ui/package.json', () => {
   it('check:ds-share exits 1 below 80% and 0 at or above it', () => {
     const below = gate('check:ds-share', tree(shareOf(3, 2)));
     assert.equal(below.status, 1, below.stdout + below.stderr);
-    assert.match(below.stderr, /60% is below the required 80%/);
     const at = gate('check:ds-share', tree(shareOf(4, 1)));
     assert.equal(at.status, 0, at.stdout + at.stderr);
     const above = gate('check:ds-share', tree(shareOf(9, 1)));

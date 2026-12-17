@@ -92,4 +92,23 @@ describe('SearchBar Component (F-031)', () => {
     rerender(<SearchBar value="updated" onChange={() => {}} />);
     expect(screen.getByPlaceholderText(/search configuration items/i)).toHaveValue('updated');
   });
+
+  it('exposes the clear and filter buttons by accessible name and wires their clicks', async () => {
+    const user = userEvent.setup({ delay: null });
+    const onChange = vi.fn();
+    const onFilterClick = vi.fn();
+    render(<SearchBar value="web" onChange={onChange} showFilters onFilterClick={onFilterClick} />);
+
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
+    expect(onFilterClick).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(onChange).toHaveBeenCalledWith('');
+  });
+
+  it('shows no clear button while the input is empty', () => {
+    render(<SearchBar showFilters onFilterClick={() => {}} />);
+    expect(screen.queryByRole('button', { name: 'Clear search' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument();
+  });
 });

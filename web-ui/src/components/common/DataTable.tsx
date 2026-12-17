@@ -231,7 +231,8 @@ function DataTable<T extends Record<string, any>>({
                               icon="trash"
                               variant="ghost"
                               size="sm"
-                              shape="rounded" className="text-[var(--hh-error-text)]!"
+                              shape="rounded"
+                              className="text-[var(--hh-error-text)]!"
                               title="Delete"
                               aria-label="Delete"
                               onClick={() => onDelete(row)}

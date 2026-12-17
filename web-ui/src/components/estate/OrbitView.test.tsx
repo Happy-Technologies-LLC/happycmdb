@@ -92,6 +92,13 @@ const mount = (over: Partial<ComponentProps<typeof OrbitView>> = {}) => {
   render(<OrbitView sample={sample} filter={null} onOpen={onOpen} webgl={() => true} {...over} />);
   return onOpen;
 };
+// The canvas is observed once the chunk loads; the scene is made in a passive effect of the stage, which may run after
+// that, so a test that reads the scene waits for it.
+const sceneCanvas = async () => {
+  const canvas = await screen.findByRole('img');
+  await waitFor(() => expect(scenes.length).toBeGreaterThan(0));
+  return canvas;
+};
 const dotAt = (id: string) => {
   const p = positions.get(id);
   if (!p) throw new Error(`no position for ${id}`);
@@ -124,7 +131,7 @@ describe('orbit view: renderer selection', () => {
 
   it('falls back to the SVG orbit, and frees the renderer, when the WebGL context is lost', async () => {
     const onOpen = mount();
-    const canvas = await screen.findByRole('img');
+    const canvas = await sceneCanvas();
     const lost = new Event('webglcontextlost', { cancelable: true });
     act(() => {
       canvas.dispatchEvent(lost);
@@ -142,7 +149,7 @@ describe('orbit view: renderer selection', () => {
 describe('orbit view: the canvas orbit', () => {
   it('opens the CI under a click, and nothing for a click on empty space', async () => {
     const onOpen = mount();
-    const canvas = await screen.findByRole('img');
+    const canvas = await sceneCanvas();
     fireEvent.click(canvas, dotAt('db-1'));
     expect(onOpen).toHaveBeenCalledTimes(1);
     expect(onOpen).toHaveBeenCalledWith('db-1');
@@ -152,7 +159,7 @@ describe('orbit view: the canvas orbit', () => {
 
   it('sizes the scene to the canvas and draws the sample with the filter', async () => {
     mount({ filter: 'data' });
-    await screen.findByRole('img');
+    await sceneCanvas();
     const s = scenes[0];
     expect(s.calls.resize.at(-1)).toEqual([ORBIT_VIEWBOX.width, ORBIT_VIEWBOX.height]);
     expect(s.calls.update.at(-1)).toMatchObject({ filter: 'data', sample });
@@ -160,7 +167,7 @@ describe('orbit view: the canvas orbit', () => {
 
   it('draws again on hover, once per change of the dot under the pointer, and names the dot', async () => {
     mount();
-    const canvas = await screen.findByRole('img');
+    const canvas = await sceneCanvas();
     const s = scenes[0];
     const before = s.calls.render.length;
     fireEvent.pointerMove(canvas, dotAt('app-1'));
@@ -179,7 +186,7 @@ describe('orbit view: the canvas orbit', () => {
     const { rerender } = render(
       <OrbitView sample={sample} filter={null} onOpen={onOpen} webgl={() => true} />
     );
-    await screen.findByRole('img');
+    await sceneCanvas();
     rerender(<OrbitView sample={sample} filter="apps" onOpen={onOpen} webgl={() => true} />);
     expect(scenes).toHaveLength(1);
     expect(scenes[0].calls.update.at(-1)).toMatchObject({ filter: 'apps' });
@@ -188,7 +195,7 @@ describe('orbit view: the canvas orbit', () => {
 
   it('disposes the renderer when the orbit goes away', async () => {
     mount();
-    await screen.findByRole('img');
+    await sceneCanvas();
     cleanup();
     expect(scenes[0].calls.disposed).toBe(1);
   });
@@ -196,7 +203,7 @@ describe('orbit view: the canvas orbit', () => {
 
 describe('orbit view: keyboard access on the canvas orbit (ME16)', () => {
   const dots = async () => {
-    await screen.findByRole('img');
+    await sceneCanvas();
     return screen.getByRole('group', { name: 'Orbit view of the estate, keyboard dots' });
   };
 
@@ -270,7 +277,7 @@ describe('orbit view: theme change', () => {
         <OrbitView sample={sample} filter={null} onOpen={vi.fn()} webgl={() => true} />,
         { container: host }
       );
-      await screen.findByRole('img');
+      await sceneCanvas();
       const s = scenes[0];
       expect(s.calls.retheme).toBe(0);
       const before = s.calls.render.length;

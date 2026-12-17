@@ -500,6 +500,33 @@ describe('BaseIntegrationConnector', () => {
       expect(connector.transformCalls.length).toBeGreaterThan(0);
     });
 
+    it('resolves the real extracted, transformed and failed counts', async () => {
+      await expect(connector.run()).resolves.toEqual({
+        recordsExtracted: 2, recordsTransformed: 2, recordsFailed: 0,
+      });
+    });
+
+    it('counts a record whose transform throws as failed, not transformed', async () => {
+      const originalTransform = connector.transformResource.bind(connector);
+      let callCount = 0;
+      connector.transformResource = async (resourceId: string, data: any) => {
+        if (callCount++ === 0) throw new Error('Transform failed');
+        return originalTransform(resourceId, data);
+      };
+
+      await expect(connector.run()).resolves.toEqual({
+        recordsExtracted: 2, recordsTransformed: 1, recordsFailed: 1,
+      });
+    });
+
+    it('contributes 0 to every count for a resource whose extraction throws', async () => {
+      connector.extractResource = async () => { throw new Error('extract failed'); };
+
+      await expect(connector.run()).resolves.toEqual({
+        recordsExtracted: 0, recordsTransformed: 0, recordsFailed: 0,
+      });
+    });
+
     it('does not log a tenant-controlled connector name containing a credential', async () => {
       const { logger } = require('@cmdb/common');
       const secret = 'client_secret=TENANT_MARKER_NEVER_LOG';

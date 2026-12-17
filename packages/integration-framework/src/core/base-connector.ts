@@ -11,6 +11,7 @@ import { EventEmitter } from 'events';
 import { logger } from '@cmdb/common';
 import {
   ConnectorConfiguration,
+  ConnectorRunCounts,
   ConnectorMetadata,
   ConnectorResource,
   TestResult,
@@ -257,9 +258,16 @@ export abstract class BaseIntegrationConnector extends EventEmitter {
   }
 
   /**
-   * Run full ETL pipeline for all enabled resources
+   * Run full ETL pipeline for all enabled resources.
+   *
+   * Resolves the record counters of the run: `recordsExtracted` sums the extracted
+   * records of every resource, `recordsTransformed` counts records whose transform
+   * resolved, `recordsFailed` counts extracted records whose transform threw. A
+   * resource whose extraction throws contributes 0 to every counter (its record
+   * count is unknown). Rejects with `CONNECTOR_RUN_FAILED` only for failures outside
+   * the per-resource loops (initialization, resource ordering).
    */
-  async run(): Promise<void> {
+  async run(): Promise<ConnectorRunCounts> {
     const startTime = Date.now();
 
     try {
@@ -281,6 +289,7 @@ export abstract class BaseIntegrationConnector extends EventEmitter {
       // Process each resource
       let totalRecordsExtracted = 0;
       let totalRecordsTransformed = 0;
+      let totalRecordsFailed = 0;
 
       for (const resourceId of orderedResources) {
         const resource = this.metadata.resources.find(r => r.id === resourceId);
@@ -324,6 +333,7 @@ export abstract class BaseIntegrationConnector extends EventEmitter {
               });
 
             } catch {
+              totalRecordsFailed++;
               logger.error('Transformation failed');
             }
           }
@@ -360,8 +370,15 @@ export abstract class BaseIntegrationConnector extends EventEmitter {
         duration_ms: duration,
         resources_processed: orderedResources.length,
         records_extracted: totalRecordsExtracted,
-        records_transformed: totalRecordsTransformed
+        records_transformed: totalRecordsTransformed,
+        records_failed: totalRecordsFailed
       });
+
+      return {
+        recordsExtracted: totalRecordsExtracted,
+        recordsTransformed: totalRecordsTransformed,
+        recordsFailed: totalRecordsFailed,
+      };
 
     } catch {
       logger.error('Connector run failed');

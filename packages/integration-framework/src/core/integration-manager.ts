@@ -7,7 +7,7 @@ import { logger } from '@cmdb/common';
 import { getPostgresClient } from '@cmdb/database';
 import { BaseIntegrationConnector } from './base-connector';
 import { getConnectorRegistry } from '../registry/connector-registry';
-import { ConnectorConfiguration, ConnectorRunResult } from '../types/connector.types';
+import { ConnectorConfiguration, ConnectorRunCounts, ConnectorRunResult } from '../types/connector.types';
 import { getEventProducer, EventType } from '@cmdb/event-processor';
 
 export interface ConnectorConfigurationRow {
@@ -171,6 +171,7 @@ export class IntegrationManager {
     const runId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
     const startedAt = new Date();
     let historyId: string | undefined;
+    let counts: ConnectorRunCounts | undefined;
     try {
       // INSERT SELECT binds the run to the current parent ownership at mutation time.
       const inserted = await this.postgresClient.query(
@@ -192,24 +193,33 @@ export class IntegrationManager {
         run_id: runId, connector_name: configId, connector_type: config.type,
         scheduled: triggeredBy === 'schedule',
       });
-      await connector.run();
+      counts = await connector.run();
       const completedAt = new Date();
-      await this.finishRun(historyId, organizationId, 'completed', completedAt, startedAt);
+      await this.finishRun(historyId, organizationId, 'completed', completedAt, startedAt, counts);
       await this.appendRunLog(historyId, 'info', 'Connector run completed');
       await this.eventProducer.emit(EventType.CONNECTOR_RUN_COMPLETED, 'integration-manager', {
         run_id: runId, connector_name: configId,
         duration_ms: completedAt.getTime() - startedAt.getTime(),
-        records_extracted: 0, records_transformed: 0, records_loaded: 0,
+        records_extracted: counts.recordsExtracted,
+        records_transformed: counts.recordsTransformed,
+        records_failed: counts.recordsFailed,
+        records_loaded: 0,
       });
       return {
         run_id: runId, connector_name: config.name, started_at: startedAt,
-        completed_at: completedAt, status: 'completed', records_extracted: 0,
-        records_transformed: 0, records_loaded: 0,
+        completed_at: completedAt, status: 'completed',
+        records_extracted: counts.recordsExtracted,
+        records_transformed: counts.recordsTransformed,
+        records_failed: counts.recordsFailed,
+        records_loaded: 0,
       };
     } catch (error) {
       if (error instanceof Error && error.message === 'CONNECTOR_NOT_FOUND') throw error;
       if (historyId) {
-        await this.finishRun(historyId, organizationId, 'failed', new Date(), startedAt);
+        await this.finishRun(
+          historyId, organizationId, 'failed', new Date(), startedAt,
+          counts ?? { recordsExtracted: 0, recordsTransformed: 0, recordsFailed: 0 }
+        );
         await this.appendRunLog(historyId, 'error', 'Connector run failed');
         await this.eventProducer.emit(EventType.CONNECTOR_RUN_FAILED, 'integration-manager', {
           run_id: runId, connector_name: configId,
@@ -234,14 +244,20 @@ export class IntegrationManager {
     }
   }
 
+  // records_loaded is not written: no loader exists, it keeps the INSERT value 0.
   private async finishRun(
     historyId: string, organizationId: string | null, status: string,
-    completedAt: Date, startedAt: Date
+    completedAt: Date, startedAt: Date, counts: ConnectorRunCounts
   ): Promise<void> {
     await this.postgresClient.query(
-      `UPDATE connector_run_history SET completed_at = $3, status = $4, duration_ms = $5
+      `UPDATE connector_run_history
+       SET completed_at = $3, status = $4, duration_ms = $5,
+           records_extracted = $6, records_transformed = $7, records_failed = $8
        WHERE id = $1 AND organization_id IS NOT DISTINCT FROM $2::uuid`,
-      [historyId, organizationId, completedAt, status, completedAt.getTime() - startedAt.getTime()]
+      [
+        historyId, organizationId, completedAt, status, completedAt.getTime() - startedAt.getTime(),
+        counts.recordsExtracted, counts.recordsTransformed, counts.recordsFailed,
+      ]
     );
   }
 

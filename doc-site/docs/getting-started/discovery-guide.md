@@ -2,7 +2,7 @@
 
 A comprehensive guide to discovering and managing your infrastructure with HappyCMDB's ServiceNow-style 3-tier discovery architecture.
 
-> **Status (2026-12-02, Observed at `d4aec907`): discovery is built but not enabled.** `DiscoveryOrchestrator.triggerDiscovery`, `triggerDiscoveryFromDefinition` and the schedule methods throw `Discovery runs are unavailable until the journaled discovery cutover` (`packages/discovery-engine/src/orchestrator/discovery-orchestrator.ts:37-49`), and the discovery queue workers only scrub legacy payloads. Connector runs do not persist their output (`packages/integration-framework/src/core/integration-manager.ts:195-207`). This guide describes the **target** architecture; running a definition or schedule does not currently discover anything. See [current behavior vs target state](../../../docs/service-mapping-and-discovery-status.md).
+> **Status (2026-12-16): discovery is built but not enabled.** `DiscoveryOrchestrator.triggerDiscovery`, `triggerDiscoveryFromDefinition` and the schedule methods throw `Discovery runs are unavailable until the journaled discovery cutover` (`packages/discovery-engine/src/orchestrator/discovery-orchestrator.ts:37-49`), and the discovery queue workers only scrub legacy payloads. Connector runs report real extracted, transformed and failed counters, but `records_loaded` is always 0 and their output is not persisted (`IntegrationManager.runConnector` in `packages/integration-framework/src/core/integration-manager.ts`). This guide describes the **target** architecture; running a definition or schedule does not currently discover anything. See [current behavior vs target state](../../../docs/service-mapping-and-discovery-status.md).
 
 ## Overview
 

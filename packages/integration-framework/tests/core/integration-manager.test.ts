@@ -38,7 +38,7 @@ describe('IntegrationManager ownership and secret boundary', () => {
     Reflect.set(IntegrationManager, 'instance', undefined);
     query = jest.fn();
     (getPostgresClient as jest.Mock).mockReturnValue({ query });
-    run = jest.fn().mockResolvedValue(undefined);
+    run = jest.fn().mockResolvedValue({ recordsExtracted: 0, recordsTransformed: 0, recordsFailed: 0 });
     (getConnectorRegistry as jest.Mock).mockReturnValue({ createConnector: jest.fn().mockReturnValue({
       run, testConnection: jest.fn().mockResolvedValue({ success: true }), cleanup: jest.fn(),
     }) });
@@ -178,6 +178,80 @@ describe('IntegrationManager ownership and secret boundary', () => {
     expect(JSON.stringify(emit.mock.calls)).not.toContain('DO_NOT_LEAK');
     expect(emit.mock.calls.find(([event]) => event === 'connector.run.failed')?.[2]).toMatchObject({
       connector_name: config.id, error_message: 'CONNECTOR_RUN_FAILED',
+    });
+  });
+
+  describe('run counts', () => {
+    const counts = { recordsExtracted: 5, recordsTransformed: 4, recordsFailed: 1 };
+    const updates = () => query.mock.calls.filter(([sql]) => String(sql).includes('UPDATE connector_run_history'));
+
+    beforeEach(() => {
+      query.mockImplementation((sql: string) => {
+        if (sql.includes('SELECT * FROM connector_configurations')) return Promise.resolve({ rows: [config] });
+        if (sql.includes('INSERT INTO connector_run_history')) return Promise.resolve({ rows: [{ id: 'history-1' }] });
+        return Promise.resolve({ rows: [] });
+      });
+    });
+
+    it('persists, returns and emits the counts of a completed run; records_loaded stays 0', async () => {
+      run.mockResolvedValue(counts);
+      const result = await manager.runConnector(config.id, orgA);
+
+      expect(result).toMatchObject({
+        status: 'completed', records_extracted: 5, records_transformed: 4, records_failed: 1, records_loaded: 0,
+      });
+      expect(updates()).toHaveLength(1);
+      const [sql, params] = updates()[0];
+      expect(sql).toContain('organization_id IS NOT DISTINCT FROM $2');
+      expect(sql).not.toContain('records_loaded');
+      expect(params.slice(0, 2)).toEqual(['history-1', orgA]);
+      expect(params[3]).toBe('completed');
+      expect(params.slice(5)).toEqual([5, 4, 1]);
+      expect(emit.mock.calls.find(([event]) => event === 'connector.run.completed')?.[2]).toMatchObject({
+        connector_name: config.id, records_extracted: 5, records_transformed: 4, records_failed: 1, records_loaded: 0,
+      });
+    });
+
+    it('writes zeros and emits connector.run.failed when run() rejects', async () => {
+      run.mockRejectedValue(new Error('CONNECTOR_RUN_FAILED'));
+      await expect(manager.runConnector(config.id, orgA)).rejects.toThrow('CONNECTOR_RUN_FAILED');
+
+      expect(updates()).toHaveLength(1);
+      expect(updates()[0][1][3]).toBe('failed');
+      expect(updates()[0][1].slice(5)).toEqual([0, 0, 0]);
+      expect(emit.mock.calls.map(([event]) => event)).toContain('connector.run.failed');
+      expect(emit.mock.calls.map(([event]) => event)).not.toContain('connector.run.completed');
+    });
+
+    it('keeps the real counts when the completed UPDATE fails after run() resolved', async () => {
+      run.mockResolvedValue(counts);
+      query.mockImplementation((sql: string, params?: unknown[]) => {
+        if (sql.includes('SELECT * FROM connector_configurations')) return Promise.resolve({ rows: [config] });
+        if (sql.includes('INSERT INTO connector_run_history')) return Promise.resolve({ rows: [{ id: 'history-1' }] });
+        if (sql.includes('UPDATE connector_run_history') && params?.[3] === 'completed') {
+          return Promise.reject(new Error('db down'));
+        }
+        return Promise.resolve({ rows: [] });
+      });
+      await expect(manager.runConnector(config.id, orgA)).rejects.toThrow('CONNECTOR_RUN_FAILED');
+
+      expect(updates()).toHaveLength(2);
+      expect(updates()[1][1][3]).toBe('failed');
+      expect(updates()[1][1].slice(5)).toEqual([5, 4, 1]);
+      expect(emit.mock.calls.map(([event]) => event)).toContain('connector.run.failed');
+    });
+
+    it('keeps the real counts when the completed event emit fails after run() resolved', async () => {
+      run.mockResolvedValue(counts);
+      emit.mockImplementation((event: string) => (
+        event === 'connector.run.completed' ? Promise.reject(new Error('bus down')) : Promise.resolve(undefined)
+      ));
+      await expect(manager.runConnector(config.id, orgA)).rejects.toThrow('CONNECTOR_RUN_FAILED');
+
+      expect(updates()).toHaveLength(2);
+      expect(updates()[1][1][3]).toBe('failed');
+      expect(updates()[1][1].slice(5)).toEqual([5, 4, 1]);
+      expect(emit.mock.calls.map(([event]) => event)).toContain('connector.run.failed');
     });
   });
 });

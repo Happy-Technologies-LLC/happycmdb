@@ -10,7 +10,7 @@
  */
 import axios, { type AxiosInstance } from 'axios';
 
-export type C6ErrorCode = 'c6_unavailable' | 'c6_unauthenticated' | 'c6_not_found' | 'c6_invalid_response' | 'c6_page_limit';
+export type C6ErrorCode = 'c6_unavailable' | 'c6_unauthenticated' | 'c6_not_found' | 'c6_invalid_response';
 
 export class C6Error extends Error {
   constructor(readonly code: C6ErrorCode) {
@@ -56,6 +56,8 @@ const STATUS = /^[a-z_]{1,32}$/;
 /** RFC 3339 with a zone, as C6 writes it (UTC); `Date.parse` alone would also accept free-form text. */
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 const PAGE_LIMIT = 100;
+/** The largest response body read: a page is at most PAGE_LIMIT items, far below this. A larger body is `c6_invalid_response`. */
+export const C6_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
 function text(value: unknown, max = 256): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= max;
@@ -83,12 +85,13 @@ export class C6Client {
 
   constructor(baseUrl: string, token: string, timeoutMs = 15_000) {
     this.http = axios.create({ baseURL: baseUrl, timeout: timeoutMs, maxRedirects: 0, validateStatus: () => true,
+      maxContentLength: C6_MAX_RESPONSE_BYTES,
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
   }
 
   /**
    * One page of this principal's receipts in C6's append order. `since` is a lower bound on `signed_at` (RFC 3339 UTC);
-   * `cursor` continues a listing within one run (C6 binds it to the tenant and expires it after an hour: a 404 on it is
+   * `cursor` continues a listing (C6 binds it to the tenant and expires it after an hour: a 404 on it is
    * `c6_not_found`).
    */
   async listReceipts(options: { since?: string; cursor?: string } = {}): Promise<C6ReceiptPage> {
@@ -103,8 +106,11 @@ export class C6Client {
     let data: unknown;
     try {
       ({ status, data } = await this.http.get('/v1/projection/receipts', { params }));
-    } catch {
-      throw new C6Error('c6_unavailable'); // the axios error (with its request headers) is dropped here
+    } catch (error) {
+      // `validateStatus` accepts every status, so an axios `ERR_BAD_RESPONSE` without a response is the size bound.
+      // The axios error (with its request headers) is dropped here either way.
+      const oversized = axios.isAxiosError(error) && error.code === 'ERR_BAD_RESPONSE' && error.response === undefined;
+      throw new C6Error(oversized ? 'c6_invalid_response' : 'c6_unavailable');
     }
     if (status === 401 || status === 403) {
       throw new C6Error('c6_unauthenticated');
@@ -112,7 +118,7 @@ export class C6Client {
     if (status === 404) {
       throw new C6Error('c6_not_found');
     }
-    if (status >= 500) {
+    if (status >= 500 || status === 429) {
       throw new C6Error('c6_unavailable');
     }
     const body = (typeof data === 'object' && data !== null ? data : {}) as Record<string, unknown>;

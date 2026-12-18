@@ -19,7 +19,7 @@ const script = join(__dirname, '../../../../../../deploy/test-staging-migrations
 const oneShots = ['app-login', 'app-login-password', 'migrator'];
 const defaultProfileServices = ['api-server', 'app-login', 'app-login-password', 'migrator', 'postgres'];
 
-describe('deploy/test-staging-migrations.sh compose dry-run failure', () => {
+describe('deploy/test-staging-migrations.sh with a stub docker', () => {
   let bin: string;
   beforeAll(() => {
     bin = mkdtempSync(join(tmpdir(), 'fake-docker-'));
@@ -65,8 +65,8 @@ esac
     it.each(oneShots)('stops at the guard when the migrate profile lacks %s', name => {
       const run = runScript({ STUB_PROFILE_SERVICES: defaultProfileServices.filter(s => s !== name).join(' ') });
       expect(run.status).toBe(1);
-      expect(run.stderr).not.toContain('compose --dry-run up failed');
-      expect(run.stderr).not.toContain('fake-registry: manifest unknown');
+      // The script exits silently at this guard: any stderr means it stopped elsewhere (the default-listing guard or the dry-run).
+      expect(run.stderr).toBe('');
     });
   });
 });

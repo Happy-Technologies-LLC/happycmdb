@@ -59,6 +59,40 @@ it('recordSuccess clears the error code, leaves cursor and as_of alone, and hold
   expect([fresh.cursor, fresh.asOf, fresh.lastSuccessAt !== null, fresh.lastErrorCode]).toEqual([null, null, true, null]);
 });
 
+it('T12: saveWalk keeps as_of, read returns walkCursor, advance and recordSuccess end the walk, recordError keeps it, a legacy ISO cursor is no walk, other organizations are untouched', async () => {
+  const cursors = new AISyncCursors({ query: sql });
+  const asOf = new Date('2026-11-10T00:00:00Z');
+  const stream = 'c6_receipts';
+  const [a, b] = ['a1a1a1a1-a1a1-41a1-a1a1-a1a1a1a1a1a1', 'b2b2b2b2-b2b2-42b2-b2b2-b2b2b2b2b2b2'];
+  // A legacy watermark string in `cursor` (what the merged code wrote) is not a page cursor.
+  await cursors.advance(a, stream, asOf.toISOString(), asOf);
+  expect(await cursors.read(a, stream)).toMatchObject({ cursor: asOf.toISOString(), walkCursor: null, asOf });
+  await cursors.advance(b, stream, 'fake-watermark-b', new Date('2026-11-11T00:00:00Z'));
+
+  await cursors.saveWalk(a, stream, 'page-7:with:colons', 'c6_page_limit');
+  const saved = (await cursors.read(a, stream))!;
+  expect([saved.walkCursor, saved.asOf, saved.lastSuccessAt !== null, saved.lastErrorCode]).toEqual(['page-7:with:colons', asOf, true, 'c6_page_limit']);
+  await expect(cursors.saveWalk(a, stream, 'page-8', 'Not A Code')).rejects.toThrow('invalid error code');
+  expect((await cursors.read(a, stream))!.walkCursor).toBe('page-7:with:colons');
+
+  await cursors.recordError(a, stream, 'c6_unavailable'); // a failed run keeps the walk and the watermark
+  expect(await cursors.read(a, stream)).toMatchObject({ walkCursor: 'page-7:with:colons', asOf, lastErrorCode: 'c6_unavailable' });
+
+  await cursors.recordSuccess(a, stream); // an empty listing ends the walk
+  expect(await cursors.read(a, stream)).toMatchObject({ cursor: null, walkCursor: null, asOf, lastErrorCode: null });
+
+  await cursors.saveWalk(a, stream, 'page-9', 'c6_overlap_capped');
+  const later = new Date('2026-11-12T00:00:00Z');
+  await cursors.advance(a, stream, later.toISOString(), later); // the end of a walk moves the watermark and clears the walk
+  expect(await cursors.read(a, stream)).toMatchObject({ cursor: later.toISOString(), walkCursor: null, asOf: later, lastErrorCode: null });
+
+  // saveWalk for an organization with no row creates one without a watermark; B's row never changed.
+  const c = 'c3c3c3c3-c3c3-43c3-c3c3-c3c3c3c3c3c3';
+  await cursors.saveWalk(c, stream, 'page-1', 'c6_page_limit');
+  expect(await cursors.read(c, stream)).toMatchObject({ walkCursor: 'page-1', asOf: null });
+  expect(await cursors.read(b, stream)).toMatchObject({ cursor: 'fake-watermark-b', walkCursor: null, asOf: new Date('2026-11-11T00:00:00Z'), lastErrorCode: null });
+});
+
 it('no other product source has SQL on ai_sync_cursors', () => {
   const found: string[] = [];
   const walk = (dir: string): void => {

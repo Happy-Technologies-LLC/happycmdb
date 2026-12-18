@@ -11,9 +11,13 @@
  *   rebuild-ai-receipt-index --organization <uuid> --apply --operator <name> --sha256 <dry-run sha256>
  *       Re-reads the rows and refuses (exit 2, nothing written) when their sha256 is not the reviewed one. Otherwise, in ONE
  *       transaction: snapshots the rows, deletes the organization's rows and its c6_receipts cursor, resyncs from C6 on the
- *       same connection and compares. A resync that does not succeed rolls the whole transaction back (the old rows and
- *       cursor stay; exit 1, the fixed code printed). The comparison covers every column except projection_as_of; a
- *       difference is reported (C6 may have grown since), not an error.
+ *       same connection and compares. A run that reaches a page bound ends with a soft progress code (`c6_page_limit`,
+ *       `c6_overlap_capped`) and a saved page cursor; the rebuild then runs again, resuming from that cursor, so a large
+ *       organization takes several runs inside the one transaction (its row locks are held for the whole rebuild; the
+ *       worker's statements give up on them after 5 s). A run that fails, or a progress run that stores no receipt (a C6
+ *       that never ends its listing), rolls the whole transaction back (the old rows and cursor stay; exit 1, the fixed
+ *       code printed). The comparison covers every column except projection_as_of; a difference is reported (C6 may have
+ *       grown since), not an error.
  *
  * Connection: only CMDB_RECEIPT_REBUILD_POSTGRES_{HOST,PORT,DB,USER,PASSWORD,SSL,SSL_CA_FILE} (the user is the migration
  * owner login), with the operator TLS rules (operator-tls.ts); the API server's ambient TLS toggles are dropped.
@@ -181,8 +185,13 @@ export async function main(
       await receipts.deleteAll(organizationId);
       await cursors.reset(organizationId, STREAM);
       // Both stores on THIS client: another connection would not see the uncommitted delete and would wait on its locks.
-      const result = await runC6ReceiptSync({ receipts, cursors }, organizationId, principal.token, baseUrl);
-      if (!result.success) throw new ResyncFailed(result.code ?? 'c6_unavailable'); // rolls the transaction back
+      for (;;) {
+        const result = await runC6ReceiptSync({ receipts, cursors }, organizationId, principal.token, baseUrl);
+        if (!result.success) throw new ResyncFailed(result.code ?? 'c6_unavailable'); // rolls the transaction back
+        if (result.code === undefined) break; // the walk reached the end of the listing
+        // A progress run: the next one resumes from the saved cursor. The index started empty, so a genuine run stores some.
+        if (result.inserted === 0) throw new ResyncFailed(result.code);
+      }
       return { kind: 'done', before, after: await receipts.list(organizationId) };
     });
     if (applied.kind === 'mismatch') return fail('refused: the live rows differ from the reviewed dry run (--sha256)', 2);

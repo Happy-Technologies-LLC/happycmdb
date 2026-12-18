@@ -16,10 +16,26 @@ import { AI_SYNC_C6_QUEUE, C6_FANOUT_JOB, C6_TENANT_JOB, enqueueC6ReceiptSyncs, 
 /** Every 15 minutes (the sync resumes from its watermark, so a missed run costs only latency). */
 export const C6_SYNC_CRON = '*/15 * * * *';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const RESULT_SHAPES = [
+export const C6_RESULT_SHAPES = [
   { enqueued: 'count' },
   { success: 'flag', inserted: 'count', seen: 'count' },
 ] as const;
+
+/** The job handler: the fan-out enqueues the tenant jobs; a tenant job (data exactly `{organizationId}`) syncs that organization. */
+export function createC6Handler(queue: Pick<Queue, 'add'>, baseUrl: string) {
+  return async (job: Job) => {
+    const data = job.data as Record<string, unknown> | null;
+    const keys = data !== null && typeof data === 'object' ? Object.keys(data) : null;
+    if (job.name === C6_FANOUT_JOB && keys?.length === 0) {
+      return { enqueued: await enqueueC6ReceiptSyncs(queue, getUnifiedCredentialService(getPostgresClient().pool)) };
+    }
+    const organizationId = data?.['organizationId'];
+    if (job.name !== C6_TENANT_JOB || keys?.length !== 1 || typeof organizationId !== 'string' || !UUID.test(organizationId)) {
+      throw new CodedJobError('ERR_VALIDATION');
+    }
+    return syncC6Receipts(organizationId, { pool: getPostgresClient().pool, baseUrl });
+  };
+}
 
 /**
  * Starts the scheduler and worker for the C6 named by `configuredUrl` (server configuration, never tenant data). Returns
@@ -33,18 +49,8 @@ export async function startAISyncC6(configuredUrl: string | undefined): Promise<
   }
   const connection = getRedisClient().getConnection().duplicate({ maxRetriesPerRequest: null });
   const queue = new Queue(AI_SYNC_C6_QUEUE, { connection });
-  const worker = new Worker(AI_SYNC_C6_QUEUE, codedProcessor(AI_SYNC_C6_QUEUE, RESULT_SHAPES, async (job: Job) => {
-    const data = job.data as Record<string, unknown> | null;
-    const keys = data !== null && typeof data === 'object' ? Object.keys(data) : null;
-    if (job.name === C6_FANOUT_JOB && keys?.length === 0) {
-      return { enqueued: await enqueueC6ReceiptSyncs(queue, getUnifiedCredentialService(getPostgresClient().pool)) };
-    }
-    const organizationId = data?.['organizationId'];
-    if (job.name !== C6_TENANT_JOB || keys?.length !== 1 || typeof organizationId !== 'string' || !UUID.test(organizationId)) {
-      throw new CodedJobError('ERR_VALIDATION');
-    }
-    return syncC6Receipts(organizationId, { pool: getPostgresClient().pool, baseUrl });
-  }), { connection, concurrency: 2 });
+  const worker = new Worker(AI_SYNC_C6_QUEUE, codedProcessor(AI_SYNC_C6_QUEUE, C6_RESULT_SHAPES, createC6Handler(queue, baseUrl)),
+    { connection, concurrency: 2 });
   worker.on('failed', (_job, error) => logger.error('[AISyncC6Worker] Job failed', { code: jobErrorCode(error) }));
   worker.on('error', error => logger.error('[AISyncC6Worker] Worker error', { code: jobErrorCode(error) }));
   await queue.add(C6_FANOUT_JOB, {}, { repeat: { pattern: C6_SYNC_CRON }, jobId: `${C6_FANOUT_JOB}-repeatable`,

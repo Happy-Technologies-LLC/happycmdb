@@ -211,7 +211,17 @@ Migration `058_internal_it_planned_services_seed.sql` (HAP-1427) seeds two more 
 | Incident triage | `bs-a68f121b-8a18-45c9-8c67-634a3526efa2` | Incident triage for internal teams | `so-b79e185a-aaf0-4cce-a64b-785af395de5f` |
 | Service desk knowledge answers | `bs-d95bb0a3-e3a2-4107-b121-56b335d9439e` | Service desk knowledge answers for internal teams | `so-e653ad00-b69e-4c5e-bdc4-327d6e9c4c21` |
 
-After 042, 043 and 058 the internal organization holds four services: the two `live` ones from 042 (which keep no offering) and these two. Like 042, 058 never overwrites an existing row and aborts if a seed service id belongs to another organization or a seed offering id sits under another service. Manual rollback: `rollback/058_internal_it_planned_services_seed.down.sql` (it deletes only the seeded offerings and the services that still carry the seed marker, and fails closed if a service gained other offerings).
+After 042, 043 and 058 the internal organization holds four services: the two `live` ones from 042 and these two. Like 042, 058 never overwrites an existing row and aborts if a seed service id belongs to another organization or a seed offering id sits under another service. Manual rollback: `rollback/058_internal_it_planned_services_seed.down.sql` (it deletes only the seeded offerings and the services that still carry the seed marker, and fails closed if a service gained other offerings).
+
+Migration `061_access_request_offering_seed.sql` (HAP-1427) gives "Access request fulfilment" its one offering, so each of the three portfolio services has exactly one:
+
+| Service | `service_id` | Offering | `offering_id` | Lifecycle |
+| --- | --- | --- | --- | --- |
+| Access request fulfilment | `bs-11ab0f28-85c8-4494-b220-e90758c6219a` | Access request fulfilment for internal teams | `so-975e216f-e1c6-4c78-ae07-5a126dfa569e` | `live` |
+
+The offering is `internal`, with an empty `service_level`. 061 changes no service row: the owner principal stays unset (an admin sets it later) and the owner stays `Internal IT`. It never overwrites an existing row with that offering id, and it aborts, writing nothing, if that id sits under another service or organization, or if "Access request fulfilment" is missing from the internal organization or is not `live` (an offering can be `live` only under a `live` service, so 061 does not re-create the service). On a V2/V3 schema without `dim_business_services` it is a no-op; with `service_offerings` missing it aborts. Manual rollback: `rollback/061_access_request_offering_seed.down.sql` (it deletes only that offering and the 061 journal row, and no service).
+
+"Identity and access management" (042) stays a platform dependency of "Access request fulfilment", outside the three portfolio services, and has no offering.
 
 ## Verification
 

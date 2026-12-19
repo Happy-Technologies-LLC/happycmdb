@@ -147,6 +147,8 @@ const snapshot = async (id: string) => ({
     (SELECT count(*)::int FROM audit_log) AS audit, (SELECT count(*)::int FROM ci_field_sources) AS fields,
     (SELECT count(*)::int FROM reconciliation_conflicts) AS conflicts, (SELECT count(*)::int FROM ci_change_history) AS history`))[0],
 });
+/** Another AI CI, so a relationship between two AI CIs never has the same id at both ends. */
+const partnerOf = (cls: AIClass) => ids[cls === 'agent-release' ? 'cell' : 'agent-release'];
 const sourceOwned = { status: 409, code: 'source_owned' };
 
 beforeAll(async () => {
@@ -292,6 +294,37 @@ describe('HAP-3637: the ai-model five-field minimum', () => {
     expect(mockGraph.nodes.size).toBe(graphNodes);
   });
 
+  it('a malformed minimum field in createOnly is refused on a new and on an existing ai-model, and writes nothing', async () => {
+    const writer = new AISyncWriter(getNeo4jClient());
+    const { ciId } = await writer.upsert(A, 'ml_bom', { class: 'ai-model', name: 'model co', attributes: { ...full, model_id: 'model-co' } });
+    const before = await snapshot(ciId);
+    const graphNodes = mockGraph.nodes.size;
+    for (const bad of [{ weights_hash: 'not-a-digest' }, { framework: '' }, { model_version: '  ' }, { inference_runtime: 7 }, { weights_hash: null }]) {
+      const [field] = Object.keys(bad);
+      const refused = new AISyncWriteRefused(`attribute ${field} value`).message;
+      for (const stream of ['c4_releases', 'ml_bom'] as const) {
+        await expect(writer.upsert(A, stream, { class: 'ai-model', name: 'fresh', attributes: { model_id: 'model-co-new', profile: 'default' },
+          createOnly: bad })).rejects.toThrow(refused);
+        await expect(writer.upsert(A, stream, { class: 'ai-model', name: 'model co', attributes: { ...full, model_id: 'model-co' },
+          createOnly: bad })).rejects.toThrow(refused);
+      }
+    }
+    expect(await snapshot(ciId)).toEqual(before);
+    expect(mockGraph.nodes.size).toBe(graphNodes);
+    // A well-formed minimum field in createOnly is stored on create.
+    const created = await writer.upsert(A, 'ml_bom', { class: 'ai-model', name: 'fresh ok', attributes: { model_id: 'model-co-ok', profile: 'default' },
+      createOnly: { weights_hash: digest('d'), first_seen_release: 'r1' } });
+    expect(mockGraph.nodes.get(created.ciId)).toMatchObject({ weights_hash: digest('d'), first_seen_release: 'r1' });
+  });
+
+  it('a whitespace-only natural key value is refused, as aiModelMinimumGaps treats it as blank', async () => {
+    const writer = new AISyncWriter(getNeo4jClient());
+    const graphNodes = mockGraph.nodes.size;
+    await expect(writer.upsert(A, 'c4_releases', { class: 'ai-model', name: 'blank', attributes: { model_id: '   ', profile: 'default' } }))
+      .rejects.toThrow(new AISyncWriteRefused('natural key model_id').message);
+    expect(mockGraph.nodes.size).toBe(graphNodes);
+  });
+
   it('a C4 write with only model_id and profile still succeeds and reports the four gaps', async () => {
     const writer = new AISyncWriter(getNeo4jClient());
     const { ciId, action } = await writer.upsert(A, 'c4_releases', { class: 'ai-model', name: 'c4 model',
@@ -349,7 +382,7 @@ describe('S2: REST /api/v1/cis refuses every AI class with 409 source_owned and 
   });
 });
 
-it('S3/N1: a merge from a source with higher authority than happylab-c4 cannot change release_digest, release_status or config_digest; a merge creating an AI class is refused', async () => {
+it('S3/N1: a merge from a source with higher authority than happylab-c4 cannot change release_digest, release_status or config_digest; a merge creating any AI class is refused', async () => {
   const id = ids['agent-release'];
   // The organization's policy ranks the rogue source above happylab-c4, which owns the three fields today.
   await rows(`INSERT INTO source_authority (organization_id, source_name, authority_score) VALUES ($1, 'happylab-c4', 5), ($1, 'rogue', 10)`, [A]);
@@ -365,26 +398,26 @@ it('S3/N1: a merge from a source with higher authority than happylab-c4 cannot c
   const merge = (body: object) => request(app).post('/api/v1/reconciliation/merge').set('authorization', bearer)
     .send({ name: 'rogue', source: 'rogue', attributes, ...body });
   for (const res of [await merge({ ci_type: 'server', source_id: 'rogue-1', identifiers: { external_id: 'rogue-1' } }),
-    await merge({ ci_type: 'agent-release', source_id: 'rogue-2', identifiers: { external_id: 'rogue-2' } })]) {
+    ...await Promise.all(CLASSES.map(cls => merge({ ci_type: cls, source_id: `rogue-${cls}`, identifiers: { external_id: `rogue-${cls}` } })))]) {
     expect({ status: res.status, code: res.body.code }).toEqual(sourceOwned);
   }
   expect(await snapshot(id)).toEqual(before);
   expect(mockGraph.nodes.get(id)).toMatchObject(SAMPLES['agent-release'][1]);
 });
 
-it('N1: a relationship write touching an AI CI is refused with source_owned (the sync writer adds INSTANCE_OF in S3/S4)', async () => {
+it.each(CLASSES)('N1: a relationship write touching an %s CI is refused with source_owned (the sync writer adds INSTANCE_OF in S3/S4)', async cls => {
   const server = randomUUID();
   mockGraph.nodes.set(server, { id: server, organization_id: A, name: 'plain', type: 'server', incarnation_id: randomUUID() });
-  const before = [await snapshot(ids['ai-deployment']), await snapshot(server)];
-  for (const body of [{ from_id: ids['ai-deployment'], to_id: ids['agent-release'], type: 'INSTANCE_OF' },
-    { from_id: server, to_id: ids['cell'], type: 'DEPENDS_ON' }]) {
+  const before = [await snapshot(ids[cls]), await snapshot(server)];
+  for (const body of [{ from_id: ids[cls], to_id: server, type: 'DEPENDS_ON' }, { from_id: server, to_id: ids[cls], type: 'DEPENDS_ON' },
+    { from_id: ids[cls], to_id: partnerOf(cls), type: 'INSTANCE_OF' }]) {
     const res = await request(app).post('/api/v1/relationships').set('authorization', bearer).send(body);
     expect({ status: res.status, code: res.body.code }).toEqual(sourceOwned);
   }
-  expect([await snapshot(ids['ai-deployment']), await snapshot(server)]).toEqual(before);
+  expect([await snapshot(ids[cls]), await snapshot(server)]).toEqual(before);
 });
 
-it('N1: resolving a type conflict (accept_source or merge) cannot give a plain CI an AI class', async () => {
+it.each(CLASSES)('N1: resolving a type conflict (accept_source or merge) cannot give a plain CI the %s class', async cls => {
   const server = randomUUID();
   mockGraph.nodes.set(server, { id: server, organization_id: A, name: 'plain', type: 'server', incarnation_id: randomUUID() });
   // A fresh pending conflict on `type`: the stored field source matches the conflict's target.
@@ -394,12 +427,12 @@ it('N1: resolving a type conflict (accept_source or merge) cannot give a plain C
   const [conflict] = await rows(`INSERT INTO reconciliation_conflicts (id, organization_id, ci_id, conflict_type, source_data,
       target_data, conflicting_fields, field_name, source_name, source_id, incoming_json, target_json, target_source_name, content_hash,
       detected_by)
-    VALUES ($1, $2, $3, 'field_conflict', '{}', '{}', '["type"]', 'type', 'rogue', 'rogue-3', '"agent-release"', '"server"', 'cmdb', $4,
-      'actor-a') RETURNING id`, [randomUUID(), A, server, revision]);
+    VALUES ($1, $2, $3, 'field_conflict', '{}', '{}', '["type"]', 'type', 'rogue', 'rogue-3', $5, '"server"', 'cmdb', $4,
+      'actor-a') RETURNING id`, [randomUUID(), A, server, revision, JSON.stringify(cls)]);
   const before = await snapshot(server);
   const resolve = (body: object) => request(app).post(`/api/v1/reconciliation/conflicts/${conflict!['id']}/resolve`)
     .set('authorization', bearer).send({ expected_revision: revision, ...body });
-  for (const res of [await resolve({ resolution: 'accept_source' }), await resolve({ resolution: 'merge', merged_data: 'AI_MODEL' })]) {
+  for (const res of [await resolve({ resolution: 'accept_source' }), await resolve({ resolution: 'merge', merged_data: cls.toUpperCase().replace(/-/g, '_') })]) {
     expect({ status: res.status, code: res.body.code }).toEqual(sourceOwned);
   }
   expect(await snapshot(server)).toEqual(before);
@@ -467,18 +500,18 @@ describe('A4: every other write path refuses an AI CI with source_owned and writ
     }
   });
 
-  it('REST DELETE /api/v1/relationships with an AI endpoint is 409 source_owned', async () => {
+  it.each(CLASSES)('REST DELETE /api/v1/relationships with an %s endpoint is 409 source_owned', async cls => {
     const server = randomUUID();
     mockGraph.nodes.set(server, { id: server, organization_id: A, name: 'plain', type: 'server', incarnation_id: randomUUID() });
-    const before = [await snapshot(ids['ai-deployment']), await snapshot(server)];
-    for (const [from, to, type] of [[ids['ai-deployment'], ids['agent-release'], 'INSTANCE_OF'], [server, ids['cell'], 'DEPENDS_ON']]) {
+    const before = [await snapshot(ids[cls]), await snapshot(server)];
+    for (const [from, to, type] of [[ids[cls], partnerOf(cls), 'INSTANCE_OF'], [server, ids[cls], 'DEPENDS_ON'], [ids[cls], server, 'DEPENDS_ON']]) {
       const res = await request(app).delete('/api/v1/relationships').query({ from_id: from, to_id: to, type }).set('authorization', bearer);
       expect({ status: res.status, code: res.body.code }).toEqual(sourceOwned);
     }
-    expect([await snapshot(ids['ai-deployment']), await snapshot(server)]).toEqual(before);
+    expect([await snapshot(ids[cls]), await snapshot(server)]).toEqual(before);
   });
 
-  it('GraphQL createRelationship and deleteRelationship with an AI endpoint are source_owned', async () => {
+  it.each(CLASSES)('GraphQL createRelationship and deleteRelationship with an %s endpoint are source_owned', async cls => {
     const server = randomUUID();
     mockGraph.nodes.set(server, { id: server, organization_id: A, name: 'plain', type: 'server', incarnation_id: randomUUID() });
     const loader = { clear: () => undefined, clearAll: () => undefined };
@@ -486,13 +519,13 @@ describe('A4: every other write path refuses an AI CI with source_owned and writ
       _type: 'access' as const, _organizationId: A }, _loaders: { _ciLoader: loader, _relationshipLoader: loader, _dependentLoader: loader } };
     const code = (call: Promise<unknown>) => call.then(() => 'resolved', (error: { extensions?: { code?: string } }) => error.extensions?.code);
     const mutation = resolvers.Mutation as Record<string, (parent: unknown, args: unknown, ctx: unknown) => Promise<unknown>>;
-    const before = [await snapshot(ids['ai-deployment']), await snapshot(server)];
+    const before = [await snapshot(ids[cls]), await snapshot(server)];
     expect([
-      await code(mutation['createRelationship']!(null, { input: { _fromId: server, _toId: ids['cell'], _type: 'DEPENDS_ON' } }, context)),
-      await code(mutation['deleteRelationship']!(null, { fromId: ids['ai-deployment'], toId: ids['agent-release'], type: 'INSTANCE_OF' },
+      await code(mutation['createRelationship']!(null, { input: { _fromId: server, _toId: ids[cls], _type: 'DEPENDS_ON' } }, context)),
+      await code(mutation['deleteRelationship']!(null, { fromId: ids[cls], toId: partnerOf(cls), type: 'INSTANCE_OF' },
         context)),
     ]).toEqual(['source_owned', 'source_owned']);
-    expect([await snapshot(ids['ai-deployment']), await snapshot(server)]).toEqual(before);
+    expect([await snapshot(ids[cls]), await snapshot(server)]).toEqual(before);
   });
 
   it('a journaled createCI without the sync writer\'s grant (the ETL Postgres-to-Neo4j repair) refuses every AI class', async () => {

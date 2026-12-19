@@ -124,14 +124,16 @@ function validatedProperties(stream: AISyncStream, write: AICIWrite): { key: str
   storableAttributes(write.attributes);
   const key = NATURAL_KEYS[write.class].map(field => {
     const value = write.attributes[field];
-    if (typeof value !== 'string' || !value || (field === 'release_digest' && !DIGEST.test(value))
+    if (typeof value !== 'string' || !value.trim() || (field === 'release_digest' && !DIGEST.test(value))
       || (URL_KEY_FIELDS.includes(field) && !isEndpointUrl(value))) {
       throw new AISyncWriteRefused(`natural key ${field}`);
     }
     return value;
   });
   if (write.class === 'ai-model') {
+    // createOnly values are stored on create too, so the minimum fields are validated there as well.
     validateModelMinimum(write.attributes);
+    validateModelMinimum(write.createOnly ?? {});
   }
   // The lifecycle is written only when the source states it; an update without one keeps the stored value (HAP-1604 A1).
   return { key, properties: { ...write.attributes, authoritative_source: route.source,

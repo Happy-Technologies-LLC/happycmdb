@@ -68,7 +68,7 @@ export type CIType =
   | SourceOwnedCIType;
 
 /**
- * HAP-1442 (AAI S1): AI CI classes. They are source-owned: only the AI sync writer (`AISyncWriter`, journaled, actor
+ * HAP-1442 (AAI S1), HAP-3637: AI CI classes (agent-release, ai-model, cell, ai-deployment, ai-agent, mcp-server, ai-dataset). They are source-owned: only the AI sync writer (`AISyncWriter`, journaled, actor
  * `sync:<stream>`, audit actor type `system`) creates them or writes their source fields; the Neo4jClient write methods
  * (REST, GraphQL, ITIL, reconciliation, relationships, legacy create) refuse them with `SourceOwnedError`.
  * Accepted residual direct Cypher writers outside Neo4jClient (HAP-1608) do not check the class and can still set their
@@ -78,7 +78,7 @@ export type CIType =
  * service's dependency edges; no organization predicate). The itil and bsm writers are library-only: no deployable
  * package reaches them (hp1-s4a-graph-write-inventory gate).
  */
-export const SOURCE_OWNED_CI_TYPES = ['agent-release', 'ai-model', 'cell', 'ai-deployment'] as const;
+export const SOURCE_OWNED_CI_TYPES = ['agent-release', 'ai-model', 'cell', 'ai-deployment', 'ai-agent', 'mcp-server', 'ai-dataset'] as const;
 export type SourceOwnedCIType = typeof SOURCE_OWNED_CI_TYPES[number];
 
 /** True for an AI class name in any spelling the write paths accept: `agent-release`, `agent_release`, `AGENT_RELEASE`. */
@@ -88,8 +88,24 @@ export function isSourceOwnedCIType(value: unknown): value is string {
 }
 
 /** The system of record an AI CI's fields come from (design brief §4). */
-export type AuthoritativeSource = 'happylab-c4' | 'hivecell-c8' | 'happycmdb-derived';
+export type AuthoritativeSource = 'happylab-c4' | 'hivecell-c8' | 'happycmdb-derived'
+  | 'cyclonedx-ml-bom' | 'mcp-discovery' | 'a2a-discovery';
 export type AILifecycle = 'live' | 'retired';
+
+/**
+ * HAP-3637: the five fields an `ai-model` CI should carry (the CycloneDX recommended minimum, named here without reading
+ * CycloneDX). The sync writer validates each when present; it does not require them, because the C4 stream cannot know
+ * the last four. An `ai-model` carries the minimum when `aiModelMinimumGaps` is empty.
+ */
+export const AI_MODEL_MINIMUM_FIELDS = ['model_id', 'model_version', 'weights_hash', 'framework', 'inference_runtime'] as const;
+
+/** The names of the minimum fields an `ai-model`'s properties lack: absent, null, or not a non-blank string. */
+export function aiModelMinimumGaps(properties: Readonly<Record<string, unknown>>): string[] {
+  return AI_MODEL_MINIMUM_FIELDS.filter(field => {
+    const value = properties[field];
+    return typeof value !== 'string' || value.trim() === '';
+  });
+}
 
 /** A write to a source-owned CI from anything but its sync writer; REST 409 / GraphQL `source_owned`. */
 export class SourceOwnedError extends Error {

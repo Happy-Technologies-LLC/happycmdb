@@ -275,7 +275,7 @@ describe('a failed create leaves no node without its history row, and no event',
 });
 
 describe('refusals write nothing', () => {
-  it.each(['agent-release', 'ai-model', 'cell', 'ai-deployment'])('refuses the source-owned class %s', async ci_type => {
+  it.each(['agent-release', 'ai-model', 'cell', 'ai-deployment', 'ai-agent', 'mcp-server', 'ai-dataset'])('refuses the source-owned class %s', async ci_type => {
     const before = await snapshot();
 
     await expect(engine().reconcileCI(discovered({ ci_type }), ORG_A)).rejects.toBeInstanceOf(SourceOwnedError);

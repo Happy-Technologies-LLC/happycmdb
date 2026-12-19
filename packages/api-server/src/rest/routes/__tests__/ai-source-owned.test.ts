@@ -104,7 +104,7 @@ jest.mock('../../../auth/neo4j-auth.repository', () => ({
 }));
 jest.mock('../../../middleware/audit.middleware', () => ({ auditMiddleware: (_req: Request, _res: Response, next: NextFunction) => next() }));
 
-import { loadConfig, SourceOwnedError, type CIInput } from '@cmdb/common';
+import { aiModelMinimumGaps, loadConfig, SourceOwnedError, type CIInput } from '@cmdb/common';
 import { AISyncWriter, AISyncWriteRefused, getAuditService, getNeo4jClient, getPostgresClient, type AISyncStream } from '@cmdb/database';
 import { getIdentityReconciliationEngine } from '@cmdb/identity-resolution';
 import { JWTService } from '../../../auth/jwt.service';
@@ -126,13 +126,18 @@ app.use('/api/v1/itil', itilRoutes);
 const bearer = `Bearer ${new JWTService(loadConfig().auth.jwt).generateAccessToken(admin._id, admin._username, admin._role, A, 0, Math.floor(Date.now() / 1000))}`;
 const rows = async (text: string, params: unknown[] = []) => (await mockSql(text, params)).rows;
 const digest = (hex: string) => `sha256:${hex.repeat(64)}`;
-const CLASSES = ['agent-release', 'ai-model', 'cell', 'ai-deployment'] as const;
+const CLASSES = ['agent-release', 'ai-model', 'cell', 'ai-deployment', 'ai-agent', 'mcp-server', 'ai-dataset'] as const;
 type AIClass = typeof CLASSES[number];
-const SAMPLES: Record<AIClass, ['c4_releases' | 'c8_cells' | 'c8_admissions', Record<string, string | number>]> = {
+const SOURCE_OF: Record<AISyncStream, string> = { c4_releases: 'happylab-c4', c8_cells: 'hivecell-c8', c8_admissions: 'hivecell-c8',
+  ml_bom: 'cyclonedx-ml-bom', mcp_discovery: 'mcp-discovery', a2a_discovery: 'a2a-discovery' };
+const SAMPLES: Record<AIClass, [AISyncStream, Record<string, string | number>]> = {
   'agent-release': ['c4_releases', { release_digest: digest('a'), release_status: 'approved', config_digest: digest('c') }],
   'ai-model': ['c4_releases', { model_id: 'model-1', profile: 'default' }],
   'cell': ['c8_cells', { cell_id: 'cell-1', cell_status: 'running' }],
   'ai-deployment': ['c8_admissions', { cell_id: 'cell-1', release_digest: digest('a'), running_count: 1 }],
+  'ai-agent': ['a2a_discovery', { agent_url: 'https://agents.example.test/a2a', agent_protocol: 'a2a' }],
+  'mcp-server': ['mcp_discovery', { server_url: 'https://mcp.example.test/mcp', transport: 'streamable-http' }],
+  'ai-dataset': ['ml_bom', { dataset_id: 'dataset-1', dataset_version: '2026.1' }],
 };
 const ids = {} as Record<AIClass, string>;
 /** Everything a refused write must leave as it was: the node, journal, audit chain, evidence and graph writes. */
@@ -175,7 +180,7 @@ beforeAll(async () => {
   for (const cls of CLASSES) {
     ids[cls] = randomUUID();
     mockGraph.nodes.set(ids[cls], { id: ids[cls], organization_id: A, name: `${cls} sample`, type: cls, lifecycle: 'live',
-      authoritative_source: SAMPLES[cls][0] === 'c4_releases' ? 'happylab-c4' : 'hivecell-c8', incarnation_id: randomUUID(), ...SAMPLES[cls][1] });
+      authoritative_source: SOURCE_OF[SAMPLES[cls][0]], incarnation_id: randomUUID(), ...SAMPLES[cls][1] });
   }
 }, 60000);
 afterAll(() => { host.kill(); });
@@ -198,6 +203,102 @@ it('S1: an agent-release written by the sync writer exists in Neo4j and PostgreS
   expect(created!['changes']).toEqual(expect.arrayContaining([
     expect.objectContaining({ field: 'authoritative_source', new_value: 'happylab-c4' }),
     expect.objectContaining({ field: 'release_digest', new_value: D })]));
+});
+
+describe('HAP-3637: the sync writer creates the AI-agent, MCP-server and AI-dataset classes through their own streams', () => {
+  const NEW = [
+    ['ai-agent', 'a2a_discovery', 'a2a-discovery', 'agent_url', { agent_url: 'https://agents.example.test/new', agent_protocol: 'a2a' }],
+    ['mcp-server', 'mcp_discovery', 'mcp-discovery', 'server_url', { server_url: 'https://mcp.example.test/new', transport: 'sse' }],
+    ['ai-dataset', 'ml_bom', 'cyclonedx-ml-bom', 'dataset_id', { dataset_id: 'dataset-new', dataset_version: '1', record_count: 10 }],
+  ] as const;
+
+  it.each(NEW)('%s: created by %s, a second write of the key updates it and never duplicates', async (cls, stream, source, keyField, attributes) => {
+    const writer = new AISyncWriter(getNeo4jClient());
+    const first = await writer.upsert(A, stream, { class: cls, name: `${cls} one`, attributes });
+    const second = await writer.upsert(A, stream, { class: cls, name: `${cls} one`, attributes: { ...attributes, note: 'changed' } });
+    expect([first.action, second.action, second.ciId]).toEqual(['created', 'updated', first.ciId]);
+    expect([...mockGraph.nodes.values()].filter(node => node[keyField] === attributes[keyField])).toEqual([expect.objectContaining({
+      id: first.ciId, organization_id: A, type: cls, authoritative_source: source, lifecycle: 'live', note: 'changed' })]);
+    expect(await rows(`SELECT operation, state, actor FROM ci_reconciliation_operations WHERE ci_id = $1 ORDER BY created_at`, [first.ciId]))
+      .toEqual([{ operation: 'direct_write', state: 'committed', actor: `sync:${stream}` },
+        { operation: 'direct_write', state: 'committed', actor: `sync:${stream}` }]);
+  });
+
+  it('an ai-dataset is one CI per dataset_id and dataset_version', async () => {
+    const writer = new AISyncWriter(getNeo4jClient());
+    const write = (dataset_version: string) => writer.upsert(A, 'ml_bom', { class: 'ai-dataset', name: 'versions', attributes: { dataset_id: 'dataset-v', dataset_version } });
+    const [v1, v2, v1again] = [await write('1'), await write('2'), await write('1')];
+    expect(v1.ciId).not.toBe(v2.ciId);
+    expect(v1again).toEqual({ ciId: v1.ciId, action: 'unchanged' });
+  });
+
+  it.each(NEW)('%s: a write through another stream is refused and writes nothing', async (cls, stream, _source, _key, attributes) => {
+    const writer = new AISyncWriter(getNeo4jClient());
+    const before = await snapshot(ids[cls]);
+    const others = (['c4_releases', 'c8_cells', 'c8_admissions', 'ml_bom', 'mcp_discovery', 'a2a_discovery'] as const).filter(other => other !== stream
+      && !(cls === 'ai-dataset' && other === 'ml_bom'));
+    for (const other of others) {
+      await expect(writer.upsert(A, other, { class: cls, name: 'forged', attributes })).rejects.toThrow(/does not write/);
+    }
+    expect(await snapshot(ids[cls])).toEqual(before);
+  });
+
+  it.each([
+    ['ai-agent', 'a2a_discovery', 'agent_url'], ['mcp-server', 'mcp_discovery', 'server_url'],
+  ] as const)('%s: a %s natural key that is not a plain absolute http(s) URL is refused', async (cls, stream, field) => {
+    const writer = new AISyncWriter(getNeo4jClient());
+    const before = await snapshot(ids[cls]);
+    for (const bad of ['', 'not a url', 'agents.example.test/a2a', 'ftp://agents.example.test/a', 'file:///etc/passwd', 'javascript:alert(1)',
+      'https://user:test-password-1@agents.example.test/a', 'https://user@agents.example.test/a', 'https://@agents.example.test/a',
+      'https://agents.example.test/a?x=1', 'https://agents.example.test/a?', 'https://agents.example.test/a#frag', 'https://agents.example.test/a b',
+      `https://agents.example.test/${'a'.repeat(2048)}`, 'https://']) {
+      await expect(writer.upsert(A, stream, { class: cls, name: 'bad', attributes: { [field]: bad } }))
+        .rejects.toThrow(new AISyncWriteRefused(`natural key ${field}`).message);
+    }
+    expect(await snapshot(ids[cls])).toEqual(before);
+    for (const ok of ['http://agents.example.test', 'https://agents.example.test:8443/a/b', `https://agents.example.test/${'a'.repeat(2048 - 'https://agents.example.test/'.length)}`]) {
+      await expect(writer.upsert(A, stream, { class: cls, name: 'ok', attributes: { [field]: ok } })).resolves.toMatchObject({ action: 'created' });
+    }
+  });
+});
+
+describe('HAP-3637: the ai-model five-field minimum', () => {
+  const full = { model_id: 'model-5', profile: 'default', model_version: '1.2.0', weights_hash: digest('b'), framework: 'pytorch', inference_runtime: 'vllm' };
+
+  it('a write with all five fields round-trips and has no gaps; the C4 stream and ml_bom stream both accept it', async () => {
+    const writer = new AISyncWriter(getNeo4jClient());
+    const { ciId } = await writer.upsert(A, 'ml_bom', { class: 'ai-model', name: 'model five', attributes: full });
+    const stored = mockGraph.nodes.get(ciId)!;
+    expect(stored).toMatchObject({ ...full, type: 'ai-model', authoritative_source: 'cyclonedx-ml-bom' });
+    expect(aiModelMinimumGaps(stored)).toEqual([]);
+    await expect(writer.upsert(A, 'c4_releases', { class: 'ai-model', name: 'model five', attributes: { ...full, framework: 'jax' } }))
+      .resolves.toMatchObject({ ciId, action: 'updated' });
+  });
+
+  it('a malformed weights_hash or a blank, non-string or over-long minimum field is refused and writes nothing', async () => {
+    const writer = new AISyncWriter(getNeo4jClient());
+    const before = await snapshot(ids['ai-model']);
+    const graphNodes = mockGraph.nodes.size;
+    for (const bad of [{ weights_hash: 'abc123' }, { weights_hash: `sha256:${'A'.repeat(64)}` }, { weights_hash: `sha1:${'a'.repeat(40)}` },
+      { weights_hash: 5 }, { weights_hash: null }, { model_version: '' }, { framework: '   ' }, { inference_runtime: 7 }, { model_version: null },
+      { framework: 'f'.repeat(257) }]) {
+      const [field] = Object.keys(bad);
+      for (const stream of ['c4_releases', 'ml_bom'] as const) {
+        await expect(writer.upsert(A, stream, { class: 'ai-model', name: 'bad model', attributes: { ...full, model_id: 'model-bad', ...bad } }))
+          .rejects.toThrow(new AISyncWriteRefused(`attribute ${field} value`).message);
+      }
+    }
+    expect(await snapshot(ids['ai-model'])).toEqual(before);
+    expect(mockGraph.nodes.size).toBe(graphNodes);
+  });
+
+  it('a C4 write with only model_id and profile still succeeds and reports the four gaps', async () => {
+    const writer = new AISyncWriter(getNeo4jClient());
+    const { ciId, action } = await writer.upsert(A, 'c4_releases', { class: 'ai-model', name: 'c4 model',
+      attributes: { model_id: 'model-c4', profile: 'default', c4_as_of: '2026-12-19T00:00:00Z' } });
+    expect(action).toBe('created');
+    expect(aiModelMinimumGaps(mockGraph.nodes.get(ciId)!)).toEqual(['model_version', 'weights_hash', 'framework', 'inference_runtime']);
+  });
 });
 
 it('S6: every sync-writer write (create and update, each stream) appends exactly one hash-chained audit_log row by sync:<stream>', async () => {

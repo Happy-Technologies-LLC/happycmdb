@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import type { AIPattern } from '@/services/ai-pattern.service';
+import { EMPTY_VALUE } from '@/lib/dashboardValue';
 import { PatternLearningOverview } from './PatternLearningOverview';
 
 const sessions = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
@@ -88,12 +89,12 @@ describe('PatternLearningOverview unknown figures', () => {
     sessions.value = { loading: false, learningStats: null, costAnalytics: null };
     render(<PatternLearningOverview />);
 
-    expect(figureOf('Discovery Sessions')).toBe('—');
-    expect(figureOf('Avg Confidence')).toBe('—');
-    expect(figureOf('Cost Savings')).toBe('—');
-    expect(figureOf('Auto-Approved')).toBe('—');
-    expect(figureOf('Success Rate')).toBe('—');
-    expect(figureOf('Pattern Hits')).toBe('—');
+    expect(figureOf('Discovery Sessions')).toBe(EMPTY_VALUE);
+    expect(figureOf('Avg Confidence')).toBe(EMPTY_VALUE);
+    expect(figureOf('Cost Savings')).toBe(EMPTY_VALUE);
+    expect(figureOf('Auto-Approved')).toBe(EMPTY_VALUE);
+    expect(figureOf('Success Rate')).toBe(EMPTY_VALUE);
+    expect(figureOf('Pattern Hits')).toBe(EMPTY_VALUE);
     expect(screen.queryByText('0%')).toBeNull();
     expect(screen.queryByText('Learning active')).toBeNull();
   });

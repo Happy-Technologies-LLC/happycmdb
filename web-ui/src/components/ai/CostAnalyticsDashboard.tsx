@@ -81,14 +81,16 @@ export const CostAnalyticsDashboard: React.FC = () => {
     sessions: day.sessions,
   })) || [];
 
-  const modelData = costAnalytics.costByModel?.map(model => ({
+  const COLORS = chartSeries;
+
+  // One colour per model, assigned over every model so the pie slice and the list dot of a model always agree.
+  const modelData = costAnalytics.costByModel?.map((model, index) => ({
     name: model.aiModel,
     cost: isKnown(model.cost) ? parseFloat(model.cost.toFixed(4)) : null,
     sessions: model.sessions,
+    color: COLORS[index % COLORS.length],
   })) || [];
   const pricedModels = modelData.filter(model => model.cost !== null);
-
-  const COLORS = chartSeries;
 
   const savings = costAnalytics.savingsFromPatterns;
   const totalCost = money(costAnalytics.totalCost, 2);
@@ -208,8 +210,8 @@ export const CostAnalyticsDashboard: React.FC = () => {
           <ResponsiveContainer width="100%" height={300}>
             <PieChart>
               <Pie data={pricedModels} cx="50%" cy="50%" labelLine={false} label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`} outerRadius={100} fill={brand.sky} dataKey="cost">
-                {pricedModels.map((_entry, index) => (
-                  <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                {pricedModels.map((entry) => (
+                  <Cell key={entry.name} fill={entry.color} />
                 ))}
               </Pie>
               <Tooltip
@@ -224,12 +226,12 @@ export const CostAnalyticsDashboard: React.FC = () => {
         <Card className="overflow-hidden">
           <SectionHeading level={3}>Model Statistics</SectionHeading>
           <div className="space-y-3">
-            {modelData.map((model, index) => (
+            {modelData.map((model) => (
               <Card key={model.name} inset="none" className="flex items-center justify-between p-3">
                 <div className="flex items-center gap-3">
                   <div
                     className="h-3 w-3 rounded-full"
-                    style={{ backgroundColor: COLORS[index % COLORS.length] }}
+                    style={{ backgroundColor: model.color }}
                   />
                   <div>
                     <p className="font-semibold">{model.name}</p>

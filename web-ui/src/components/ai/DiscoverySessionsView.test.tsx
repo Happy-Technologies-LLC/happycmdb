@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AIDiscoverySession } from '@/services/ai-pattern.service';
+import { EMPTY_VALUE } from '@/lib/dashboardValue';
 import { DiscoverySessionsView } from './DiscoverySessionsView';
 
 const hook = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
@@ -92,7 +93,7 @@ describe('DiscoverySessionsView figures', () => {
     render(<DiscoverySessionsView />);
     const cell = (host: string) => within(rowOf(host)).getAllByRole('cell')[headerIndex('CIs Found')];
     const headerIndex = (name: string) => screen.getAllByRole('columnheader').findIndex((h) => h.textContent === name);
-    expect(cell('web.internal')).toHaveTextContent(/^—$/);
+    expect(cell('web.internal').textContent).toBe(EMPTY_VALUE);
 
     cleanup();
     state({ sessions: [session({ discoveredCIs: [] })] });

@@ -4,11 +4,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
 import type { CostAnalytics } from '@/services/ai-pattern.service';
+import { EMPTY_VALUE } from '@/lib/dashboardValue';
 import { CostAnalyticsDashboard } from './CostAnalyticsDashboard';
 
 const hook = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 vi.mock('@/hooks/useDiscoverySessions', () => ({ useDiscoverySessions: () => hook.value }));
+// recharts needs a layout engine jsdom does not have. Only the pie slices are inspected: each Cell exposes its fill.
+vi.mock('recharts', () => {
+  const Empty = () => null;
+  const Passthrough = ({ children }: { children?: ReactNode }) => <>{children}</>;
+  return {
+    ResponsiveContainer: Passthrough,
+    PieChart: Passthrough,
+    Pie: Passthrough,
+    Cell: ({ fill }: { fill?: string }) => <i data-testid="pie-cell" data-fill={fill} />,
+    AreaChart: Empty,
+    Area: Empty,
+    BarChart: Empty,
+    Bar: Empty,
+    XAxis: Empty,
+    YAxis: Empty,
+    CartesianGrid: Empty,
+    Tooltip: Empty,
+  };
+});
 
 const analytics = (overrides: Record<string, unknown> = {}) =>
   ({
@@ -104,12 +125,41 @@ describe('CostAnalyticsDashboard figures', () => {
     expect(label.previousElementSibling).toHaveTextContent(/^\$5\.50$/);
   });
 
+  it('draws a model in the same colour in the Cost by Model pie and in the Model Statistics list', () => {
+    state(
+      analytics({
+        costByModel: [
+          { aiModel: 'm-a', cost: 4, sessions: 2 },
+          { aiModel: 'm-b', cost: null, sessions: 3 },
+          { aiModel: 'm-c', cost: 6, sessions: 5 },
+        ],
+      }),
+    );
+    render(<CostAnalyticsDashboard />);
+
+    // Normalise through the style engine so a hex fill and an rgb() dot compare equal.
+    const normalise = (colour: string | null) => {
+      const probe = document.createElement('i');
+      probe.style.backgroundColor = colour ?? '';
+      return probe.style.backgroundColor;
+    };
+    const sliceColours = screen.getAllByTestId('pie-cell').map((cell) => normalise(cell.getAttribute('data-fill')));
+    const dotColour = (model: string) =>
+      (screen.getByText(model).parentElement?.previousElementSibling as HTMLElement).style.backgroundColor;
+
+    expect(sliceColours).toHaveLength(2);
+    expect(sliceColours[0]).not.toBe('');
+    expect(sliceColours[0]).toBe(dotColour('m-a'));
+    expect(sliceColours[1]).toBe(dotColour('m-c'));
+    expect(dotColour('m-c')).not.toBe(dotColour('m-b'));
+  });
+
   it('reads pattern hits and AI discoveries that are null as unavailable, never 0, and a real 0 as 0', () => {
     state(analytics({ savingsFromPatterns: { totalSaved: 5.5, percentSaved: 31, patternHits: null, aiDiscoveries: null } }));
     render(<CostAnalyticsDashboard />);
     const hitsOf = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
-    expect(hitsOf('Pattern hits')).toBe('—');
-    expect(hitsOf('AI discoveries')).toBe('—');
+    expect(hitsOf('Pattern hits')).toBe(EMPTY_VALUE);
+    expect(hitsOf('AI discoveries')).toBe(EMPTY_VALUE);
 
     cleanup();
     state(analytics({ savingsFromPatterns: { totalSaved: 5.5, percentSaved: 31, patternHits: 0, aiDiscoveries: 0 } }));

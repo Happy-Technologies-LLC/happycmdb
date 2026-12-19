@@ -62,6 +62,7 @@ describe('AI pattern views when the server refuses the read', () => {
     refused = ['/ai/patterns'];
     mount(<PatternLibrary />);
     expect(await screen.findByText('No access to patterns')).toBeInTheDocument();
+    expect(await screen.findByText('Access denied.')).toBeInTheDocument();
     expect(screen.getAllByText("Permission 'read' required").length).toBeGreaterThan(0);
     expect(screen.queryByText('No patterns found')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
@@ -71,6 +72,7 @@ describe('AI pattern views when the server refuses the read', () => {
     refused = ['/ai/sessions'];
     mount(<DiscoverySessionsView />);
     expect(await screen.findByText('No access to discovery sessions')).toBeInTheDocument();
+    expect(await screen.findByText('Access denied.')).toBeInTheDocument();
     expect(screen.queryByText('No discovery sessions found')).toBeNull();
   });
 
@@ -78,6 +80,7 @@ describe('AI pattern views when the server refuses the read', () => {
     refused = ['/ai/analytics/cost'];
     mount(<CostAnalyticsDashboard />);
     expect(await screen.findByText('No access to cost analytics')).toBeInTheDocument();
+    expect(await screen.findByText('Access denied.')).toBeInTheDocument();
     expect(screen.queryByText('No cost data available')).toBeNull();
   });
 
@@ -85,6 +88,7 @@ describe('AI pattern views when the server refuses the read', () => {
     refused = ['/ai/patterns'];
     mount(<PatternLearningOverview />);
     expect(await screen.findByText('No access to pattern learning overview')).toBeInTheDocument();
+    expect(await screen.findByText('Access denied.')).toBeInTheDocument();
     expect(screen.queryByText('Total Patterns')).toBeNull();
   });
 });

@@ -3,6 +3,8 @@
 //   docker compose ... exec -T api-server node - < deploy/api-db-role-probe.cjs
 // One SELECT in a READ ONLY transaction, rolled back. Prints current_user and rolsuper; exits 0 only for
 // rolsuper=false, 2 for a superuser connection, 1 when the probe itself fails.
+// Limitation (HAP-3751): the Client below sets no `ssl` option, so with PostgreSQL TLS on (HAP-1643) the probe still
+// connects in cleartext; it relies on the server keeping `host` (not `hostssl`) rules. It does not check the TLS settings.
 const { Client } = require('pg');
 
 const env = process.env;

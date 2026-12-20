@@ -31,10 +31,13 @@ services:
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      # HAP-1643: host cert dir, read-only: server.crt, server.key (uid 70, mode 0600), ca.crt; see BUILD01-STAGING.md.
+      # HAP-1643: host cert dir, read-only, the whole directory (the server needs the key): server.crt, server.key (uid 70, mode 0600),
+      # ca/ca.crt (public); see BUILD01-STAGING.md. Clients (api-server, app-login, app-login-password, migrator) mount only its ca/
+      # subdirectory at /tls (HAP-3751), so server.key is never in a client container; their in-container CA path stays /tls/ca.crt.
       # Unset POSTGRES_TLS_DIR falls back to the tracked, empty ./postgres-tls-off (resolved against this file's directory), a
-      # path every checkout has: a bind source that does not exist is created by the Docker daemon as a root-owned directory
-      # inside the checkout, which deploy-app.sh then refuses as dirty. The server reads these files only with ssl=on.
+      # path every checkout has (its ca/ subdirectory is tracked too): a bind source that does not exist is created by the Docker
+      # daemon as a root-owned directory inside the checkout, which deploy-app.sh then refuses as dirty. The server reads these
+      # files only with ssl=on.
       - ${POSTGRES_TLS_DIR:-./postgres-tls-off}:/tls:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U cmdb_user -d cmdb"]
@@ -53,7 +56,7 @@ services:
       - -c
       - ssl_key_file=/tls/server.key
       - -c
-      - ssl_ca_file=/tls/ca.crt
+      - ssl_ca_file=/tls/ca/ca.crt
     restart: unless-stopped
 
   redis:
@@ -108,7 +111,7 @@ services:
       # REQUIRE_NON_SUPERUSER_DB=false together with POSTGRES_APP_USER=cmdb_user (deploy/BUILD01-STAGING.md).
       REQUIRE_NON_SUPERUSER_DB: ${REQUIRE_NON_SUPERUSER_DB:-true}
       # HAP-1643: switchable by deploy env, with POSTGRES_SSL on the postgres service. TLS on = POSTGRES_SSL=on, POSTGRES_SSL_MODE=verify-full,
-      # POSTGRES_SSL_CA_FILE=/tls/ca.crt. The client throws on a CA file under any other mode, so keep the three consistent. rollback: BUILD01-STAGING.md.
+      # POSTGRES_SSL_CA_FILE=/tls/ca.crt (the client mounts only <POSTGRES_TLS_DIR>/ca at /tls, HAP-3751). The client throws on a CA file under any other mode, so keep the three consistent. rollback: BUILD01-STAGING.md.
       # POSTGRES_SSL_ENABLED (read only when the mode is empty) follows the mode.
       POSTGRES_SSL_ENABLED: ${POSTGRES_SSL_MODE:-disable}
       POSTGRES_SSL_MODE: ${POSTGRES_SSL_MODE:-disable}
@@ -165,7 +168,7 @@ services:
       start_period: 90s
     restart: unless-stopped
     volumes:
-      - ${POSTGRES_TLS_DIR:-./postgres-tls-off}:/tls:ro
+      - ${POSTGRES_TLS_DIR:-./postgres-tls-off}/ca:/tls:ro
 
   # HAP-1562: one-shot, as the owner login; creates/re-asserts the API login before every migrator run (045 grants it).
   app-login:
@@ -187,7 +190,7 @@ services:
     volumes:
       - ./build01-staging-app-login.sql:/hap1562/build01-staging-app-login.sql:ro
       - ../packages/database/src/postgres/migrations/045_staging_app_login_acl.sql:/hap1562/045_staging_app_login_acl.sql:ro
-      - ${POSTGRES_TLS_DIR:-./postgres-tls-off}:/tls:ro
+      - ${POSTGRES_TLS_DIR:-./postgres-tls-off}/ca:/tls:ro
     command: ["psql", "-X", "-f", "/hap1562/build01-staging-app-login.sql"]
     restart: "no"
 
@@ -213,7 +216,7 @@ services:
       APP_LOGIN: ${POSTGRES_APP_USER:-cmdb_app}
       APP_LOGIN_PASSWORD: ${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD is required}
     volumes:
-      - ${POSTGRES_TLS_DIR:-./postgres-tls-off}:/tls:ro
+      - ${POSTGRES_TLS_DIR:-./postgres-tls-off}/ca:/tls:ro
     command: ["node", "--require", "./packages/common/dist/tls-preload.js", "packages/database/dist/postgres/set-app-login-password.js"]
     restart: "no"
 
@@ -237,7 +240,7 @@ services:
       POSTGRES_SSL_MODE: ${POSTGRES_SSL_MODE:-disable}
       POSTGRES_SSL_CA_FILE: ${POSTGRES_SSL_CA_FILE:-}
     volumes:
-      - ${POSTGRES_TLS_DIR:-./postgres-tls-off}:/tls:ro
+      - ${POSTGRES_TLS_DIR:-./postgres-tls-off}/ca:/tls:ro
     command: ["node", "--require", "./packages/common/dist/tls-preload.js", "packages/database/dist/postgres/run-migrations.js", "/app/packages/database/src/postgres/migrations"]
     restart: "no"
 

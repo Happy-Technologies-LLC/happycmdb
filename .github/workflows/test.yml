@@ -737,6 +737,20 @@ jobs:
       - name: Prove opt-in profile and migrate disposable empty Postgres
         run: bash deploy/test-staging-migrations.sh
 
+  staging-postgres-tls:
+    name: Staging PostgreSQL TLS
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prove PostgreSQL TLS with throwaway CA
+        run: bash deploy/test-staging-postgres-tls.sh
+
   nginx-config-test:
     # HAP-1231: every nginx config tracked in the repo must pass `nginx -t` in the context it is written for.
     # Full configs (a top-level `http {}` block) run as /etc/nginx/nginx.conf; everything else is a conf.d
@@ -1032,7 +1046,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
   ci-rollup:
-    needs: [unit-tests, integration-tests, e2e-tests, e2e-typecheck, staging-migrations, web-ui-build, web-ui-lint, backend-lint, npm12-install, nginx-config-test, docs-build, api-image-nmap, hap630-real-store, hap644-real-store, hap668-real-store, hap835-real-store, hap1422-real-store, hap1562-real-store]
+    needs: [unit-tests, integration-tests, e2e-tests, e2e-typecheck, staging-migrations, staging-postgres-tls, web-ui-build, web-ui-lint, backend-lint, npm12-install, nginx-config-test, docs-build, api-image-nmap, hap630-real-store, hap644-real-store, hap668-real-store, hap835-real-store, hap1422-real-store, hap1562-real-store]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -1046,6 +1060,7 @@ jobs:
           UNIT_TESTS_RESULT: ${{ needs.unit-tests.result }}
           INTEGRATION_TESTS_RESULT: ${{ needs.integration-tests.result }}
           STAGING_MIGRATIONS_RESULT: ${{ needs.staging-migrations.result }}
+          STAGING_POSTGRES_TLS_RESULT: ${{ needs.staging-postgres-tls.result }}
           E2E_TESTS_RESULT: ${{ needs.e2e-tests.result }}
           WEB_UI_BUILD_RESULT: ${{ needs.web-ui-build.result }}
           WEB_UI_LINT_RESULT: ${{ needs.web-ui-lint.result }}
@@ -1072,6 +1087,7 @@ jobs:
              [ "$INTEGRATION_TESTS_RESULT" = "success" ] &&
              [ "$E2E_TESTS_RESULT" = "success" ] &&
              [ "$STAGING_MIGRATIONS_RESULT" = "success" ] &&
+             [ "$STAGING_POSTGRES_TLS_RESULT" = "success" ] &&
              [ "$WEB_UI_BUILD_RESULT" = "success" ] &&
              [ "$WEB_UI_LINT_RESULT" = "success" ] &&
              [ "$BACKEND_LINT_RESULT" = "success" ] &&
@@ -1095,6 +1111,7 @@ jobs:
             [ "$INTEGRATION_TESTS_RESULT" = "success" ] || failures+=("integration-tests=$INTEGRATION_TESTS_RESULT")
             [ "$E2E_TESTS_RESULT" = "success" ] || failures+=("e2e-tests=$E2E_TESTS_RESULT")
             [ "$STAGING_MIGRATIONS_RESULT" = "success" ] || failures+=("staging-migrations=$STAGING_MIGRATIONS_RESULT")
+            [ "$STAGING_POSTGRES_TLS_RESULT" = "success" ] || failures+=("staging-postgres-tls=$STAGING_POSTGRES_TLS_RESULT")
             [ "$WEB_UI_BUILD_RESULT" = "success" ] || failures+=("web-ui-build=$WEB_UI_BUILD_RESULT")
             [ "$WEB_UI_LINT_RESULT" = "success" ] || failures+=("web-ui-lint=$WEB_UI_LINT_RESULT")
             [ "$BACKEND_LINT_RESULT" = "success" ] || failures+=("backend-lint=$BACKEND_LINT_RESULT")

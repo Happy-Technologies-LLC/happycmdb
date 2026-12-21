@@ -95,6 +95,8 @@ Enable: put the cert dir on the host in the layout above, set `POSTGRES_TLS_DIR`
 
 ### TLS live proof (operator, Docker host)
 
+The hosted CI job `staging-postgres-tls` (`deploy/test-staging-postgres-tls.sh`, required in `ci-rollup`) now runs these steps on every PR with a throwaway CA, in a disposable Compose project it removes afterwards. The manual steps below remain for a real staging certificate.
+
 Not run by the lane (HAP-3751 AC5); it needs a Docker host and is deliberately not a script. Run it in a disposable Compose project, never the live `staging-happycmdb` one, and never with the generation override. All values below are throwaway.
 
 1. Throwaway CA and server certificate (SAN `postgres`), in the layout above:

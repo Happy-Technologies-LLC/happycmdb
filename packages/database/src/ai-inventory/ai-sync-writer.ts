@@ -18,7 +18,7 @@ import { JournalAbortedError } from '../journal/journal';
 import type { Neo4jClient } from '../neo4j/client';
 import { SOURCE_OWNED_WRITE } from '../neo4j/source-owned-grant';
 
-export type AISyncStream = 'c4_releases' | 'c8_cells' | 'c8_admissions';
+export type AISyncStream = 'c4_releases' | 'c8_cells' | 'c8_admissions' | 'ml_bom' | 'mcp_discovery' | 'a2a_discovery';
 export type AIAttributeValue = string | number | boolean | null | readonly string[];
 
 export interface AICIWrite {
@@ -41,6 +41,10 @@ const STREAMS: Record<AISyncStream, { source: AuthoritativeSource; classes: read
     links: [{ type: 'USES', from: 'agent-release', to: 'ai-model' }] },
   c8_cells: { source: 'hivecell-c8', classes: ['cell'], asOf: 'c8_as_of', links: [] },
   c8_admissions: { source: 'hivecell-c8', classes: ['ai-deployment'], links: [] },
+  // HAP-3637: no producer yet; each stream is its class's authoritative source.
+  ml_bom: { source: 'cyclonedx-ml-bom', classes: ['ai-model', 'ai-dataset'], asOf: 'ml_bom_as_of', links: [] },
+  mcp_discovery: { source: 'mcp-discovery', classes: ['mcp-server'], asOf: 'mcp_as_of', links: [] },
+  a2a_discovery: { source: 'a2a-discovery', classes: ['ai-agent'], asOf: 'a2a_as_of', links: [] },
 };
 
 /** Natural key fields per class (brief §4): one CI per key per organization. */
@@ -49,7 +53,15 @@ const NATURAL_KEYS: Record<SourceOwnedCIType, readonly string[]> = {
   'ai-model': ['model_id', 'profile'],
   'cell': ['cell_id'],
   'ai-deployment': ['cell_id', 'release_digest'],
+  'ai-agent': ['agent_url'],
+  'mcp-server': ['server_url'],
+  'ai-dataset': ['dataset_id', 'dataset_version'],
 };
+
+/** Natural key fields whose value is an endpoint URL. */
+const URL_KEY_FIELDS: readonly string[] = ['agent_url', 'server_url'];
+/** `ai-model` minimum fields (HAP-3637) validated when present: a bounded non-blank string, `weights_hash` a digest. */
+const MODEL_TEXT_FIELDS: readonly string[] = ['model_version', 'framework', 'inference_runtime'];
 
 /** Properties the writer or createCI owns; a source attribute may not set them. */
 const RESERVED: readonly string[] = ['id', 'organization_id', 'type', 'ci_type', 'name', 'status', 'environment', 'metadata',
@@ -75,6 +87,35 @@ function storableAttributes(attributes: Record<string, AIAttributeValue>): Recor
   return attributes;
 }
 
+/** An absolute http(s) URL without userinfo, query or fragment, at most 2048 characters. */
+function isEndpointUrl(value: string): boolean {
+  if (value.length > 2048 || /\s/.test(value) || /[?#]/.test(value) || /^[a-z]+:\/\/[^/]*@/i.test(value)) {
+    return false;
+  }
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname !== '' && url.username === '' && url.password === '';
+  } catch {
+    return false;
+  }
+}
+
+function validateModelMinimum(attributes: Record<string, AIAttributeValue>): void {
+  for (const field of MODEL_TEXT_FIELDS) {
+    const value = attributes[field];
+    if (value === undefined) {
+      continue;
+    }
+    if (typeof value !== 'string' || value.trim() === '' || value.length > 256) {
+      throw new AISyncWriteRefused(`attribute ${field} value`);
+    }
+  }
+  const hash = attributes['weights_hash'];
+  if (hash !== undefined && (typeof hash !== 'string' || !DIGEST.test(hash))) {
+    throw new AISyncWriteRefused('attribute weights_hash value');
+  }
+}
+
 function validatedProperties(stream: AISyncStream, write: AICIWrite): { key: string[]; properties: Record<string, AIAttributeValue> } {
   const route = Object.hasOwn(STREAMS, stream) ? STREAMS[stream] : undefined;
   if (!route?.classes.includes(write.class)) throw new AISyncWriteRefused(`stream ${String(stream)} does not write ${String(write.class)}`);
@@ -83,11 +124,17 @@ function validatedProperties(stream: AISyncStream, write: AICIWrite): { key: str
   storableAttributes(write.attributes);
   const key = NATURAL_KEYS[write.class].map(field => {
     const value = write.attributes[field];
-    if (typeof value !== 'string' || !value || (field === 'release_digest' && !DIGEST.test(value))) {
+    if (typeof value !== 'string' || !value.trim() || (field === 'release_digest' && !DIGEST.test(value))
+      || (URL_KEY_FIELDS.includes(field) && !isEndpointUrl(value))) {
       throw new AISyncWriteRefused(`natural key ${field}`);
     }
     return value;
   });
+  if (write.class === 'ai-model') {
+    // createOnly values are stored on create too, so the minimum fields are validated there as well.
+    validateModelMinimum(write.attributes);
+    validateModelMinimum(write.createOnly ?? {});
+  }
   // The lifecycle is written only when the source states it; an update without one keeps the stored value (HAP-1604 A1).
   return { key, properties: { ...write.attributes, authoritative_source: route.source,
     ...(write.lifecycle !== undefined ? { lifecycle: write.lifecycle } : {}) } };

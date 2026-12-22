@@ -76,6 +76,9 @@ export const typeDefs = `
     AI_MODEL
     CELL
     AI_DEPLOYMENT
+    AI_AGENT
+    MCP_SERVER
+    AI_DATASET
   }
 
   """

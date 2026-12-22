@@ -104,7 +104,7 @@ jest.mock('../../../auth/neo4j-auth.repository', () => ({
 }));
 jest.mock('../../../middleware/audit.middleware', () => ({ auditMiddleware: (_req: Request, _res: Response, next: NextFunction) => next() }));
 
-import { loadConfig, SourceOwnedError, type CIInput } from '@cmdb/common';
+import { aiModelMinimumGaps, loadConfig, SourceOwnedError, type CIInput } from '@cmdb/common';
 import { AISyncWriter, AISyncWriteRefused, getAuditService, getNeo4jClient, getPostgresClient, type AISyncStream } from '@cmdb/database';
 import { getIdentityReconciliationEngine } from '@cmdb/identity-resolution';
 import { JWTService } from '../../../auth/jwt.service';
@@ -126,13 +126,18 @@ app.use('/api/v1/itil', itilRoutes);
 const bearer = `Bearer ${new JWTService(loadConfig().auth.jwt).generateAccessToken(admin._id, admin._username, admin._role, A, 0, Math.floor(Date.now() / 1000))}`;
 const rows = async (text: string, params: unknown[] = []) => (await mockSql(text, params)).rows;
 const digest = (hex: string) => `sha256:${hex.repeat(64)}`;
-const CLASSES = ['agent-release', 'ai-model', 'cell', 'ai-deployment'] as const;
+const CLASSES = ['agent-release', 'ai-model', 'cell', 'ai-deployment', 'ai-agent', 'mcp-server', 'ai-dataset'] as const;
 type AIClass = typeof CLASSES[number];
-const SAMPLES: Record<AIClass, ['c4_releases' | 'c8_cells' | 'c8_admissions', Record<string, string | number>]> = {
+const SOURCE_OF: Record<AISyncStream, string> = { c4_releases: 'happylab-c4', c8_cells: 'hivecell-c8', c8_admissions: 'hivecell-c8',
+  ml_bom: 'cyclonedx-ml-bom', mcp_discovery: 'mcp-discovery', a2a_discovery: 'a2a-discovery' };
+const SAMPLES: Record<AIClass, [AISyncStream, Record<string, string | number>]> = {
   'agent-release': ['c4_releases', { release_digest: digest('a'), release_status: 'approved', config_digest: digest('c') }],
   'ai-model': ['c4_releases', { model_id: 'model-1', profile: 'default' }],
   'cell': ['c8_cells', { cell_id: 'cell-1', cell_status: 'running' }],
   'ai-deployment': ['c8_admissions', { cell_id: 'cell-1', release_digest: digest('a'), running_count: 1 }],
+  'ai-agent': ['a2a_discovery', { agent_url: 'https://agents.example.test/a2a', agent_protocol: 'a2a' }],
+  'mcp-server': ['mcp_discovery', { server_url: 'https://mcp.example.test/mcp', transport: 'streamable-http' }],
+  'ai-dataset': ['ml_bom', { dataset_id: 'dataset-1', dataset_version: '2026.1' }],
 };
 const ids = {} as Record<AIClass, string>;
 /** Everything a refused write must leave as it was: the node, journal, audit chain, evidence and graph writes. */
@@ -142,6 +147,8 @@ const snapshot = async (id: string) => ({
     (SELECT count(*)::int FROM audit_log) AS audit, (SELECT count(*)::int FROM ci_field_sources) AS fields,
     (SELECT count(*)::int FROM reconciliation_conflicts) AS conflicts, (SELECT count(*)::int FROM ci_change_history) AS history`))[0],
 });
+/** Another AI CI, so a relationship between two AI CIs never has the same id at both ends. */
+const partnerOf = (cls: AIClass) => ids[cls === 'agent-release' ? 'cell' : 'agent-release'];
 const sourceOwned = { status: 409, code: 'source_owned' };
 
 beforeAll(async () => {
@@ -175,7 +182,7 @@ beforeAll(async () => {
   for (const cls of CLASSES) {
     ids[cls] = randomUUID();
     mockGraph.nodes.set(ids[cls], { id: ids[cls], organization_id: A, name: `${cls} sample`, type: cls, lifecycle: 'live',
-      authoritative_source: SAMPLES[cls][0] === 'c4_releases' ? 'happylab-c4' : 'hivecell-c8', incarnation_id: randomUUID(), ...SAMPLES[cls][1] });
+      authoritative_source: SOURCE_OF[SAMPLES[cls][0]], incarnation_id: randomUUID(), ...SAMPLES[cls][1] });
   }
 }, 60000);
 afterAll(() => { host.kill(); });
@@ -198,6 +205,133 @@ it('S1: an agent-release written by the sync writer exists in Neo4j and PostgreS
   expect(created!['changes']).toEqual(expect.arrayContaining([
     expect.objectContaining({ field: 'authoritative_source', new_value: 'happylab-c4' }),
     expect.objectContaining({ field: 'release_digest', new_value: D })]));
+});
+
+describe('HAP-3637: the sync writer creates the AI-agent, MCP-server and AI-dataset classes through their own streams', () => {
+  const NEW = [
+    ['ai-agent', 'a2a_discovery', 'a2a-discovery', 'agent_url', { agent_url: 'https://agents.example.test/new', agent_protocol: 'a2a' }],
+    ['mcp-server', 'mcp_discovery', 'mcp-discovery', 'server_url', { server_url: 'https://mcp.example.test/new', transport: 'sse' }],
+    ['ai-dataset', 'ml_bom', 'cyclonedx-ml-bom', 'dataset_id', { dataset_id: 'dataset-new', dataset_version: '1', record_count: 10 }],
+  ] as const;
+
+  it.each(NEW)('%s: created by %s, a second write of the key updates it and never duplicates', async (cls, stream, source, keyField, attributes) => {
+    const writer = new AISyncWriter(getNeo4jClient());
+    const first = await writer.upsert(A, stream, { class: cls, name: `${cls} one`, attributes });
+    const second = await writer.upsert(A, stream, { class: cls, name: `${cls} one`, attributes: { ...attributes, note: 'changed' } });
+    expect([first.action, second.action, second.ciId]).toEqual(['created', 'updated', first.ciId]);
+    expect([...mockGraph.nodes.values()].filter(node => node[keyField] === attributes[keyField])).toEqual([expect.objectContaining({
+      id: first.ciId, organization_id: A, type: cls, authoritative_source: source, lifecycle: 'live', note: 'changed' })]);
+    expect(await rows(`SELECT operation, state, actor FROM ci_reconciliation_operations WHERE ci_id = $1 ORDER BY created_at`, [first.ciId]))
+      .toEqual([{ operation: 'direct_write', state: 'committed', actor: `sync:${stream}` },
+        { operation: 'direct_write', state: 'committed', actor: `sync:${stream}` }]);
+  });
+
+  it('an ai-dataset is one CI per dataset_id and dataset_version', async () => {
+    const writer = new AISyncWriter(getNeo4jClient());
+    const write = (dataset_version: string) => writer.upsert(A, 'ml_bom', { class: 'ai-dataset', name: 'versions', attributes: { dataset_id: 'dataset-v', dataset_version } });
+    const [v1, v2, v1again] = [await write('1'), await write('2'), await write('1')];
+    expect(v1.ciId).not.toBe(v2.ciId);
+    expect(v1again).toEqual({ ciId: v1.ciId, action: 'unchanged' });
+  });
+
+  it.each(NEW)('%s: a write through another stream is refused and writes nothing', async (cls, stream, _source, _key, attributes) => {
+    const writer = new AISyncWriter(getNeo4jClient());
+    const before = await snapshot(ids[cls]);
+    const others = (['c4_releases', 'c8_cells', 'c8_admissions', 'ml_bom', 'mcp_discovery', 'a2a_discovery'] as const).filter(other => other !== stream
+      && !(cls === 'ai-dataset' && other === 'ml_bom'));
+    for (const other of others) {
+      await expect(writer.upsert(A, other, { class: cls, name: 'forged', attributes })).rejects.toThrow(/does not write/);
+    }
+    expect(await snapshot(ids[cls])).toEqual(before);
+  });
+
+  it.each([
+    ['ai-agent', 'a2a_discovery', 'agent_url'], ['mcp-server', 'mcp_discovery', 'server_url'],
+  ] as const)('%s: a %s natural key that is not a plain absolute http(s) URL is refused', async (cls, stream, field) => {
+    const writer = new AISyncWriter(getNeo4jClient());
+    const before = await snapshot(ids[cls]);
+    for (const bad of ['', 'not a url', 'agents.example.test/a2a', 'ftp://agents.example.test/a', 'file:///etc/passwd', 'javascript:alert(1)',
+      'https://user:test-password-1@agents.example.test/a', 'https://user@agents.example.test/a', 'https://@agents.example.test/a',
+      'https://agents.example.test/a?x=1', 'https://agents.example.test/a?', 'https://agents.example.test/a#frag', 'https://agents.example.test/a b',
+      `https://agents.example.test/${'a'.repeat(2048)}`, 'https://']) {
+      await expect(writer.upsert(A, stream, { class: cls, name: 'bad', attributes: { [field]: bad } }))
+        .rejects.toThrow(new AISyncWriteRefused(`natural key ${field}`).message);
+    }
+    expect(await snapshot(ids[cls])).toEqual(before);
+    for (const ok of ['http://agents.example.test', 'https://agents.example.test:8443/a/b', `https://agents.example.test/${'a'.repeat(2048 - 'https://agents.example.test/'.length)}`]) {
+      await expect(writer.upsert(A, stream, { class: cls, name: 'ok', attributes: { [field]: ok } })).resolves.toMatchObject({ action: 'created' });
+    }
+  });
+});
+
+describe('HAP-3637: the ai-model five-field minimum', () => {
+  const full = { model_id: 'model-5', profile: 'default', model_version: '1.2.0', weights_hash: digest('b'), framework: 'pytorch', inference_runtime: 'vllm' };
+
+  it('a write with all five fields round-trips and has no gaps; the C4 stream and ml_bom stream both accept it', async () => {
+    const writer = new AISyncWriter(getNeo4jClient());
+    const { ciId } = await writer.upsert(A, 'ml_bom', { class: 'ai-model', name: 'model five', attributes: full });
+    const stored = mockGraph.nodes.get(ciId)!;
+    expect(stored).toMatchObject({ ...full, type: 'ai-model', authoritative_source: 'cyclonedx-ml-bom' });
+    expect(aiModelMinimumGaps(stored)).toEqual([]);
+    await expect(writer.upsert(A, 'c4_releases', { class: 'ai-model', name: 'model five', attributes: { ...full, framework: 'jax' } }))
+      .resolves.toMatchObject({ ciId, action: 'updated' });
+  });
+
+  it('a malformed weights_hash or a blank, non-string or over-long minimum field is refused and writes nothing', async () => {
+    const writer = new AISyncWriter(getNeo4jClient());
+    const before = await snapshot(ids['ai-model']);
+    const graphNodes = mockGraph.nodes.size;
+    for (const bad of [{ weights_hash: 'abc123' }, { weights_hash: `sha256:${'A'.repeat(64)}` }, { weights_hash: `sha1:${'a'.repeat(40)}` },
+      { weights_hash: 5 }, { weights_hash: null }, { model_version: '' }, { framework: '   ' }, { inference_runtime: 7 }, { model_version: null },
+      { framework: 'f'.repeat(257) }]) {
+      const [field] = Object.keys(bad);
+      for (const stream of ['c4_releases', 'ml_bom'] as const) {
+        await expect(writer.upsert(A, stream, { class: 'ai-model', name: 'bad model', attributes: { ...full, model_id: 'model-bad', ...bad } }))
+          .rejects.toThrow(new AISyncWriteRefused(`attribute ${field} value`).message);
+      }
+    }
+    expect(await snapshot(ids['ai-model'])).toEqual(before);
+    expect(mockGraph.nodes.size).toBe(graphNodes);
+  });
+
+  it('a malformed minimum field in createOnly is refused on a new and on an existing ai-model, and writes nothing', async () => {
+    const writer = new AISyncWriter(getNeo4jClient());
+    const { ciId } = await writer.upsert(A, 'ml_bom', { class: 'ai-model', name: 'model co', attributes: { ...full, model_id: 'model-co' } });
+    const before = await snapshot(ciId);
+    const graphNodes = mockGraph.nodes.size;
+    for (const bad of [{ weights_hash: 'not-a-digest' }, { framework: '' }, { model_version: '  ' }, { inference_runtime: 7 }, { weights_hash: null }]) {
+      const [field] = Object.keys(bad);
+      const refused = new AISyncWriteRefused(`attribute ${field} value`).message;
+      for (const stream of ['c4_releases', 'ml_bom'] as const) {
+        await expect(writer.upsert(A, stream, { class: 'ai-model', name: 'fresh', attributes: { model_id: 'model-co-new', profile: 'default' },
+          createOnly: bad })).rejects.toThrow(refused);
+        await expect(writer.upsert(A, stream, { class: 'ai-model', name: 'model co', attributes: { ...full, model_id: 'model-co' },
+          createOnly: bad })).rejects.toThrow(refused);
+      }
+    }
+    expect(await snapshot(ciId)).toEqual(before);
+    expect(mockGraph.nodes.size).toBe(graphNodes);
+    // A well-formed minimum field in createOnly is stored on create.
+    const created = await writer.upsert(A, 'ml_bom', { class: 'ai-model', name: 'fresh ok', attributes: { model_id: 'model-co-ok', profile: 'default' },
+      createOnly: { weights_hash: digest('d'), first_seen_release: 'r1' } });
+    expect(mockGraph.nodes.get(created.ciId)).toMatchObject({ weights_hash: digest('d'), first_seen_release: 'r1' });
+  });
+
+  it('a whitespace-only natural key value is refused, as aiModelMinimumGaps treats it as blank', async () => {
+    const writer = new AISyncWriter(getNeo4jClient());
+    const graphNodes = mockGraph.nodes.size;
+    await expect(writer.upsert(A, 'c4_releases', { class: 'ai-model', name: 'blank', attributes: { model_id: '   ', profile: 'default' } }))
+      .rejects.toThrow(new AISyncWriteRefused('natural key model_id').message);
+    expect(mockGraph.nodes.size).toBe(graphNodes);
+  });
+
+  it('a C4 write with only model_id and profile still succeeds and reports the four gaps', async () => {
+    const writer = new AISyncWriter(getNeo4jClient());
+    const { ciId, action } = await writer.upsert(A, 'c4_releases', { class: 'ai-model', name: 'c4 model',
+      attributes: { model_id: 'model-c4', profile: 'default', c4_as_of: '2026-12-19T00:00:00Z' } });
+    expect(action).toBe('created');
+    expect(aiModelMinimumGaps(mockGraph.nodes.get(ciId)!)).toEqual(['model_version', 'weights_hash', 'framework', 'inference_runtime']);
+  });
 });
 
 it('S6: every sync-writer write (create and update, each stream) appends exactly one hash-chained audit_log row by sync:<stream>', async () => {
@@ -248,7 +382,7 @@ describe('S2: REST /api/v1/cis refuses every AI class with 409 source_owned and 
   });
 });
 
-it('S3/N1: a merge from a source with higher authority than happylab-c4 cannot change release_digest, release_status or config_digest; a merge creating an AI class is refused', async () => {
+it('S3/N1: a merge from a source with higher authority than happylab-c4 cannot change release_digest, release_status or config_digest; a merge creating any AI class is refused', async () => {
   const id = ids['agent-release'];
   // The organization's policy ranks the rogue source above happylab-c4, which owns the three fields today.
   await rows(`INSERT INTO source_authority (organization_id, source_name, authority_score) VALUES ($1, 'happylab-c4', 5), ($1, 'rogue', 10)`, [A]);
@@ -264,26 +398,26 @@ it('S3/N1: a merge from a source with higher authority than happylab-c4 cannot c
   const merge = (body: object) => request(app).post('/api/v1/reconciliation/merge').set('authorization', bearer)
     .send({ name: 'rogue', source: 'rogue', attributes, ...body });
   for (const res of [await merge({ ci_type: 'server', source_id: 'rogue-1', identifiers: { external_id: 'rogue-1' } }),
-    await merge({ ci_type: 'agent-release', source_id: 'rogue-2', identifiers: { external_id: 'rogue-2' } })]) {
+    ...await Promise.all(CLASSES.map(cls => merge({ ci_type: cls, source_id: `rogue-${cls}`, identifiers: { external_id: `rogue-${cls}` } })))]) {
     expect({ status: res.status, code: res.body.code }).toEqual(sourceOwned);
   }
   expect(await snapshot(id)).toEqual(before);
   expect(mockGraph.nodes.get(id)).toMatchObject(SAMPLES['agent-release'][1]);
 });
 
-it('N1: a relationship write touching an AI CI is refused with source_owned (the sync writer adds INSTANCE_OF in S3/S4)', async () => {
+it.each(CLASSES)('N1: a relationship write touching an %s CI is refused with source_owned (the sync writer adds INSTANCE_OF in S3/S4)', async cls => {
   const server = randomUUID();
   mockGraph.nodes.set(server, { id: server, organization_id: A, name: 'plain', type: 'server', incarnation_id: randomUUID() });
-  const before = [await snapshot(ids['ai-deployment']), await snapshot(server)];
-  for (const body of [{ from_id: ids['ai-deployment'], to_id: ids['agent-release'], type: 'INSTANCE_OF' },
-    { from_id: server, to_id: ids['cell'], type: 'DEPENDS_ON' }]) {
+  const before = [await snapshot(ids[cls]), await snapshot(server)];
+  for (const body of [{ from_id: ids[cls], to_id: server, type: 'DEPENDS_ON' }, { from_id: server, to_id: ids[cls], type: 'DEPENDS_ON' },
+    { from_id: ids[cls], to_id: partnerOf(cls), type: 'INSTANCE_OF' }]) {
     const res = await request(app).post('/api/v1/relationships').set('authorization', bearer).send(body);
     expect({ status: res.status, code: res.body.code }).toEqual(sourceOwned);
   }
-  expect([await snapshot(ids['ai-deployment']), await snapshot(server)]).toEqual(before);
+  expect([await snapshot(ids[cls]), await snapshot(server)]).toEqual(before);
 });
 
-it('N1: resolving a type conflict (accept_source or merge) cannot give a plain CI an AI class', async () => {
+it.each(CLASSES)('N1: resolving a type conflict (accept_source or merge) cannot give a plain CI the %s class', async cls => {
   const server = randomUUID();
   mockGraph.nodes.set(server, { id: server, organization_id: A, name: 'plain', type: 'server', incarnation_id: randomUUID() });
   // A fresh pending conflict on `type`: the stored field source matches the conflict's target.
@@ -293,12 +427,12 @@ it('N1: resolving a type conflict (accept_source or merge) cannot give a plain C
   const [conflict] = await rows(`INSERT INTO reconciliation_conflicts (id, organization_id, ci_id, conflict_type, source_data,
       target_data, conflicting_fields, field_name, source_name, source_id, incoming_json, target_json, target_source_name, content_hash,
       detected_by)
-    VALUES ($1, $2, $3, 'field_conflict', '{}', '{}', '["type"]', 'type', 'rogue', 'rogue-3', '"agent-release"', '"server"', 'cmdb', $4,
-      'actor-a') RETURNING id`, [randomUUID(), A, server, revision]);
+    VALUES ($1, $2, $3, 'field_conflict', '{}', '{}', '["type"]', 'type', 'rogue', 'rogue-3', $5, '"server"', 'cmdb', $4,
+      'actor-a') RETURNING id`, [randomUUID(), A, server, revision, JSON.stringify(cls)]);
   const before = await snapshot(server);
   const resolve = (body: object) => request(app).post(`/api/v1/reconciliation/conflicts/${conflict!['id']}/resolve`)
     .set('authorization', bearer).send({ expected_revision: revision, ...body });
-  for (const res of [await resolve({ resolution: 'accept_source' }), await resolve({ resolution: 'merge', merged_data: 'AI_MODEL' })]) {
+  for (const res of [await resolve({ resolution: 'accept_source' }), await resolve({ resolution: 'merge', merged_data: cls.toUpperCase().replace(/-/g, '_') })]) {
     expect({ status: res.status, code: res.body.code }).toEqual(sourceOwned);
   }
   expect(await snapshot(server)).toEqual(before);
@@ -366,18 +500,18 @@ describe('A4: every other write path refuses an AI CI with source_owned and writ
     }
   });
 
-  it('REST DELETE /api/v1/relationships with an AI endpoint is 409 source_owned', async () => {
+  it.each(CLASSES)('REST DELETE /api/v1/relationships with an %s endpoint is 409 source_owned', async cls => {
     const server = randomUUID();
     mockGraph.nodes.set(server, { id: server, organization_id: A, name: 'plain', type: 'server', incarnation_id: randomUUID() });
-    const before = [await snapshot(ids['ai-deployment']), await snapshot(server)];
-    for (const [from, to, type] of [[ids['ai-deployment'], ids['agent-release'], 'INSTANCE_OF'], [server, ids['cell'], 'DEPENDS_ON']]) {
+    const before = [await snapshot(ids[cls]), await snapshot(server)];
+    for (const [from, to, type] of [[ids[cls], partnerOf(cls), 'INSTANCE_OF'], [server, ids[cls], 'DEPENDS_ON'], [ids[cls], server, 'DEPENDS_ON']]) {
       const res = await request(app).delete('/api/v1/relationships').query({ from_id: from, to_id: to, type }).set('authorization', bearer);
       expect({ status: res.status, code: res.body.code }).toEqual(sourceOwned);
     }
-    expect([await snapshot(ids['ai-deployment']), await snapshot(server)]).toEqual(before);
+    expect([await snapshot(ids[cls]), await snapshot(server)]).toEqual(before);
   });
 
-  it('GraphQL createRelationship and deleteRelationship with an AI endpoint are source_owned', async () => {
+  it.each(CLASSES)('GraphQL createRelationship and deleteRelationship with an %s endpoint are source_owned', async cls => {
     const server = randomUUID();
     mockGraph.nodes.set(server, { id: server, organization_id: A, name: 'plain', type: 'server', incarnation_id: randomUUID() });
     const loader = { clear: () => undefined, clearAll: () => undefined };
@@ -385,13 +519,13 @@ describe('A4: every other write path refuses an AI CI with source_owned and writ
       _type: 'access' as const, _organizationId: A }, _loaders: { _ciLoader: loader, _relationshipLoader: loader, _dependentLoader: loader } };
     const code = (call: Promise<unknown>) => call.then(() => 'resolved', (error: { extensions?: { code?: string } }) => error.extensions?.code);
     const mutation = resolvers.Mutation as Record<string, (parent: unknown, args: unknown, ctx: unknown) => Promise<unknown>>;
-    const before = [await snapshot(ids['ai-deployment']), await snapshot(server)];
+    const before = [await snapshot(ids[cls]), await snapshot(server)];
     expect([
-      await code(mutation['createRelationship']!(null, { input: { _fromId: server, _toId: ids['cell'], _type: 'DEPENDS_ON' } }, context)),
-      await code(mutation['deleteRelationship']!(null, { fromId: ids['ai-deployment'], toId: ids['agent-release'], type: 'INSTANCE_OF' },
+      await code(mutation['createRelationship']!(null, { input: { _fromId: server, _toId: ids[cls], _type: 'DEPENDS_ON' } }, context)),
+      await code(mutation['deleteRelationship']!(null, { fromId: ids[cls], toId: partnerOf(cls), type: 'INSTANCE_OF' },
         context)),
     ]).toEqual(['source_owned', 'source_owned']);
-    expect([await snapshot(ids['ai-deployment']), await snapshot(server)]).toEqual(before);
+    expect([await snapshot(ids[cls]), await snapshot(server)]).toEqual(before);
   });
 
   it('a journaled createCI without the sync writer\'s grant (the ETL Postgres-to-Neo4j repair) refuses every AI class', async () => {

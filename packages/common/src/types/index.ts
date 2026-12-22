@@ -21,7 +21,7 @@ export type {
   AuthoritativeSource,
   AILifecycle,
 } from './ci.types';
-export { SOURCE_OWNED_CI_TYPES, isSourceOwnedCIType, SourceOwnedError, RELATIONSHIP_TYPES } from './ci.types';
+export { SOURCE_OWNED_CI_TYPES, isSourceOwnedCIType, AI_MODEL_MINIMUM_FIELDS, aiModelMinimumGaps, SourceOwnedError, RELATIONSHIP_TYPES } from './ci.types';
 
 // Estate topology summary (HAP-1924)
 export type {

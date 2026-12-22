@@ -33,6 +33,9 @@ export const VALID_NODE_LABELS = [
   'ai_model',
   'cell',
   'ai_deployment',
+  'ai_agent',
+  'mcp_server',
+  'ai_dataset',
 ] as const;
 
 /**

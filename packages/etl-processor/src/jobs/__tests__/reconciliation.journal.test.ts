@@ -181,7 +181,7 @@ describe('postgres-wins repair of a node missing in Neo4j', () => {
     expect(await getAuditService(getPostgresClient().pool).verifyAuditChain()).toMatchObject({ ok: true });
   });
 
-  it.each(['agent-release', 'ai-model', 'cell', 'ai-deployment'])('refuses the source-owned class %s: no node, no journal row', async type => {
+  it.each(['agent-release', 'ai-model', 'cell', 'ai-deployment', 'ai-agent', 'mcp-server', 'ai-dataset'])('refuses the source-owned class %s: no node, no journal row', async type => {
     const id = `source-owned-${type}`;
     await addRow(id, ORG_A, { type });
     const writes = mockGraph.writes.length;

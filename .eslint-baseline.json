@@ -2080,6 +2080,14 @@
   "@typescript-eslint/prefer-nullish-coalescing": 1,
   "@typescript-eslint/strict-boolean-expressions": 1
  },
+ "packages/discovery-engine/src/ai-sync/c9-client.ts": {
+  "@typescript-eslint/prefer-nullish-coalescing": 1,
+  "@typescript-eslint/strict-boolean-expressions": 1
+ },
+ "packages/discovery-engine/src/ai-sync/c9-definition-sync.ts": {
+  "@typescript-eslint/prefer-nullish-coalescing": 1,
+  "@typescript-eslint/strict-boolean-expressions": 1
+ },
  "packages/discovery-engine/src/enrichment/bsm-enricher.ts": {
   "@typescript-eslint/explicit-function-return-type": 1,
   "@typescript-eslint/no-explicit-any": 10,
@@ -2288,6 +2296,10 @@
   "@typescript-eslint/strict-boolean-expressions": 1
  },
  "packages/discovery-engine/src/workers/ai-sync-c8.worker.ts": {
+  "@typescript-eslint/prefer-nullish-coalescing": 1,
+  "@typescript-eslint/strict-boolean-expressions": 1
+ },
+ "packages/discovery-engine/src/workers/ai-sync-c9.worker.ts": {
   "@typescript-eslint/prefer-nullish-coalescing": 1,
   "@typescript-eslint/strict-boolean-expressions": 1
  },

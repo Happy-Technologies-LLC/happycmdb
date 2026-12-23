@@ -32,10 +32,11 @@ const BARE_BODIES: Record<string, string> = {
   noVerifiedOwner: 'Verified credential owner required',
   ownerPrincipalAdminOnly: 'owner_principal_id can be set or changed only by an admin',
 };
-/** The 403s whose `code` is not a ForbiddenError code (HAP-1613 the happylab-c4 tag rule, HAP-1448 the hive-c6 one, HAP-1354 the hivecell-c8 one); no other example may carry such a code. */
+/** The 403s whose `code` is not a ForbiddenError code (HAP-1613 the happylab-c4 tag rule, HAP-1448 the hive-c6 one, HAP-1354 the hivecell-c8 one, HAP-1447 the happyhive-c9 one); no other example may carry such a code. */
 const C4_BODY = { success: false, error: 'Forbidden', code: 'c4_principal_admin_required', message: 'Only organization admins may manage the happylab-c4 credential tag' };
 const HIVECELL_C8_BODY = { success: false, error: 'Forbidden', code: 'hivecell_c8_principal_admin_required', message: 'Only organization admins may manage the hivecell-c8 credential tag' };
 const HIVE_C6_BODY = { success: false, error: 'Forbidden', code: 'hive_c6_principal_admin_required', message: 'Only organization admins may manage the hive-c6 credential tag' };
+const HAPPYHIVE_C9_BODY = { success: false, error: 'Forbidden', code: 'happyhive_c9_principal_admin_required', message: 'Only organization admins may manage the happyhive-c9 credential tag' };
 
 const examplesOf = (media: Media): Array<[string, unknown]> => [
   ...(media.example === undefined ? [] : [['example', media.example] as [string, unknown]]),
@@ -75,6 +76,10 @@ describe('403 responses in openapi.yaml', () => {
       expect(violations(schema, { ...refusal, message: 'x' })).not.toEqual([]);
       expect(violations(schema, { ...refusal, code: 'PERMISSION_REQUIRED' })).not.toEqual([]);
     });
+
+    it('declares the happyhive-c9 tag refusal on credential writes', () => {
+      expect(mediaOf(spec.components.responses.CredentialWriteForbidden!).examples?.happyHiveC9PrincipalAdminRequired?.value).toEqual(HAPPYHIVE_C9_BODY);
+    });
   });
 
   describe('no 403 still describes the pre-HAP-1930 body', () => {
@@ -91,6 +96,8 @@ describe('403 responses in openapi.yaml', () => {
           expect({ exampleName, body }).toEqual({ exampleName, body: HIVE_C6_BODY });
         } else if (exampleName === 'hiveCellC8PrincipalAdminRequired') {
           expect({ exampleName, body }).toEqual({ exampleName, body: HIVECELL_C8_BODY });
+        } else if (exampleName === 'happyHiveC9PrincipalAdminRequired') {
+          expect({ exampleName, body }).toEqual({ exampleName, body: HAPPYHIVE_C9_BODY });
         } else {
           const forbiddenCodes = spec.components.schemas.ForbiddenError!.properties!.code!.enum!;
           expect({ exampleName, isForbiddenCode: forbiddenCodes.includes(body.code) }).toEqual({ exampleName, isForbiddenCode: true });

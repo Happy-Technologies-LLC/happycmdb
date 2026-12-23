@@ -53,6 +53,12 @@ const HIVECELL_C8_REFUSAL = {
   success: false, error: 'Forbidden', code: HIVECELL_C8_PRINCIPAL_ADMIN_REQUIRED,
   message: 'Only organization admins may manage the hivecell-c8 credential tag',
 };
+/** HAP-1447: the same rule for the happyhive-c9 tag. */
+const HAPPYHIVE_C9_PRINCIPAL_ADMIN_REQUIRED = 'happyhive_c9_principal_admin_required';
+const HAPPYHIVE_C9_REFUSAL = {
+  success: false, error: 'Forbidden', code: HAPPYHIVE_C9_PRINCIPAL_ADMIN_REQUIRED,
+  message: 'Only organization admins may manage the happyhive-c9 credential tag',
+};
 
 /** SQLSTATE of a pg error, if it carries one. */
 const sqlState = (error: unknown): unknown => (error as { code?: unknown } | null)?.code;
@@ -95,7 +101,8 @@ export class UnifiedCredentialController {
     const code = (error as { code?: unknown } | null)?.code;
     const body = code === C4_PRINCIPAL_ADMIN_REQUIRED ? C4_REFUSAL
       : code === HIVE_C6_PRINCIPAL_ADMIN_REQUIRED ? HIVE_C6_REFUSAL
-      : code === HIVECELL_C8_PRINCIPAL_ADMIN_REQUIRED ? HIVECELL_C8_REFUSAL : null;
+      : code === HIVECELL_C8_PRINCIPAL_ADMIN_REQUIRED ? HIVECELL_C8_REFUSAL
+      : code === HAPPYHIVE_C9_PRINCIPAL_ADMIN_REQUIRED ? HAPPYHIVE_C9_REFUSAL : null;
     if (body !== null) {
       res.status(403).json(body);
     }

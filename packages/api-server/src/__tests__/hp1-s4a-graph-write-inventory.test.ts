@@ -94,6 +94,7 @@ const WORKERS: Record<string, { count: number; primitive?: true }> = {
   'discovery-engine/src/workers/ai-sync.worker.ts': { count: 1 }, // HAP-1444 C4 release sync (codedProcessor)
   'discovery-engine/src/workers/ai-sync-c6.worker.ts': { count: 1 }, // HAP-1448 C6 receipt index sync (codedProcessor)
   'discovery-engine/src/workers/ai-sync-c8.worker.ts': { count: 1 }, // HAP-1354 C8 cell sync (codedProcessor)
+  'discovery-engine/src/workers/ai-sync-c9.worker.ts': { count: 1 }, // HAP-1447 C9 definition sync (codedProcessor)
   'discovery-engine/src/workers/cost-sync.worker.ts': { count: 3 },
   'etl-processor/src/index.ts': { count: 4 },
   'etl-processor/src/workers/v3-etl.worker.ts': { count: 3 },

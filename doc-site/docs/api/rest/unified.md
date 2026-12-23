@@ -129,7 +129,7 @@ Create a new credential with affinity matching rules.
 - `400 Bad Request` - Invalid credential data
 - `409 Conflict` - Credential name already exists
 - `401 Unauthorized` - Missing or invalid credential (see [Refusals common to every credential and credential-set route](#refusals-common-to-every-credential-and-credential-set-route))
-- `403 Forbidden` (`code: c4_principal_admin_required`, `hive_c6_principal_admin_required` or `hivecell_c8_principal_admin_required`) - Non-admin sent the `happylab-c4`, `hive-c6` or `hivecell-c8` tag (see [The `happylab-c4` tag](#the-happylab-c4-tag), [The `hive-c6` tag](#the-hive-c6-tag) and [The `hivecell-c8` tag](#the-hivecell-c8-tag))
+- `403 Forbidden` (`code: c4_principal_admin_required`, `hive_c6_principal_admin_required`, `hivecell_c8_principal_admin_required` or `happyhive_c9_principal_admin_required`) - Non-admin sent the `happylab-c4`, `hive-c6`, `hivecell-c8` or `happyhive-c9` tag (see [The `happylab-c4` tag](#the-happylab-c4-tag), [The `hive-c6` tag](#the-hive-c6-tag), [The `hivecell-c8` tag](#the-hivecell-c8-tag) and [The `happyhive-c9` tag](#the-happyhive-c9-tag))
 - `403 Forbidden` - Also the refusals listed under [Authentication](#authentication)
 
 ---
@@ -275,7 +275,7 @@ Update credential properties (name, affinity, tags, or credentials).
   - A `credentials` value that is not an object, holds `***REDACTED***` anywhere, has an all-digit key (`0`, `1`, ...) or holds a string made only of `*` is refused with the fixed message `Invalid credentials update` before anything is written (HAP-1227, HAP-1279). These are the shapes the old edit dialog produced from the read placeholder.
 - `409 Conflict` - Another of your credentials already has the new name
 - `401 Unauthorized` - Missing or invalid credential (see [Refusals common to every credential and credential-set route](#refusals-common-to-every-credential-and-credential-set-route))
-- `403 Forbidden` (`code: c4_principal_admin_required`, `hive_c6_principal_admin_required` or `hivecell_c8_principal_admin_required`) - Non-admin added the `happylab-c4`, `hive-c6` or `hivecell-c8` tag or edited a credential that carries one
+- `403 Forbidden` (`code: c4_principal_admin_required`, `hive_c6_principal_admin_required`, `hivecell_c8_principal_admin_required` or `happyhive_c9_principal_admin_required`) - Non-admin added the `happylab-c4`, `hive-c6`, `hivecell-c8` or `happyhive-c9` tag or edited a credential that carries one
 - `403 Forbidden` - Also the refusals listed under [Authentication](#authentication)
 - `500 Internal Server Error` - The updated credential cannot be decrypted or decoded (a stored value that is not valid JSON, or a damaged envelope): `{"success": false, "error": "Failed to update credential", "message": "Internal error"}`. The update is rolled back, so nothing is changed (HAP-1814). Sending a new `credentials` object replaces the stored value and avoids this.
 
@@ -299,7 +299,7 @@ curl -X DELETE "http://localhost:3000/api/v1/credentials/550e8400-e29b-41d4-a716
 - `404 Not Found` - Credential does not exist
 - `409 Conflict` - Credential is in use by discovery definitions, connector configurations or credential sets. The message carries counts of same-organization references only; a reference from another organization (or with no organization) is not counted but still refuses the delete, with a count-free message (`Cannot delete credential: it is currently in use`)
 - `401 Unauthorized` - Missing or invalid credential (see [Refusals common to every credential and credential-set route](#refusals-common-to-every-credential-and-credential-set-route))
-- `403 Forbidden` (`code: c4_principal_admin_required`, `hive_c6_principal_admin_required` or `hivecell_c8_principal_admin_required`) - Non-admin deleting a credential tagged `happylab-c4`, `hive-c6` or `hivecell-c8`
+- `403 Forbidden` (`code: c4_principal_admin_required`, `hive_c6_principal_admin_required`, `hivecell_c8_principal_admin_required` or `happyhive_c9_principal_admin_required`) - Non-admin deleting a credential tagged `happylab-c4`, `hive-c6`, `hivecell-c8` or `happyhive-c9`
 - `403 Forbidden` - Also the refusals listed under [Authentication](#authentication)
 
 ### The `happylab-c4` tag
@@ -336,11 +336,27 @@ The connection is defined only by `CMDB_RECEIPT_REBUILD_POSTGRES_{HOST,PORT,DB,U
 
 ### The `hivecell-c8` tag
 
-The organization's `bearer` credential tagged `hivecell-c8` is its Hive Cell cell-inventory principal (HAP-1354, Suite Contracts v2 C8). The same admin-only rule as `happylab-c4` applies: only org admins may create it, add the tag on update, edit, rotate or remove it, or delete the credential; others get `403` with `{"success": false, "error": "Forbidden", "code": "hivecell_c8_principal_admin_required", "message": "Only organization admins may manage the hivecell-c8 credential tag"}`. A credential with several principal tags is refused with the body of the first of `happylab-c4`, `hive-c6`, `hivecell-c8`. Keep one per organization: with two the sync refuses that organization (`c8_credential_ambiguous`); with none it reads nothing (`c8_no_credential`).
+The organization's `bearer` credential tagged `hivecell-c8` is its Hive Cell cell-inventory principal (HAP-1354, Suite Contracts v2 C8). The same admin-only rule as `happylab-c4` applies: only org admins may create it, add the tag on update, edit, rotate or remove it, or delete the credential; others get `403` with `{"success": false, "error": "Forbidden", "code": "hivecell_c8_principal_admin_required", "message": "Only organization admins may manage the hivecell-c8 credential tag"}`. A credential with several principal tags is refused with the body of the first of `happylab-c4`, `hive-c6`, `hivecell-c8`, `happyhive-c9`. Keep one per organization: with two the sync refuses that organization (`c8_credential_ambiguous`); with none it reads nothing (`c8_no_credential`).
 
 **What it feeds.** When the server names the cell (`HIVECELL_C8_URL`, an http(s) URL without userinfo; unset, the sync does not start), the API server reads `GET /v1/cell` every 15 minutes for each such organization, with that organization's own token, and keeps one `cell` CI per `cell_id` (source `hivecell-c8`, written only by the sync; REST, GraphQL and reconciliation refuse the class). It stores `name`, `endpoint`, `parent_cell_id`, `enforcement_version`, `sandbox_image_digest`, `cell_binary_version`, `cell_status` (the C8 `status`: `running`, `suspended` or `draining`) and `c8_as_of`, the time of the read. It does not store `last_seen`, lease data, payloads or any other field. A cell whose stored values already hold is not rewritten and gets no audit row (`c8_as_of` alone never counts as a change), so a heartbeat moving `last_seen` writes nothing.
 
 **Retirement.** One run is one sync window. A held live cell that a successful read does not serve is set to `lifecycle: retired` (one audit row; none on repeat) and is live again if a later read serves it. Nothing is deleted. A failed read (`c8_unavailable`, `c8_unauthenticated`, `c8_not_found`, `c8_invalid_response`) is no information: nothing is written or retired, the cursor stays and `ai_sync_cursors.last_error_code` records the code.
+
+### The `happyhive-c9` tag
+
+The organization's `bearer` credential tagged `happyhive-c9` is its HappyHive delivery-definition principal (HAP-1447, Suite Contracts v2 C9). The same admin-only rule as `happylab-c4` applies: only org admins may create it, add the tag on update, edit, rotate or remove it, or delete the credential; others get `403` with `{"success": false, "error": "Forbidden", "code": "happyhive_c9_principal_admin_required", "message": "Only organization admins may manage the happyhive-c9 credential tag"}`.
+
+Keep one per organization: with two the sync refuses that organization (`c9_credential_ambiguous`); with none it is not synced (`c9_no_credential`); an undecodable value or a token that is not 1 to 8192 printable ASCII characters without spaces is `c9_credential_invalid`. The principal must be a member of exactly one HappyHive organization, because CMDB sends no organization header. The token is sent as stored and is not refreshed: issue it with a lifetime that outlives the sync interval and rotate the credential before it expires.
+
+**What it feeds.** When the server names HappyHive (`HAPPYHIVE_C9_URL`, an http(s) URL without userinfo; unset, the sync does not start), the API server reads `GET /api/v1/delivery-definitions?service_id=` every 15 minutes for each `live` business service of each such organization, with that organization's own token. It writes nothing to HappyHive. The release CI of a definition's active version (the `agent-release` CI with that `release_digest`) is mapped to the service as `provides`, and `provides` mappings of the service to other `agent-release` CIs are removed; a definition with no active version removes them all. Each row added or removed appends one `audit_log` row (actor `sync:c9_definitions`). Mappings of other types and `provides` mappings to other CI classes are not changed.
+
+A service with no definition (`404 definition_not_found`) is left as it is. Outcomes are recorded in `ai_sync_cursors.last_error_code`:
+
+| Code | Effect |
+|------|--------|
+| `c9_release_ci_missing` | No usable CI for the active release yet: older release mappings are still removed, nothing is added, retried on the next run |
+| `service_not_found` | The definition names a service this organization does not have, or the service disappeared during the run: skipped |
+| `c9_unauthenticated`, `c9_unavailable`, `c9_not_found`, `c9_invalid_response` | The run stops; the failing service and those after it keep their mappings |
 
 ---
 

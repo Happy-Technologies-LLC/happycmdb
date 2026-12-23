@@ -5,6 +5,7 @@
 // the orchestrator starts and before the AI syncs; a start failure stops startup. The real scheduling
 // switch runs; only its scheduler and sync-service modules are replaced by start() recorders.
 const order: string[] = [];
+const c9Urls: unknown[] = [];
 const pool = { marker: 'pool' };
 let schedulerStart: () => Promise<void>;
 let exit: jest.SpyInstance;
@@ -18,6 +19,7 @@ jest.mock('@cmdb/discovery-engine', () => ({
   startAISyncC4: async () => { order.push('ai-sync-c4'); },
   startAISyncC6: async () => { order.push('ai-sync-c6'); },
   startAISyncC8: async () => { order.push('ai-sync-c8'); },
+  startAISyncC9: async (url: unknown) => { order.push('ai-sync-c9'); c9Urls.push(url); },
 }));
 jest.mock('../../../discovery-engine/src/schedulers/discovery-scheduler', () => ({
   getDiscoveryScheduler: () => ({ start: () => schedulerStart() }),
@@ -47,10 +49,12 @@ jest.mock('../db-role-guard', () => ({ checkDbRole: async () => { order.push('gu
 
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
 const savedSwitch = process.env['DISCOVERY_SCHEDULER_ENABLED'];
+const savedC9Url = process.env['HAPPYHIVE_C9_URL'];
 
 beforeEach(() => {
   jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] }); // startServer arms an hourly interval
   order.length = 0;
+  c9Urls.length = 0;
   schedulerStart = async () => { order.push('scheduler-start'); };
   exit = jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
   jest.resetModules();
@@ -61,6 +65,8 @@ afterEach(() => {
   jest.useRealTimers();
   if (savedSwitch === undefined) delete process.env['DISCOVERY_SCHEDULER_ENABLED'];
   else process.env['DISCOVERY_SCHEDULER_ENABLED'] = savedSwitch;
+  if (savedC9Url === undefined) delete process.env['HAPPYHIVE_C9_URL'];
+  else process.env['HAPPYHIVE_C9_URL'] = savedC9Url;
 });
 
 test('switch unset: startup completes and no scheduler or sync service starts', async () => {
@@ -76,9 +82,11 @@ test('switch unset: startup completes and no scheduler or sync service starts', 
 
 test('switch true: the scheduler then the sync service start right after the orchestrator, before the AI syncs', async () => {
   process.env['DISCOVERY_SCHEDULER_ENABLED'] = 'true';
+  process.env['HAPPYHIVE_C9_URL'] = 'http://test-hive.invalid';
   jest.isolateModules(() => { require('../index'); });
   await settle();
-  expect(order).toEqual(['guard', 'connectors', 'listen', 'discovery', 'scheduler-start', 'sync-start', 'ai-sync-c4', 'ai-sync-c6', 'ai-sync-c8']);
+  expect(order).toEqual(['guard', 'connectors', 'listen', 'discovery', 'scheduler-start', 'sync-start', 'ai-sync-c4', 'ai-sync-c6', 'ai-sync-c8', 'ai-sync-c9']);
+  expect(c9Urls).toEqual(['http://test-hive.invalid']);
   expect(exit).not.toHaveBeenCalled();
 });
 

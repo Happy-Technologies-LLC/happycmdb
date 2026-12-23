@@ -64,10 +64,18 @@ export type HiveCellC8PrincipalResolution =
   | { code: 'c8_no_credential' | 'c8_credential_ambiguous' | 'c8_credential_invalid' };
 /** HAP-1354: HAP-1613's rule for the hivecell-c8 tag; the error carries this code only. */
 export const HIVECELL_C8_PRINCIPAL_ADMIN_REQUIRED = 'hivecell_c8_principal_admin_required';
+/** HAP-1447 (AAI S4): the tag that marks an organization's HappyHive C9 delivery-definition bearer principal (one per organization). */
+export const HAPPYHIVE_C9_PRINCIPAL_TAG = 'happyhive-c9';
+export type HappyHiveC9PrincipalResolution =
+  | { token: string }
+  | { code: 'c9_no_credential' | 'c9_credential_ambiguous' | 'c9_credential_invalid' };
+/** HAP-1447: HAP-1613's rule for the happyhive-c9 tag; the error carries this code only. */
+export const HAPPYHIVE_C9_PRINCIPAL_ADMIN_REQUIRED = 'happyhive_c9_principal_admin_required';
 const PRINCIPAL_TAGS = [
   { tag: C4_PRINCIPAL_TAG, code: C4_PRINCIPAL_ADMIN_REQUIRED },
   { tag: HIVE_C6_PRINCIPAL_TAG, code: HIVE_C6_PRINCIPAL_ADMIN_REQUIRED },
   { tag: HIVECELL_C8_PRINCIPAL_TAG, code: HIVECELL_C8_PRINCIPAL_ADMIN_REQUIRED },
+  { tag: HAPPYHIVE_C9_PRINCIPAL_TAG, code: HAPPYHIVE_C9_PRINCIPAL_ADMIN_REQUIRED },
 ] as const;
 /**
  * The admin-only refusal for a non-admin whose input or stored row carries a principal tag (the C4 tag is checked
@@ -428,6 +436,41 @@ export class CredentialCRUDService {
   async listHiveCellC8PrincipalOrganizations(): Promise<string[]> {
     const { rows } = await this.pool.query(`SELECT DISTINCT organization_id FROM credentials
       WHERE organization_id IS NOT NULL AND protocol = 'bearer' AND tags @> ARRAY[$1]::text[] ORDER BY organization_id`, [HIVECELL_C8_PRINCIPAL_TAG]);
+    return (rows as Array<{ organization_id: string }>).map(row => row.organization_id);
+  }
+
+  /**
+   * HAP-1447: this organization's HappyHive C9 bearer token, read-only; the same rules as resolveHiveC6Principal (org and
+   * tag filter in SQL, one row, fixed codes, nothing logged). HappyHive takes Keycloak or Frappe JWTs, which run past the
+   * 512 characters the other principals allow, so this token is capped at 8192.
+   */
+  async resolveHappyHiveC9Principal(organizationId: string): Promise<HappyHiveC9PrincipalResolution> {
+    if (typeof organizationId !== 'string' || !UUID.test(organizationId)) {
+      return { code: 'c9_no_credential' };
+    }
+    const { rows } = await this.pool.query(`SELECT credentials FROM credentials
+      WHERE organization_id = $1 AND protocol = 'bearer' AND tags @> ARRAY[$2]::text[] LIMIT 2`, [organizationId, HAPPYHIVE_C9_PRINCIPAL_TAG]);
+    if (rows.length === 0) {
+      return { code: 'c9_no_credential' };
+    }
+    if (rows.length > 1) {
+      return { code: 'c9_credential_ambiguous' };
+    }
+    try {
+      const token = this.decodeStoredCredentials((rows as Array<{ credentials: unknown }>)[0]?.credentials)?.['token'];
+      if (typeof token === 'string' && /^[\x21-\x7e]{1,8192}$/.test(token)) {
+        return { token };
+      }
+    } catch {
+      // Dropped: the error text can carry plaintext.
+    }
+    return { code: 'c9_credential_invalid' };
+  }
+
+  /** HAP-1447: the organizations that hold a HappyHive C9 principal (ids only; nothing is decoded). */
+  async listHappyHiveC9PrincipalOrganizations(): Promise<string[]> {
+    const { rows } = await this.pool.query(`SELECT DISTINCT organization_id FROM credentials
+      WHERE organization_id IS NOT NULL AND protocol = 'bearer' AND tags @> ARRAY[$1]::text[] ORDER BY organization_id`, [HAPPYHIVE_C9_PRINCIPAL_TAG]);
     return (rows as Array<{ organization_id: string }>).map(row => row.organization_id);
   }
 

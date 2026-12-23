@@ -298,4 +298,4 @@ npm run test:coverage
 
 ## License
 
-MIT
+Apache 2.0

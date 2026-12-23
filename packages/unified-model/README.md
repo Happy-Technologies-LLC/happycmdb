@@ -474,7 +474,7 @@ This package is part of the HappyCMDB v3.0 monorepo. See the main [CLAUDE.md](..
 
 ## License
 
-MIT
+Apache 2.0
 
 ## Related Packages
 

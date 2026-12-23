@@ -274,7 +274,7 @@ Recommended test coverage:
 
 ## License
 
-MIT (consistent with HappyCMDB project)
+Apache 2.0 (consistent with HappyCMDB project)
 
 ---
 

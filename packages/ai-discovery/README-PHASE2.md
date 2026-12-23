@@ -487,4 +487,4 @@ The system gets **smarter and cheaper** over time as more patterns are learned!
 
 ## 📄 License
 
-MIT - See main HappyCMDB LICENSE file
+Apache 2.0 - See main HappyCMDB LICENSE file

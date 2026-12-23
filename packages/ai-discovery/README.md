@@ -442,4 +442,4 @@ AI_DISCOVERY_MONTHLY_BUDGET=100.00
 
 ## License
 
-MIT - See main HappyCMDB LICENSE file
+Apache 2.0 - See main HappyCMDB LICENSE file

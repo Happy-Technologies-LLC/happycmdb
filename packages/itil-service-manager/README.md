@@ -332,7 +332,7 @@ No configuration required. The package uses singleton database clients from `@cm
 
 ## License
 
-MIT
+Apache 2.0
 
 ## Contributing
 

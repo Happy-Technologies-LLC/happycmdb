@@ -370,4 +370,4 @@ To contribute to the documentation:
 
 ## License
 
-This documentation is part of the HappyCMDB project and is released under the MIT License.
+This documentation is part of the HappyCMDB project and is released under the Apache License 2.0.

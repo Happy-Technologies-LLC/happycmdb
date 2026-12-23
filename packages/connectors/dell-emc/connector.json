@@ -665,7 +665,7 @@
   "metadata": {
     "created_at": "2025-01-15T00:00:00Z",
     "updated_at": "2025-01-15T00:00:00Z",
-    "license": "MIT",
+    "license": "Apache-2.0",
     "homepage": "https://github.com/happycmdb/connectors/tree/main/dell-emc",
     "repository": "https://github.com/happycmdb/connectors",
     "support_url": "https://github.com/happycmdb/connectors/issues",

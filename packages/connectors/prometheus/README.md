@@ -234,7 +234,7 @@ If alerts are not extracted:
 
 ## License
 
-MIT
+Apache 2.0
 
 ## Support
 

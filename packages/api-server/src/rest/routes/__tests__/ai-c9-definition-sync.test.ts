@@ -55,6 +55,8 @@ function mockSql(text: string, params: unknown[] = [], op: 'query' | 'exec' = 'q
 }
 /** Runs before a statement of the code under test; a test injects a failure or a concurrent change here. */
 let mockBeforeStatement: ((text: string, params: unknown[]) => Promise<void>) | null = null;
+/** What each transaction passed to release(): an Error discards the connection. */
+const mockReleased: unknown[] = [];
 jest.mock('pg', () => {
   const actual = jest.requireActual('pg');
   const query = async (text: string, params: unknown[] = []) => {
@@ -65,7 +67,7 @@ jest.mock('pg', () => {
     options = {};
     on() { return this; }
     query(text: string, params?: unknown[]) { return query(text, params); }
-    async connect() { return { query, release: () => undefined }; }
+    async connect() { return { query, release: (error?: Error) => { mockReleased.push(error); } }; }
     async end() { return undefined; }
   }
   return { ...actual, Pool, default: { ...actual, Pool } };
@@ -356,6 +358,31 @@ it('AC2: a new active release replaces the old mapping with one audit row each, 
   expect([await mappings(), (await audits()).length, writes]).toEqual([...settled, []]);
 });
 
+it('AC2: a row another writer added or removed first gets no audit row, and a connection that cannot roll back is discarded', async () => {
+  await mapRow(a1, 'bs-a-1');
+  bind(TOKEN_A, 'bs-a-1', [REL2, 'active']);
+  const before = (await audits()).length;
+  mockBeforeStatement = async text => {
+    if (text.startsWith('DELETE FROM ci_business_service_mappings')) await mockSql('DELETE FROM ci_business_service_mappings');
+    if (text.startsWith('INSERT INTO ci_business_service_mappings')) await mapRow(a2, 'bs-a-1');
+  };
+  await expect(sync(A)).resolves.toEqual({ success: true, services: 2, added: 0, removed: 0 });
+  expect([await pairs(), (await audits()).length]).toEqual([[[a2, 'provides']], before]);
+
+  bind(TOKEN_A, 'bs-a-1', [REL1, 'active']);
+  mockReleased.length = 0;
+  mockBeforeStatement = async text => {
+    if (text.includes('INSERT INTO audit_log')) throw new Error('test-audit-write-failure');
+    if (text === 'ROLLBACK') throw new Error('test-rollback-failure');
+  };
+  try {
+    await expect(sync(A)).rejects.toThrow('test-audit-write-failure');
+    expect(mockReleased).toEqual([expect.objectContaining({ message: 'test-rollback-failure' })]);
+  } finally {
+    await mockSql('ROLLBACK'); // the one the code could not send
+  }
+});
+
 it('AC3: a release with no CI removes the old row and records c9_release_ci_missing; a later run adds it once the CI exists', async () => {
   const REL3 = digest('3');
   await mapRow(a1, 'bs-a-1');
@@ -537,6 +564,8 @@ it('AC12: the sync starts only for an http(s) HAPPYHIVE_C9_URL without userinfo;
     'http://hive.internal/api?x=1'].map(c9Origin)).toEqual([null, null, null, null, null, null, 'http://hive.internal']);
   for (const url of [undefined, '', 'ftp://hive.internal', 'https://u:p@hive.internal']) await expect(startAISyncC9(url)).resolves.toBeNull();
   expect(mockBull.queues).toEqual([]);
+  await expect(sync('not-a-uuid')).rejects.toThrow('invalid organization id');
+  expect(hive.hits).toEqual([]);
   const handle = (await startAISyncC9(`${baseUrl}/ignored/path`))!;
   expect(handle).not.toBeNull();
   const [queue] = mockBull.queues;

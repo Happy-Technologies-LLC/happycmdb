@@ -491,7 +491,16 @@ it('AC8: HappyHive receives only GETs, for this organization’s live services, 
   bind(TOKEN_B, 'bs-b-1', [digest('9'), 'active']);
   const other = () => rows(`SELECT * FROM ci_business_service_mappings WHERE service_id = 'bs-b-1'`);
   const held = [await other(), await cursor(B)];
-  await expect(sync(A)).resolves.toMatchObject({ success: true, added: 1 });
+  const logs = logSpies();
+  try {
+    const result = await sync(A);
+    expect(result).toMatchObject({ success: true, added: 1 });
+    // A finished run exposes the token in none of its result, its logs or its audit rows.
+    expect(logs[0]!.mock.calls.length).toBeGreaterThan(0);
+    expect(JSON.stringify([result, logs.map(spy => spy.mock.calls), await audits()])).not.toContain(TOKEN_A);
+  } finally {
+    logs.forEach(spy => spy.mockRestore());
+  }
   expect(hive.hits.map(hit => [hit.method, hit.path, hit.query, hit.auth])).toEqual([
     ['GET', '/api/v1/delivery-definitions', ['service_id'], `Bearer ${TOKEN_A}`],
     ['GET', '/api/v1/delivery-definitions', ['service_id'], `Bearer ${TOKEN_A}`],

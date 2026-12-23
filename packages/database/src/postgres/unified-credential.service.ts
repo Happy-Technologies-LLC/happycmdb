@@ -25,7 +25,7 @@ import {
   CredentialMatchResult,
   CredentialValidationResult,
 } from '@cmdb/common';
-import { C4PrincipalResolution, CredentialCRUDService, CredentialFilters, HiveC6PrincipalResolution, HiveCellC8PrincipalResolution } from './credential-services/crud.service';
+import { C4PrincipalResolution, CredentialCRUDService, CredentialFilters, HappyHiveC9PrincipalResolution, HiveC6PrincipalResolution, HiveCellC8PrincipalResolution } from './credential-services/crud.service';
 import { CredentialAffinityService } from './credential-services/affinity.service';
 import { CredentialValidationService } from './credential-services/validation.service';
 
@@ -105,6 +105,15 @@ export class UnifiedCredentialService {
 
   async listHiveCellC8PrincipalOrganizations(): Promise<string[]> {
     return this.crudService.listHiveCellC8PrincipalOrganizations();
+  }
+
+  // HAP-1447: HappyHive C9 delivery-definition principal (read-only; see CredentialCRUDService)
+  async resolveHappyHiveC9Principal(organizationId: string): Promise<HappyHiveC9PrincipalResolution> {
+    return this.crudService.resolveHappyHiveC9Principal(organizationId);
+  }
+
+  async listHappyHiveC9PrincipalOrganizations(): Promise<string[]> {
+    return this.crudService.listHappyHiveC9PrincipalOrganizations();
   }
 
   // Affinity Matching

@@ -803,6 +803,89 @@ it('HAP-1354: an org admin manages the hivecell-c8 credential; resolveHiveCellC8
   await sql('DELETE FROM credentials WHERE id = ANY($1::uuid[])', [[c4row.body.data.id, c6row.body.data.id]]);
 });
 
+// HAP-1447: the happyhive-c9 tag (the HappyHive C9 delivery-definition bearer principal) follows the same admin-only rule.
+const C9 = 'happyhive-c9';
+const c9Refusal = { success: false, error: 'Forbidden', code: 'happyhive_c9_principal_admin_required', message: 'Only organization admins may manage the happyhive-c9 credential tag' };
+const c9 = (org: string) => new CredentialCRUDService(hivePool).resolveHappyHiveC9Principal(org);
+afterEach(() => sql('DELETE FROM credentials WHERE $1 = ANY(tags)', [C9]));
+const storedBearer = (id: string, name: string, token: string, tags: string[], org = A) => sql(
+  `INSERT INTO credentials (id, name, protocol, scope, credentials, tags, created_by, organization_id) VALUES ($1, $2, 'bearer', 'api', $3, $4, 'd', $5)`,
+  [id, name, JSON.stringify(getEncryptionService().encrypt(JSON.stringify({ token }))), tags, org]);
+
+it('HAP-1447: a non-admin cannot create or tag a happyhive-c9 credential, in the 403 body the spec declares', async () => {
+  const create = await request(app).post('/api/v1/credentials').set(as('a')).send(bearer('A-c9-plant', ['ops', C9]));
+  expect([create.status, create.body]).toEqual([403, c9Refusal]);
+  expect(violations(declaredResponse('/credentials', 'post', '403').schema!, create.body)).toEqual([]);
+  const own = await request(app).post('/api/v1/credentials').set(as('a')).send(bearer('A-c9-own', ['ops']));
+  const before = await sql('SELECT * FROM credentials WHERE id = $1', [own.body.data.id]);
+  const add = await request(app).put(`/api/v1/credentials/${own.body.data.id}`).set(as('a')).send({ tags: ['ops', C9] });
+  expect([add.status, add.body]).toEqual([403, c9Refusal]);
+  expect(violations(declaredResponse('/credentials/{id}', 'put', '403').schema!, add.body)).toEqual([]);
+  expect(await sql('SELECT * FROM credentials WHERE id = $1', [own.body.data.id])).toEqual(before);
+  expect(await sql('SELECT id FROM credentials WHERE $1 = ANY(tags)', [C9])).toEqual([]);
+});
+
+it('HAP-1447: a non-admin owner cannot rotate, retag, rename or delete an existing happyhive-c9 credential; earlier tags still answer first', async () => {
+  const id = '55555555-5555-4555-8555-55555555555b';
+  await storedBearer(id, 'A-legacy-c9', 'legacy-c9-token', [C9]);
+  const before = await sql('SELECT * FROM credentials WHERE id = $1', [id]);
+  for (const body of [{ tags: [] }, { tags: ['other'] }, { credentials: { token: 'planted-token' } }, { name: 'renamed' }]) {
+    const put = await request(app).put(`/api/v1/credentials/${id}`).set(as('d')).send(body);
+    expect([put.status, put.body]).toEqual([403, c9Refusal]);
+  }
+  const del = await request(app).delete(`/api/v1/credentials/${id}`).set(as('d'));
+  expect([del.status, del.body]).toEqual([403, c9Refusal]);
+  expect(violations(declaredResponse('/credentials/{id}', 'delete', '403').schema!, del.body)).toEqual([]);
+  expect(await sql('SELECT * FROM credentials WHERE id = $1', [id])).toEqual(before);
+  expect(await c9(A)).toEqual({ token: 'legacy-c9-token' });
+  // happyhive-c9 is last: a credential carrying an earlier principal tag too is refused with that tag's body.
+  for (const [tag, refusal] of [[C4, c4Refusal], [C6, c6Refusal], [C8, c8Refusal]] as const) {
+    const both = await request(app).post('/api/v1/credentials').set(as('a')).send(bearer(`A-${tag}-c9`, [C9, tag]));
+    expect([both.status, both.body]).toEqual([403, refusal]);
+  }
+});
+
+it('HAP-1447: the final DELETE refuses a happyhive-c9 tag added after the ownership check, for a non-admin', async () => {
+  const id = '55555555-5555-4555-8555-55555555555c';
+  await storedBearer(id, 'A-race-c9', 'race-c9-token', ['ops']);
+  const racing = { connect: async () => ({ release: () => undefined, query: async (text: string, params?: unknown[]) => {
+    if (text.trimStart().startsWith('DELETE FROM credentials')) await sql('UPDATE credentials SET tags = ARRAY[$2]::text[] WHERE id = $1', [id, C9]);
+    return { rows: await sql(text, params) };
+  } }) } as unknown as Pool;
+  await expect(new CredentialCRUDService(racing).delete(id, 'd', A, false)).rejects.toMatchObject({ name: 'CredentialNotFoundError' });
+  expect(await sql('SELECT tags FROM credentials WHERE id = $1', [id])).toEqual([{ tags: [C9] }]);
+  await new CredentialCRUDService(pool as unknown as Pool).delete(id, 'd', A, true);
+  expect(await sql('SELECT id FROM credentials WHERE id = $1', [id])).toEqual([]);
+});
+
+it('HAP-1447: an org admin manages the happyhive-c9 credential; resolveHappyHiveC9Principal returns that organization\'s token only, and fixed codes otherwise', async () => {
+  const created = await request(app).post('/api/v1/credentials').set(as('admin')).send(bearer('A-c9', [C9]));
+  expect(created.status).toBe(201);
+  const id: string = created.body.data.id;
+  expect([await c9(A), await c9(B)]).toEqual([{ token: 'tok-A-c9' }, { code: 'c9_no_credential' }]);
+  expect(await new CredentialCRUDService(hivePool).listHappyHiveC9PrincipalOrganizations()).toEqual([A]);
+  // The other principal resolvers do not see a happyhive-c9 row.
+  expect([await c4(A), await c6(A), await c8(A)]).toEqual([{ code: 'c4_no_credential' }, { code: 'c6_no_credential' }, { code: 'c8_no_credential' }]);
+  const second = await request(app).post('/api/v1/credentials').set(as('admin')).send(bearer('A-c9-second', [C9]));
+  expect(second.status).toBe(201);
+  expect(await c9(A)).toEqual({ code: 'c9_credential_ambiguous' });
+  expect((await request(app).delete(`/api/v1/credentials/${second.body.data.id}`).set(as('admin'))).status).toBe(204);
+  expect((await request(app).put(`/api/v1/credentials/${id}`).set(as('admin')).send({ credentials: { token: 'two words' } })).status).toBe(200);
+  expect(await c9(A)).toEqual({ code: 'c9_credential_invalid' });
+  expect((await request(app).put(`/api/v1/credentials/${id}`).set(as('admin')).send({ tags: [C9], credentials: { token: 'tok-rotated' } })).status).toBe(200);
+  expect(await c9(A)).toEqual({ token: 'tok-rotated' });
+  expect((await request(app).delete(`/api/v1/credentials/${id}`).set(as('admin'))).status).toBe(204);
+  expect(await c9(A)).toEqual({ code: 'c9_no_credential' });
+});
+
+it('HAP-1447: the C9 token may be as long as a signed JWT, up to 8192 characters', async () => {
+  await storedBearer('55555555-5555-4555-8555-55555555555d', 'A-long-c9', 't'.repeat(8192), [C9]);
+  await storedBearer('55555555-5555-4555-8555-55555555555e', 'B-long-c9', 't'.repeat(8193), [C9], B);
+  expect([await c9(A), await c9(B)]).toEqual([{ token: 't'.repeat(8192) }, { code: 'c9_credential_invalid' }]);
+  // An organization id that is not a UUID reads nothing.
+  expect(await c9('not-an-organization')).toEqual({ code: 'c9_no_credential' });
+});
+
 describe('HAP-3525: secret_ref SSH credentials', () => {
   const FIXED = 'Invalid secret reference';
   const ref = { provider: 'vault', path: 'tenants/a/discovery/linux-ro', field: 'password' };

@@ -268,4 +268,14 @@ export class AISyncWriter {
       page = await this.neo4j.listOwnedKeys(organizationId, cls, field, page.at(-1)!)) keys.push(...page);
     return keys;
   }
+
+  /** The id of this organization's CI of a single-key class and natural key, or null when it holds none. Writes nothing. */
+  async findCiId(organizationId: string, cls: SourceOwnedCIType, naturalKey: string): Promise<string | null> {
+    if (NATURAL_KEYS[cls].length !== 1) {
+      throw new AISyncWriteRefused(`${cls} has a composite key`);
+    }
+    const ciId = ciIdOf(organizationId, cls, [naturalKey]);
+    const existing = await this.neo4j.getCIProperties(ciId, organizationId);
+    return existing?.['type'] === cls ? ciId : null;
+  }
 }

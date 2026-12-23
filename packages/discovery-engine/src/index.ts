@@ -16,6 +16,7 @@ export { ActiveDirectoryDiscoveryWorker } from './workers/active-directory-disco
 export { startAISyncC4 } from './workers/ai-sync.worker';
 export { startAISyncC6 } from './workers/ai-sync-c6.worker';
 export { startAISyncC8 } from './workers/ai-sync-c8.worker';
+export { startAISyncC9 } from './workers/ai-sync-c9.worker';
 
 // Export ITIL enrichment module
 export { ITILEnricher, ITILClassifier, LifecycleDetector } from './enrichment';

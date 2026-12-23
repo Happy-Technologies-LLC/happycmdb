@@ -864,6 +864,17 @@ it('HAP-1447: an org admin manages the happyhive-c9 credential; resolveHappyHive
   const id: string = created.body.data.id;
   expect([await c9(A), await c9(B)]).toEqual([{ token: 'tok-A-c9' }, { code: 'c9_no_credential' }]);
   expect(await new CredentialCRUDService(hivePool).listHappyHiveC9PrincipalOrganizations()).toEqual([A]);
+  // Only a bearer credential is the principal: another protocol carrying the tag is neither a second one nor an organization's only one.
+  // A row without an organization, or a bearer credential without the tag, is not one either.
+  for (const [rowId, protocol, tags, org] of [['55555555-5555-4555-8555-555555555561', 'api_key', [C9], A],
+    ['55555555-5555-4555-8555-555555555562', 'api_key', [C9], B], ['55555555-5555-4555-8555-555555555563', 'bearer', [C9], null],
+    ['55555555-5555-4555-8555-555555555564', 'bearer', ['ops'], B]] as const) {
+    await sql(`INSERT INTO credentials (id, name, protocol, scope, credentials, tags, created_by, organization_id)
+      VALUES ($1, $2, $3, 'api', '{}', $4, 'd', $5)`, [rowId, `c9-other-${rowId}`, protocol, tags, org]);
+  }
+  expect([await c9(A), await c9(B)]).toEqual([{ token: 'tok-A-c9' }, { code: 'c9_no_credential' }]);
+  expect(await new CredentialCRUDService(hivePool).listHappyHiveC9PrincipalOrganizations()).toEqual([A]);
+  await sql('DELETE FROM credentials WHERE id = $1', ['55555555-5555-4555-8555-555555555564']);
   // The other principal resolvers do not see a happyhive-c9 row.
   expect([await c4(A), await c6(A), await c8(A)]).toEqual([{ code: 'c4_no_credential' }, { code: 'c6_no_credential' }, { code: 'c8_no_credential' }]);
   const second = await request(app).post('/api/v1/credentials').set(as('admin')).send(bearer('A-c9-second', [C9]));

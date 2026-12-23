@@ -28,7 +28,7 @@ export const connectorTypeDefs = `
     homepage: String
     """Repository URL"""
     repository: String
-    """License type"""
+    """License the connector declares; null when it declares none"""
     license: String
     """Download count"""
     downloads: Int!

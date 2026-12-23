@@ -5,6 +5,7 @@
   "data_types": ["infrastructure", "financial"],
   "name": "Google Cloud Platform",
   "version": "2.0.0",
+  "license": "Apache-2.0",
   "type": "gcp",
   "description": "Cloud infrastructure and financial integration for Google Cloud Platform - discovers Compute Engine instances, Cloud SQL databases, Cloud Storage buckets, GKE clusters, Cloud Functions, and syncs cost data via GCP APIs and BigQuery Billing Export",
   "provider": "gcp",

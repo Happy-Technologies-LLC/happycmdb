@@ -5,6 +5,7 @@
   "icon": "cisco-meraki",
   "name": "Cisco Meraki Dashboard",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Multi-resource integration with Cisco Meraki Dashboard API for network infrastructure discovery",
   "author": "HappyCMDB",
   "verified": true,

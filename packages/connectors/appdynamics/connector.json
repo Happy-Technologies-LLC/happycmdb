@@ -5,6 +5,7 @@
   "icon": "appdynamics",
   "name": "AppDynamics APM",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Integration with AppDynamics Application Performance Monitoring for discovering applications, tiers, nodes, and backend dependencies",
   "author": "HappyCMDB",
   "verified": true,

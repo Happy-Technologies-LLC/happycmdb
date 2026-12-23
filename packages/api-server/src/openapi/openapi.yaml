@@ -7479,6 +7479,10 @@ components:
             type: string
         verified:
           type: boolean
+        license:
+          type: string
+          nullable: true
+          description: License the connector declares; null when it declares none.
         downloads:
           type: integer
         rating:

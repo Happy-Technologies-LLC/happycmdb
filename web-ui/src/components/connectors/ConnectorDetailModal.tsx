@@ -101,7 +101,7 @@ export const ConnectorDetailModal: React.FC<ConnectorDetailModalProps> = ({
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Badge variant="neutral">{getCategoryLabel(displayCategory)}</Badge>
               <Badge variant="neutral">v{connector.latestVersion}</Badge>
-              {connector.license && <Badge variant="default">{connector.license}</Badge>}
+              <Badge variant="default">{connector.license || 'License: Not declared'}</Badge>
               {isInstalled && <Badge variant="success">Installed (v{installedVersion})</Badge>}
               {hasUpdate && <Badge variant="warning">Update Available</Badge>}
             </div>
@@ -296,15 +296,13 @@ export const ConnectorDetailModal: React.FC<ConnectorDetailModalProps> = ({
                   <p className={MUTED}>{connector.category}</p>
                 </div>
 
-                {connector.license && (
-                  <div>
-                    <h4 className={SUBHEADING}>
-                      <Icon name="shield" size={16} />
-                      License
-                    </h4>
-                    <p className={MUTED}>{connector.license}</p>
-                  </div>
-                )}
+                <div>
+                  <h4 className={SUBHEADING}>
+                    <Icon name="shield" size={16} />
+                    License
+                  </h4>
+                  <p className={MUTED}>{connector.license || 'Not declared'}</p>
+                </div>
 
                 {connector.verified && (
                   <Banner tone="success" icon="check-circle">

@@ -126,9 +126,7 @@ export function ConnectorCard({
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="neutral">{getCategoryLabel(displayCategory)}</Badge>
             <span className="text-xs text-[var(--hh-text-muted)]">v{connector.latestVersion}</span>
-            {connector.license && (
-              <span className="text-xs text-[var(--hh-text-muted)]">{connector.license}</span>
-            )}
+            <span className="text-xs text-[var(--hh-text-muted)]">{connector.license || 'License: Not declared'}</span>
           </div>
         </div>
       </div>

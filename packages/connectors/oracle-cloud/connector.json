@@ -5,6 +5,7 @@
   "icon": "oracle-cloud",
   "name": "Oracle Cloud Infrastructure",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Cloud infrastructure integration for Oracle Cloud Infrastructure (OCI) - discovers and syncs compute instances, databases, storage, and networking resources via OCI REST APIs",
   "author": "HappyCMDB",
   "verified": true,

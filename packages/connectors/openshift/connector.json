@@ -5,6 +5,7 @@
   "icon": "openshift",
   "name": "Red Hat OpenShift",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Enterprise Kubernetes platform for managing clusters, projects, and containerized applications",
   "author": "HappyCMDB",
   "verified": true,

@@ -5,6 +5,7 @@
   "icon": "tenable",
   "name": "Tenable.io Vulnerability Management",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Comprehensive vulnerability management integration with Tenable.io for devices, vulnerabilities, assets, and plugins",
   "author": "HappyCMDB",
   "verified": true,

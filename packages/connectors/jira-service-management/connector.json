@@ -6,6 +6,7 @@
   "data_types": ["infrastructure", "itil"],
   "name": "Jira Service Management",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Integration with Jira Service Management for ITSM workflows (incidents, changes, problems, service requests) and asset tracking via Jira Assets",
   "author": "HappyCMDB",
   "verified": true,

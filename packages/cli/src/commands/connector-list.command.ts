@@ -160,7 +160,7 @@ export class ConnectorListCommand {
         headers: this.getHeaders(),
       });
 
-      const connector = response.data;
+      const { data: connector } = response.data;
       spinner.succeed(chalk.green('Connector details retrieved'));
 
       console.log(chalk.cyan('\nConnector Details:'));
@@ -200,8 +200,9 @@ export class ConnectorListCommand {
       if (connector.author) {
         console.log(`  Author: ${connector.author}`);
       }
-      if (connector.license) {
-        console.log(`  License: ${connector.license}`);
+      // Only registry entries carry a license; the installed-connector API has no such field.
+      if (options.registry) {
+        console.log(`  License: ${connector.license ?? 'Not declared'}`);
       }
       if (connector.homepage) {
         console.log(`  Homepage: ${connector.homepage}`);

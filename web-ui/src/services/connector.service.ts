@@ -19,7 +19,8 @@ export interface ConnectorRegistry {
   author: string;
   homepage: string;
   repository: string;
-  license: string;
+  /** Null when the connector declares none. */
+  license: string | null;
   downloads: number;
   rating: number;
   tags: string[];

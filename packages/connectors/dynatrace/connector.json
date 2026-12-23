@@ -5,6 +5,7 @@
   "icon": "dynatrace",
   "name": "Dynatrace APM",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Integration with Dynatrace APM for infrastructure hosts, processes, services, and applications",
   "author": "HappyCMDB",
   "verified": true,

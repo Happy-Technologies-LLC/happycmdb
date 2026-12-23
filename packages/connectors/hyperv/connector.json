@@ -4,6 +4,7 @@
   "connector_category": "virtualization",
   "name": "Microsoft Hyper-V",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "type": "hyperv",
   "description": "Virtualization platform integration for Microsoft Hyper-V - discovers and syncs virtual machines, hosts, virtual switches, and VHD files via PowerShell/WinRM",
     "provider": "microsoft",

@@ -126,7 +126,8 @@ export interface DiscoveryPattern {
   // Metadata
   description?: string;
   author: string;
-  license: string;
+  /** Null when no license is declared. */
+  license: string | null;
 
   // Quality metrics
   confidenceScore: number;

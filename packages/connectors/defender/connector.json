@@ -5,6 +5,7 @@
   "icon": "defender",
   "name": "Microsoft Defender for Endpoint",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Integration with Microsoft Defender for Endpoint for security monitoring, threat detection, and vulnerability management",
   "author": "HappyCMDB",
   "verified": true,

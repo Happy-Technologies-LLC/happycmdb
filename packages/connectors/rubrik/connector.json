@@ -5,6 +5,7 @@
   "icon": "rubrik",
   "name": "Rubrik CDM",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Data protection and backup management integration with Rubrik Cloud Data Management",
   "author": "HappyCMDB",
   "verified": true,

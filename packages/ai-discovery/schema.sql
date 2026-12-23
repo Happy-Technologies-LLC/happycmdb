@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS ai_discovery_patterns (
   -- Metadata
   description TEXT,
   author VARCHAR(255) DEFAULT 'ai-compiler',
-  license VARCHAR(50) DEFAULT 'MIT',
+  license VARCHAR(50),
 
   -- Quality metrics
   confidence_score FLOAT DEFAULT 0.0 CHECK (confidence_score >= 0 AND confidence_score <= 1),
@@ -320,6 +320,7 @@ INSERT INTO ai_discovery_patterns (
   discovery_code,
   description,
   author,
+  license,
   status,
   is_active,
   confidence_score
@@ -387,6 +388,7 @@ async function discover(context) {
   ',
   'Detects Spring Boot applications via Actuator endpoints',
   'happycmdb-team',
+  'Apache-2.0',
   'active',
   true,
   0.95

@@ -6,6 +6,7 @@
   "data_types": ["infrastructure", "itil"],
   "name": "BMC Remedy ITSM",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Integration with BMC Remedy IT Service Management for CMDB, incidents, and changes",
   "author": "HappyCMDB",
   "verified": true,

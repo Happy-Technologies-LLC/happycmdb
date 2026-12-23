@@ -3,6 +3,7 @@
   "id": "dell-emc-storage",
   "name": "Dell EMC Storage",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Dell EMC Storage connector for Unity, PowerStore, and PowerMax storage arrays. Discovers storage arrays, pools, volumes, and connected hosts.",
   "author": "HappyCMDB",
   "category": "connector",

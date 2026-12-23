@@ -5,6 +5,7 @@
   "icon": "ibm-cloud",
   "name": "IBM Cloud",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Discover and manage IBM Cloud infrastructure including virtual servers, databases, storage, and networking",
   "author": "HappyCMDB",
   "verified": true,

@@ -6,6 +6,7 @@
   "data_types": ["infrastructure", "itil"],
   "name": "Freshservice",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Integration with Freshservice IT Service Management for asset management, incidents, and changes",
   "author": "HappyCMDB",
   "verified": true,

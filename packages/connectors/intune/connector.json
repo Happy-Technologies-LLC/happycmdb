@@ -5,6 +5,7 @@
   "icon": "intune",
   "name": "Microsoft Intune",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Integration with Microsoft Intune for mobile device management, applications, and compliance policies",
   "author": "HappyCMDB",
   "verified": true,

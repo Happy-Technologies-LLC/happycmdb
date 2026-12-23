@@ -211,6 +211,7 @@ export class ConnectorLoader {
           versions = EXCLUDED.versions,
           homepage = EXCLUDED.homepage,
           repository = EXCLUDED.repository,
+          license = EXCLUDED.license,
           fetched_at = NOW()`,
         [
           metadata.type,
@@ -230,7 +231,7 @@ export class ConnectorLoader {
           metadata.author || 'HappyCMDB',
           metadata.homepage || '',
           metadata.repository || '',
-          metadata.license || 'MIT',
+          metadata.license || null, // only what the manifest declares, never a guessed default
           0, // downloads
           5.0, // rating (5-star for built-in)
           metadata.tags || []

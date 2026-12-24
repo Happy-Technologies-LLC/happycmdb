@@ -5,6 +5,7 @@
   "data_types": ["infrastructure", "financial"],
   "name": "Microsoft Azure",
   "version": "2.0.0",
+  "license": "Apache-2.0",
   "type": "azure-discovery",
   "description": "Cloud infrastructure and financial integration for Microsoft Azure - discovers Virtual Machines, SQL Databases, Storage Accounts, App Services, AKS Clusters, and syncs cost data via Azure Resource Manager and Cost Management APIs",
   "provider": "azure",

@@ -5,6 +5,7 @@
   "icon": "prisma-cloud",
   "name": "Palo Alto Prisma Cloud",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Multi-cloud security posture management platform - discovers cloud assets, vulnerabilities, and compliance findings across AWS, Azure, and GCP",
   "author": "HappyCMDB",
   "verified": true,

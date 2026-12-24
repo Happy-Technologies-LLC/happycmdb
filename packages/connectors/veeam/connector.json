@@ -5,6 +5,7 @@
   "icon": "veeam",
   "name": "Veeam Backup & Replication",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Integration with Veeam Enterprise Manager for backup server, protected VM, backup job, and repository discovery",
   "author": "HappyCMDB",
   "verified": true,

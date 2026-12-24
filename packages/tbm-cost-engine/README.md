@@ -341,7 +341,7 @@ All TypeScript types are exported from:
 
 ## License
 
-MIT
+Apache 2.0
 
 ## Cloud Cost Integrations
 

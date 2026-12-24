@@ -46,6 +46,12 @@ describe('connector card', () => {
     expect(screen.getByText('by Happy Technologies')).toBeVisible();
   });
 
+  it('says the license is not declared when the connector declares none', () => {
+    render(<ConnectorCard connector={{ ...CONNECTOR, license: null }} />);
+
+    expect(screen.getByText('License: Not declared')).toBeVisible();
+  });
+
   it('says the connector is available for deployment, or installed at its version, as text with its own tone', () => {
     const { rerender } = render(<ConnectorCard connector={CONNECTOR} />);
     const availableTone = screen.getByText('Available for deployment').className;

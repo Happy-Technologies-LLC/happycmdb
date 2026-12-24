@@ -144,6 +144,14 @@ describe('connector detail modal', () => {
     expect(within(dialog).getByText(/meets all\s+security and quality standards/)).toBeVisible();
   });
 
+  it('says an undeclared license is not declared, in the summary and on the Details tab', async () => {
+    const { user, dialog } = await openModal(undefined, { ...CONNECTOR, license: null });
+    expect(within(dialog).getByText('License: Not declared')).toBeVisible();
+
+    await user.click(within(dialog).getByRole('tab', { name: 'Details' }));
+    expect(within(dialog).getByText('Not declared', { selector: 'p' })).toBeVisible();
+  });
+
   it('shows downloads, rating, version count and latest release on the Stats tab', async () => {
     const { user, dialog } = await openModal();
     await user.click(within(dialog).getByRole('tab', { name: 'Stats' }));

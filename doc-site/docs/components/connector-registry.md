@@ -118,7 +118,7 @@ CREATE TABLE connector_registry_cache (
   author VARCHAR(255),
   homepage VARCHAR(500),
   repository VARCHAR(500),
-  license VARCHAR(50),
+  license VARCHAR(50), -- as declared in connector.json; NULL when none is declared (shown as "Not declared")
 
   -- Statistics
   downloads INTEGER DEFAULT 0,

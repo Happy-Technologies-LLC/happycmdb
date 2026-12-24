@@ -5,6 +5,7 @@
   "icon": "crowdstrike",
   "name": "CrowdStrike Falcon",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Real-time threat intelligence and endpoint protection integration with CrowdStrike Falcon",
   "author": "HappyCMDB",
   "verified": true,

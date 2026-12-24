@@ -5,6 +5,7 @@
   "icon": "sccm",
   "name": "Microsoft SCCM (Configuration Manager)",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Integration with Microsoft System Center Configuration Manager (SCCM) for devices, software, collections, and updates",
   "author": "HappyCMDB",
   "verified": true,

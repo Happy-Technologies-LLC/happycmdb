@@ -5,6 +5,7 @@
   "icon": "okta",
   "name": "Okta Identity Management",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Bi-directional integration with Okta for identity and access management - users, applications, devices, and groups",
   "author": "HappyCMDB",
   "verified": true,

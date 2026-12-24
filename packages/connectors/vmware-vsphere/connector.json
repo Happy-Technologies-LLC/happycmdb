@@ -4,6 +4,7 @@
   "connector_category": "virtualization",
   "name": "VMware vSphere",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "type": "vmware-vsphere",
   "description": "Virtualization platform integration for VMware vSphere/vCenter - discovers and syncs virtual machines, ESXi hosts, clusters, datastores, and networks via vSphere API",
     "provider": "vmware",

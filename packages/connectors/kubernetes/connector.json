@@ -4,6 +4,7 @@
   "connector_category": "container-orchestration",
   "name": "Kubernetes",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "type": "kubernetes",
   "description": "Container orchestration integration for Kubernetes - discovers and syncs cluster nodes, pods, services, deployments, and workloads via Kubernetes API",
     "provider": "kubernetes",

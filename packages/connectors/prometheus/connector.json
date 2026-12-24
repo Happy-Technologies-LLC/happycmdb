@@ -5,6 +5,7 @@
   "icon": "prometheus",
   "name": "Prometheus",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Integration with Prometheus monitoring system for targets, services, alerts, and metrics",
   "author": "HappyCMDB",
   "verified": true,

@@ -5,6 +5,7 @@
   "icon": "netapp",
   "name": "NetApp ONTAP",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Integration with NetApp ONTAP storage systems for storage nodes, volumes, LUNs, and aggregates",
   "author": "HappyCMDB",
   "verified": true,

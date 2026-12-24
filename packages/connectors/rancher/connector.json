@@ -5,6 +5,7 @@
   "icon": "rancher",
   "name": "Rancher Kubernetes Management",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Bi-directional integration with Rancher for multi-cluster Kubernetes management, nodes, projects, and workloads",
   "author": "HappyCMDB",
   "verified": true,

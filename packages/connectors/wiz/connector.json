@@ -5,6 +5,7 @@
   "icon": "wiz",
   "name": "Wiz Cloud Security",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Cloud security posture management integration with Wiz - provides comprehensive visibility into cloud resources, vulnerabilities, security issues, and identities",
   "author": "HappyCMDB",
   "verified": true,

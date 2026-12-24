@@ -4,6 +4,7 @@
   "connector_category": "virtualization",
   "name": "Proxmox VE",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "type": "proxmox",
   "description": "Virtualization platform integration for Proxmox VE - discovers and syncs QEMU VMs, LXC containers, cluster nodes, storage pools, and virtual networks via Proxmox API",
     "provider": "proxmox",

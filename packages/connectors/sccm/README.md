@@ -303,7 +303,7 @@ GRANT SELECT ON v_Update_ComplianceSummary TO cmdb_reader;
 
 ## License
 
-MIT License - see LICENSE file for details
+Apache License 2.0 - see LICENSE file for details
 
 ## Support
 

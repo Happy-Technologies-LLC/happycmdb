@@ -6,6 +6,7 @@
   "data_types": ["itil"],
   "name": "Zendesk",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Integration with Zendesk for IT support tickets and incidents (read-only for dashboard reference)",
   "author": "HappyCMDB",
   "verified": true,

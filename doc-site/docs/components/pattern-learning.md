@@ -88,7 +88,7 @@ interface DiscoveryPattern {
   // Metadata
   description: string;
   author: string;
-  license: string;
+  license: string | null;        // null: no license declared
   confidenceScore: number;        // 0.0 - 1.0
 
   // Performance Metrics

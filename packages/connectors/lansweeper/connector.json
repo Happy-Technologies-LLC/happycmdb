@@ -5,6 +5,7 @@
   "icon": "lansweeper",
   "name": "Lansweeper Asset Manager",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Network-based asset discovery and IT inventory integration with Lansweeper platform",
   "author": "HappyCMDB",
   "verified": true,

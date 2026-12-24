@@ -5,6 +5,7 @@
   "icon": "jamf",
   "name": "JAMF Pro",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Integration with JAMF Pro for macOS and iOS device management, applications, and policies",
   "author": "HappyCMDB",
   "verified": true,

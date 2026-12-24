@@ -396,7 +396,7 @@ console.log(`Extracted ${relationships.length} relationships`);
 - ✅ Compatible with integration framework v3.0
 - ✅ TypeScript 5.x compatible
 - ✅ Node.js 20 LTS compatible
-- ✅ MIT License
+- ✅ Apache License 2.0
 - ✅ No hardcoded credentials
 - ✅ Environment variable support
 

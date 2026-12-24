@@ -487,7 +487,7 @@ kafka-topics --bootstrap-server localhost:9092 --describe --topic cmdb.ci.discov
 
 ## License
 
-MIT
+Apache 2.0
 
 ## Support
 

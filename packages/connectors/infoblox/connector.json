@@ -5,6 +5,7 @@
   "icon": "infoblox",
   "name": "Infoblox IPAM/DNS",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "description": "Integration with Infoblox IPAM for network discovery, DNS records, and DHCP management",
   "author": "HappyCMDB",
   "verified": true,

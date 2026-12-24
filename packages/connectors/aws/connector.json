@@ -5,6 +5,7 @@
   "data_types": ["infrastructure", "financial"],
   "name": "AWS",
   "version": "2.0.0",
+  "license": "Apache-2.0",
   "type": "aws",
   "description": "Cloud infrastructure and financial integration for AWS - discovers EC2 instances, RDS databases, S3 buckets, ECS containers, Lambda functions, and syncs cost & usage data via AWS APIs",
   "provider": "aws",

@@ -327,4 +327,4 @@ For issues, questions, or feature requests, please refer to the HappyCMDB docume
 
 ## License
 
-MIT License - See LICENSE file in repository root
+Apache License 2.0 - See LICENSE file in repository root

@@ -9,7 +9,7 @@
 INSERT INTO ai_discovery_patterns (
   pattern_id, name, version, category,
   detection_code, discovery_code,
-  description, author, status, is_active, confidence_score
+  description, author, license, status, is_active, confidence_score
 ) VALUES (
   'spring-boot-actuator',
   'Spring Boot Actuator',
@@ -121,6 +121,7 @@ async function discover(context) {
   $$,
   'Detects Spring Boot applications via Actuator endpoints and extracts app info, dependencies',
   'happycmdb',
+  'Apache-2.0',
   'active',
   true,
   0.95
@@ -133,7 +134,7 @@ async function discover(context) {
 INSERT INTO ai_discovery_patterns (
   pattern_id, name, version, category,
   detection_code, discovery_code,
-  description, author, status, is_active, confidence_score
+  description, author, license, status, is_active, confidence_score
 ) VALUES (
   'nodejs-express',
   'Node.js Express Application',
@@ -220,6 +221,7 @@ async function discover(context) {
   $$,
   'Detects Node.js Express applications via headers and common patterns',
   'happycmdb',
+  'Apache-2.0',
   'active',
   true,
   0.85
@@ -232,7 +234,7 @@ async function discover(context) {
 INSERT INTO ai_discovery_patterns (
   pattern_id, name, version, category,
   detection_code, discovery_code,
-  description, author, status, is_active, confidence_score
+  description, author, license, status, is_active, confidence_score
 ) VALUES (
   'postgresql-database',
   'PostgreSQL Database',
@@ -298,6 +300,7 @@ async function discover(context) {
   $$,
   'Detects PostgreSQL database servers on standard port 5432',
   'happycmdb',
+  'Apache-2.0',
   'active',
   true,
   0.90
@@ -310,7 +313,7 @@ async function discover(context) {
 INSERT INTO ai_discovery_patterns (
   pattern_id, name, version, category,
   detection_code, discovery_code,
-  description, author, status, is_active, confidence_score
+  description, author, license, status, is_active, confidence_score
 ) VALUES (
   'mongodb-database',
   'MongoDB Database',
@@ -375,6 +378,7 @@ async function discover(context) {
   $$,
   'Detects MongoDB database servers on standard port 27017',
   'happycmdb',
+  'Apache-2.0',
   'active',
   true,
   0.90
@@ -387,7 +391,7 @@ async function discover(context) {
 INSERT INTO ai_discovery_patterns (
   pattern_id, name, version, category,
   detection_code, discovery_code,
-  description, author, status, is_active, confidence_score
+  description, author, license, status, is_active, confidence_score
 ) VALUES (
   'redis-cache',
   'Redis Cache',
@@ -452,6 +456,7 @@ async function discover(context) {
   $$,
   'Detects Redis cache servers on standard port 6379',
   'happycmdb',
+  'Apache-2.0',
   'active',
   true,
   0.95
@@ -464,7 +469,7 @@ async function discover(context) {
 INSERT INTO ai_discovery_patterns (
   pattern_id, name, version, category,
   detection_code, discovery_code,
-  description, author, status, is_active, confidence_score
+  description, author, license, status, is_active, confidence_score
 ) VALUES (
   'nginx-webserver',
   'Nginx Web Server',
@@ -529,6 +534,7 @@ async function discover(context) {
   $$,
   'Detects Nginx web servers via Server header',
   'happycmdb',
+  'Apache-2.0',
   'active',
   true,
   0.95
@@ -541,7 +547,7 @@ async function discover(context) {
 INSERT INTO ai_discovery_patterns (
   pattern_id, name, version, category,
   detection_code, discovery_code,
-  description, author, status, is_active, confidence_score
+  description, author, license, status, is_active, confidence_score
 ) VALUES (
   'docker-engine',
   'Docker Engine',
@@ -613,6 +619,7 @@ async function discover(context) {
   $$,
   'Detects Docker Engine via API port and endpoints',
   'happycmdb',
+  'Apache-2.0',
   'active',
   true,
   0.85
@@ -625,7 +632,7 @@ async function discover(context) {
 INSERT INTO ai_discovery_patterns (
   pattern_id, name, version, category,
   detection_code, discovery_code,
-  description, author, status, is_active, confidence_score
+  description, author, license, status, is_active, confidence_score
 ) VALUES (
   'elasticsearch',
   'Elasticsearch',
@@ -700,6 +707,7 @@ async function discover(context) {
   $$,
   'Detects Elasticsearch clusters on standard ports 9200/9300',
   'happycmdb',
+  'Apache-2.0',
   'active',
   true,
   0.90
@@ -712,7 +720,7 @@ async function discover(context) {
 INSERT INTO ai_discovery_patterns (
   pattern_id, name, version, category,
   detection_code, discovery_code,
-  description, author, status, is_active, confidence_score
+  description, author, license, status, is_active, confidence_score
 ) VALUES (
   'rabbitmq',
   'RabbitMQ Message Broker',
@@ -782,6 +790,7 @@ async function discover(context) {
   $$,
   'Detects RabbitMQ message brokers on standard AMQP ports',
   'happycmdb',
+  'Apache-2.0',
   'active',
   true,
   0.88

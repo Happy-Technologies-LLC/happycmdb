@@ -100,6 +100,7 @@ public.credential_sets|INSERT|t
 public.credential_sets|SELECT|t
 public.credential_sets|UPDATE|t
 public.credential_summaries|SELECT|t
+public.credential_vault_bindings|DELETE|t
 public.credential_vault_bindings|INSERT|t
 public.credential_vault_bindings|SELECT|t
 public.credential_vault_bindings|UPDATE|t

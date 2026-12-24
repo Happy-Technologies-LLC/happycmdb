@@ -86,6 +86,17 @@ it('a second upsert replaces the first for the same organization only', async ()
   expect(await stored(B)).toEqual(bBefore);
 }, 30000);
 
+it('delete removes the organization\'s row, the envelope with it, leaves every other row and reports whether there was one', async () => {
+  await service.upsert(B, input({ pathPrefix: `tenants/${B}` }), 'admin-1');
+  const aBefore = await stored(A);
+  expect(await service.delete(B)).toBe(true);
+  expect(await stored(B)).toBeUndefined();
+  expect(await stored(A)).toEqual(aBefore);
+  expect(await service.delete(B)).toBe(false);
+  expect(await service.delete('not-a-uuid')).toBe(false);
+  expect(await stored(A)).toEqual(aBefore);
+}, 30000);
+
 it('logs nothing that contains the secret_id, the role_id or the address, on success or failure', async () => {
   const spies = (['error', 'warn', 'info', 'debug', 'log'] as const).map((level) => jest.spyOn(logger, level as 'error'));
   const secret = 'test-secret-id-cccc-3';

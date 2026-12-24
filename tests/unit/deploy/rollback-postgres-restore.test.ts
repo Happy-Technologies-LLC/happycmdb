@@ -201,7 +201,8 @@ describe('HAP-1749/HAP-1762: rollback.sh PostgreSQL restore, guarded over a live
     const ledger = ['032_secret_table_public_grants', '033_public_business_service_audit_acl', '034_history_sequence_discovery_acl',
       '039_recent_audit_activity_acl', '044_business_service_journal_read_acl', '045_staging_app_login_acl', '046_service_offerings',
       '047_ai_sync_cursors', '048_portfolio_import', '050_bi_cost_view_grants', '051_bi_view_security_barrier',
-      '054_relationship_evidence_receipts', '056_estate_kpi_snapshots', '059_ai_receipt_index', '060_credential_vault_bindings'].map((name) => `${name}.sql`);
+      '054_relationship_evidence_receipts', '056_estate_kpi_snapshots', '059_ai_receipt_index', '060_credential_vault_bindings',
+      '063_credential_vault_binding_delete'].map((name) => `${name}.sql`);
     mkdirSync(join(dir, 'grant'));
     stub('grant/psql', [
       'echo "psql $*" >> "$OUT.calls"',
@@ -244,10 +245,13 @@ describe('HAP-1749/HAP-1762: rollback.sh PostgreSQL restore, guarded over a live
     } else {
       expect(indexCalls).toEqual([]);
     }
-    // 060 is replayed the same way: grants only, no DELETE; the bindings get UPDATE, the audit events never do.
+    // 060 is replayed the same way: grants only, no DELETE; the bindings get UPDATE, the audit events never do. 063 then
+    // grants DELETE on the bindings alone, also without the file.
     const vaultCalls = calls.filter((line) => line.includes('credential_vault_bindings'));
     if (failFile === '') {
-      expect(vaultCalls).toHaveLength(1);
+      expect(vaultCalls).toHaveLength(2);
+      expect(vaultCalls[1]).toContain('GRANT DELETE ON public.credential_vault_bindings');
+      expect(vaultCalls[1]).not.toMatch(/credential_secret_ref_events|SELECT, INSERT|TRUNCATE| -f /);
       expect(vaultCalls[0]).toContain('GRANT SELECT, INSERT, UPDATE ON public.credential_vault_bindings');
       expect(vaultCalls[0]).toContain('GRANT SELECT, INSERT ON public.credential_secret_ref_events');
       expect(vaultCalls[0]).not.toMatch(/DELETE|TRUNCATE/);

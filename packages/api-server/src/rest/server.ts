@@ -22,6 +22,7 @@ import jobsRoutes from './routes/jobs.routes';
 import { connectorRoutes } from './routes/connector.routes';
 import { connectorConfigRoutes } from './routes/connector-config.routes';
 import { unifiedCredentialRoutes } from './routes/unified-credential.routes';
+import { vaultBindingRoutes } from './routes/vault-binding.routes';
 import { reconciliationRoutes } from './routes/reconciliation.routes';
 import { dashboardRoutes } from './routes/dashboard.routes';
 import { aiPatternRoutes } from './routes/ai-pattern.routes';
@@ -169,6 +170,7 @@ export class RestAPIServer {
     this.app.use('/api/v1/discovery', discoveryRoutes);
     this.app.use('/api/v1/agents', discoveryAgentRoutes);
     this.app.use('/api/v1', unifiedCredentialRoutes);
+    this.app.use('/api/v1/vault-binding', vaultBindingRoutes);
     this.app.use('/api/v1/connectors', connectorRoutes);
     this.app.use('/api/v1/connector-configs', connectorConfigRoutes);
     this.app.use('/api/v1/relationships', relationshipRoutes);

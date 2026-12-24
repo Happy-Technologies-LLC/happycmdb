@@ -129,6 +129,21 @@ export class VaultBindingService {
   }
 
   /**
+   * Hard-deletes the organization's binding, the encrypted secret_id with it. True when a row was removed. The AppRole
+   * itself is not revoked: it lives in the organization's Vault.
+   */
+  async delete(organizationId: string): Promise<boolean> {
+    if (typeof organizationId !== 'string' || !UUID.test(organizationId)) {
+      return false;
+    }
+    const { rows } = await this.pool.query(
+      'DELETE FROM credential_vault_bindings WHERE organization_id = $1 RETURNING organization_id',
+      [organizationId]
+    );
+    return rows.length > 0;
+  }
+
+  /**
    * For SecretRefResolver only: the binding with the decrypted secret_id. A missing row is null; so is a row whose envelope
    * does not decrypt or whose stored values no longer satisfy the binding rules. Nothing is logged.
    */

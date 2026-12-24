@@ -26,7 +26,7 @@ const BODY_KEYS: ReadonlySet<string> = new Set([
  * checks which are required and their formats.
  */
 function bindingInput(body: unknown): VaultBindingInput | null {
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+  if (typeof body !== 'object' || body === null) {
     return null;
   }
   if (!Object.entries(body).every(([key, value]) => BODY_KEYS.has(key) && typeof value === 'string')) {

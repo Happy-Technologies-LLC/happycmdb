@@ -126,15 +126,15 @@ const REFUSED_HOSTNAME = /^(?:(?:.*\.)?localhost|metadata|metadata\.google\.inte
 
 /**
  * `vaultAddressUrl` narrowed to what a tenant may store: https only, and a host that is not a refused name or literal
- * address. Only the literal is judged (the URL parser has already normalized decimal, hex, octal and short IPv4 forms):
- * a hostname can resolve to a refused address, so whoever connects must check the resolved IP.
+ * address. Only the literal is judged (the URL parser has already lowercased the host and normalized decimal, hex, octal
+ * and short IPv4 forms): a hostname can resolve to a refused address, so whoever connects must check the resolved IP.
  */
 export function tenantVaultAddressUrl(address: unknown): URL | null {
   const url = vaultAddressUrl(address);
   if (url === null || url.protocol !== 'https:') {
     return null;
   }
-  const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
+  const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '');
   if (isIPv4(host)) {
     return REFUSED_ADDRESSES.check(host, 'ipv4') ? null : url;
   }

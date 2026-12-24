@@ -3,7 +3,7 @@
 -- its attributes. It never reads or sends a password (HAP-1575): the `app-login-password` service sets it afterwards as a
 -- pre-hashed SCRAM-SHA-256 verifier computed in the api-server image, so the plaintext never reaches the server as SQL text.
 -- Errors are terse (no statement text) and this session does not log statements.
--- When 045 is already applied, 045 and the per-table grants of 046, 047, 048, 054, 056 and 059 are re-applied (idempotent), so a
+-- When 045 is already applied, 045 and the per-table grants of 046, 047, 048, 054, 056, 059, 060 and 063 are re-applied (idempotent), so a
 -- re-created cmdb_app is never left bare (HAP-2126).
 -- One transaction with the guard first (HAP-1575): a refused run changes nothing. It refuses (error `app-login: ...`) when cmdb_app is
 -- a member of another role or owns any object.
@@ -68,10 +68,10 @@ SELECT to_regclass('cmdb.schema_migrations') IS NOT NULL AS has_ledger \gset
     DO $hap2126$
     DECLARE g record;
     BEGIN
-      -- Grants that 046, 047, 048, 054, 056, 059 and 060 give the app logins; a re-created cmdb_app lacks them (045 does not cover
+      -- Grants that 046, 047, 048, 054, 056, 059, 060 and 063 give the app logins; a re-created cmdb_app lacks them (045 does not cover
       -- them and the migrator never re-runs a recorded migration). A table not yet migrated is absent: its row does
       -- nothing and the migrator's own grant comes later. Exactly the migrations' grants, never broader: the
-      -- append-only-for-the-app tables (048's two, the receipts, the KPI snapshots, the receipt index and the secret_ref events) get no UPDATE, and nothing here grants DELETE or TRUNCATE.
+      -- append-only-for-the-app tables (048's two, the receipts, the KPI snapshots, the receipt index and the secret_ref events) get no UPDATE. DELETE only on the Vault bindings (063); nothing here grants TRUNCATE.
       FOR g IN SELECT * FROM (VALUES
         ('public.service_offerings',              'SELECT, INSERT, UPDATE'),
         ('public.ai_sync_cursors',                'SELECT, INSERT, UPDATE'),
@@ -80,7 +80,7 @@ SELECT to_regclass('cmdb.schema_migrations') IS NOT NULL AS has_ledger \gset
         ('public.relationship_evidence_receipts', 'SELECT, INSERT'),
         ('public.estate_kpi_snapshots',           'SELECT, INSERT'),
         ('public.ai_receipt_index',               'SELECT, INSERT'),
-        ('public.credential_vault_bindings',      'SELECT, INSERT, UPDATE'),
+        ('public.credential_vault_bindings',      'SELECT, INSERT, UPDATE, DELETE'),
         ('public.credential_secret_ref_events',   'SELECT, INSERT')
       ) AS t(rel, privs) LOOP
         IF to_regclass(g.rel) IS NOT NULL THEN

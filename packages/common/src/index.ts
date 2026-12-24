@@ -102,6 +102,7 @@ export {
   isPathPrefix,
   isVaultAddressShape,
   vaultAddressUrl,
+  tenantVaultAddressUrl,
   type SecretRef,
   type SecretRefProtocol,
   type SecretRefParse,

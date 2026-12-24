@@ -402,7 +402,31 @@ An `ssh_password` or `ssh_key` credential can hold a reference to a secret in th
 
 `resolveDiscoveryCredential` refuses such rows with `ERR_CREDENTIAL_SECRET_REF`: a reference is never returned as if it were a secret.
 
-**Not available yet.** No discovery collector consumes `secret_ref` credentials yet, and there is no API or UI to manage an organization's Vault binding yet; both are later slices. Only the SSH protocols and only Vault KV v2 with AppRole are supported.
+**Managing the binding.** An organization admin sets, reads and removes the binding with a JWT session. API keys are refused, and the organization is always the caller's own.
+
+| Method | Path | Result |
+| --- | --- | --- |
+| `PUT` | `/api/v1/vault-binding` | `200` with the binding; creates or replaces it |
+| `GET` | `/api/v1/vault-binding` | `200` with the binding, or `404` |
+| `DELETE` | `/api/v1/vault-binding` | `204`, or `404` |
+
+```json
+{
+  "address": "https://vault.example.com:8200",
+  "kvMount": "secret",
+  "approleMount": "approle",
+  "roleId": "<AppRole role_id>",
+  "secretId": "<AppRole secret_id>",
+  "pathPrefix": "tenants/acme"
+}
+```
+
+- `approleMount` is optional (default `approle`); every other field is required on every `PUT`, `secretId` included. No response returns `secretId`. Any other key, or any invalid value, is `400` (`Invalid Vault binding`).
+- `address` must be `https`. Refused hosts: `localhost`, `*.localhost`, `metadata`, `metadata.google.internal`, the addresses in `0.0.0.0/8`, `127.0.0.0/8` and `169.254.0.0/16`, `168.63.129.16`, `100.100.100.200`, `192.0.0.192`, the IPv6 ranges `::/96` and `fe80::/10`, `fd00:ec2::254` and `fd20:ce::254`, and the IPv4 entries written as IPv4-mapped or NAT64 (`64:ff9b::`) addresses. Private ranges are allowed.
+- Only the literal address is checked. A hostname can resolve to a refused address, so the collector that later connects to Vault must check the resolved IP at connect time.
+- Deleting the binding removes the stored `secret_id`. It does not revoke the AppRole in your Vault; revoke it there.
+
+**Not available yet.** No discovery collector consumes `secret_ref` credentials yet, and there is no UI for the binding; both are later slices. Only the SSH protocols and only Vault KV v2 with AppRole are supported.
 
 ### API Key Credentials
 

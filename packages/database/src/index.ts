@@ -47,8 +47,8 @@ export {
   migratePlaintextCredentials
 } from './postgres/credential-services/migrate-plaintext';
 
-export { VaultBindingService } from './postgres/credential-services/vault-binding.service';
-export type { VaultBindingView } from './postgres/credential-services/vault-binding.service';
+export { VaultBindingService, INVALID_VAULT_BINDING } from './postgres/credential-services/vault-binding.service';
+export type { VaultBindingInput, VaultBindingView } from './postgres/credential-services/vault-binding.service';
 export { SecretRefResolver } from './postgres/credential-services/secret-ref-resolver.service';
 export type { SecretRefResolution, SecretRefResolveInput } from './postgres/credential-services/secret-ref-resolver.service';
 

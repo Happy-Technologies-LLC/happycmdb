@@ -1045,6 +1045,10 @@
   "curly": 1,
   "import/order": 3
  },
+ "packages/api-server/src/rest/controllers/vault-binding.controller.ts": {
+  "@typescript-eslint/prefer-nullish-coalescing": 1,
+  "@typescript-eslint/strict-boolean-expressions": 1
+ },
  "packages/api-server/src/rest/edge-evidence.ts": {
   "@typescript-eslint/prefer-nullish-coalescing": 1,
   "@typescript-eslint/prefer-optional-chain": 1,
@@ -1248,6 +1252,10 @@
   "@typescript-eslint/prefer-nullish-coalescing": 1,
   "@typescript-eslint/strict-boolean-expressions": 1,
   "import/order": 6
+ },
+ "packages/api-server/src/rest/routes/vault-binding.routes.ts": {
+  "@typescript-eslint/prefer-nullish-coalescing": 1,
+  "@typescript-eslint/strict-boolean-expressions": 1
  },
  "packages/api-server/src/rest/server.ts": {
   "@typescript-eslint/explicit-function-return-type": 1,

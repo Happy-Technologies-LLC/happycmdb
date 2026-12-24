@@ -2244,6 +2244,95 @@ paths:
   # =============================================================================
   # CREDENTIALS
   # =============================================================================
+  /vault-binding:
+    get:
+      tags: [Credentials]
+      summary: Read the organization's Vault binding
+      description: >-
+        The Vault binding of the caller's organization, used to resolve `secret_ref` SSH credentials. The `secretId` is
+        write-only and never returned. Organization admins with a JWT session only; API keys are refused.
+      operationId: getVaultBinding
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: The binding, without the secretId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VaultBindingResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/VaultBindingNotFound'
+        '500':
+          $ref: '#/components/responses/VaultBindingFailed'
+    put:
+      tags: [Credentials]
+      summary: Create or replace the organization's Vault binding
+      description: >-
+        Creates or replaces the whole binding of the caller's organization; the organization comes from the token and no
+        body field can name one. `secretId` is required on every write. `address` must be https and must not be this
+        host, a link-local or a cloud metadata address. Private ranges are allowed. Only the literal address is checked:
+        a hostname can resolve to a refused address, so a collector that connects must check the resolved IP at connect
+        time. No collector does yet. A body that is not JSON gets the server-wide `Malformed request body` 400.
+        Organization admins with a JWT session only; API keys are refused.
+      operationId: putVaultBinding
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VaultBindingInput'
+      responses:
+        '200':
+          description: The stored binding, without the secretId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VaultBindingResponse'
+        '400':
+          description: Any invalid body or refused address. The same fixed body for all of them.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Bad Request
+                message: Invalid Vault binding
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/VaultBindingFailed'
+    delete:
+      tags: [Credentials]
+      summary: Delete the organization's Vault binding
+      description: >-
+        Removes the binding and the stored secretId of the caller's organization. It does not revoke the AppRole or its
+        secret_id in the organization's Vault; do that in Vault. Organization admins with a JWT session only; API keys
+        are refused.
+      operationId: deleteVaultBinding
+      security:
+        - BearerAuth: []
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/VaultBindingNotFound'
+        '500':
+          $ref: '#/components/responses/VaultBindingFailed'
+
   /credentials:
     get:
       tags: [Credentials]
@@ -6081,6 +6170,28 @@ components:
             error: Not Found
             message: CI not found
 
+    VaultBindingNotFound:
+      description: The caller's organization has no Vault binding
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            error: Not Found
+            message: Vault binding not found
+
+    VaultBindingFailed:
+      description: The binding could not be read or written. A fixed body; the server logs only the database error code.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            success: false
+            error: Internal Server Error
+            message: Vault binding request failed
+
     CIForbidden:
       description: >-
         The authenticated user has no organization: every /cis endpoint is
@@ -7114,6 +7225,67 @@ components:
         created_at:
           type: string
           format: date-time
+
+    VaultBindingInput:
+      type: object
+      required: [address, kvMount, roleId, secretId, pathPrefix]
+      additionalProperties: false
+      properties:
+        address:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: https Vault address, without userinfo, query or fragment
+          example: https://vault.example.com:8200
+        kvMount:
+          type: string
+          description: KV v2 mount
+          example: secret
+        approleMount:
+          type: string
+          description: AppRole auth mount
+          default: approle
+        roleId:
+          type: string
+          maxLength: 512
+        secretId:
+          type: string
+          maxLength: 512
+          writeOnly: true
+          description: AppRole secret_id. Required on every write; stored encrypted and never returned or logged.
+        pathPrefix:
+          type: string
+          maxLength: 512
+          description: secret_ref paths must be under this prefix
+          example: tenants/acme
+
+    VaultBindingResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          required: [organizationId, address, kvMount, approleMount, roleId, pathPrefix, updatedAt]
+          additionalProperties: false
+          properties:
+            organizationId:
+              type: string
+              format: uuid
+            address:
+              type: string
+            kvMount:
+              type: string
+            approleMount:
+              type: string
+            roleId:
+              type: string
+            pathPrefix:
+              type: string
+            updatedAt:
+              type: string
+              format: date-time
 
     CreateCredentialInput:
       type: object

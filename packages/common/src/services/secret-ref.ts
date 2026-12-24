@@ -6,6 +6,8 @@
  * field) and the non-secret SSH identity (username, port); the value itself is fetched per use and never stored.
  */
 
+import { BlockList, isIPv4, isIPv6 } from 'net';
+
 import { CredentialProtocolAdapter } from './credential-protocol-adapter';
 
 /** Fixed, value-free message for every malformed reference (no client value is ever echoed). */
@@ -93,6 +95,53 @@ export function vaultAddressUrl(address: unknown): URL | null {
   }
   const loopback = url.hostname === '[::1]' || /^127(\.\d{1,3}){3}$/.test(url.hostname);
   return url.protocol === 'http:' && loopback ? url : null;
+}
+
+// HAP-3609: what a tenant may not name as its own Vault: this host, link-local, unspecified and the cloud metadata
+// services. Private ranges stay allowed (a customer's Vault is normally on one). BlockList applies the IPv4 rows to
+// IPv4-mapped IPv6 itself; NAT64 (64:ff9b::/96) needs rows of its own.
+const REFUSED_IPV4: ReadonlyArray<readonly [string, number]> = [
+  ['0.0.0.0', 8],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['168.63.129.16', 32],
+  ['100.100.100.200', 32],
+  ['192.0.0.192', 32],
+];
+const REFUSED_IPV6: ReadonlyArray<readonly [string, number]> = [
+  ['::', 96], // unspecified, loopback, IPv4-compatible
+  ['fe80::', 10],
+  ['fd00:ec2::254', 128],
+  ['fd20:ce::254', 128],
+];
+const REFUSED_ADDRESSES = new BlockList();
+for (const [address, prefix] of REFUSED_IPV4) {
+  REFUSED_ADDRESSES.addSubnet(address, prefix, 'ipv4');
+  REFUSED_ADDRESSES.addSubnet(`64:ff9b::${address}`, 96 + prefix, 'ipv6');
+}
+for (const [address, prefix] of REFUSED_IPV6) {
+  REFUSED_ADDRESSES.addSubnet(address, prefix, 'ipv6');
+}
+const REFUSED_HOSTNAME = /^(?:(?:.*\.)?localhost|metadata|metadata\.google\.internal)$/;
+
+/**
+ * `vaultAddressUrl` narrowed to what a tenant may store: https only, and a host that is not a refused name or literal
+ * address. Only the literal is judged (the URL parser has already lowercased the host and normalized decimal, hex, octal
+ * and short IPv4 forms): a hostname can resolve to a refused address, so whoever connects must check the resolved IP.
+ */
+export function tenantVaultAddressUrl(address: unknown): URL | null {
+  const url = vaultAddressUrl(address);
+  if (url === null || url.protocol !== 'https:') {
+    return null;
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  if (isIPv4(host)) {
+    return REFUSED_ADDRESSES.check(host, 'ipv4') ? null : url;
+  }
+  if (isIPv6(host)) {
+    return REFUSED_ADDRESSES.check(host, 'ipv6') ? null : url;
+  }
+  return REFUSED_HOSTNAME.test(host) ? null : url;
 }
 
 /**

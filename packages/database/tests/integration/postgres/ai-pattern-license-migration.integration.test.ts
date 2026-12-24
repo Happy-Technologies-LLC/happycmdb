@@ -59,10 +59,12 @@ beforeEach(async () => {
   await scratch.query("DELETE FROM ai_discovery_patterns; ALTER TABLE ai_discovery_patterns ALTER COLUMN license SET DEFAULT 'MIT'");
 });
 
-it('relabels every shipped pattern that says MIT, and applies twice', async () => {
+// Releases up to the 2026-06-19 rebrand (v3.0.0 among them) inserted the same patterns as 'configbuddy' and
+// 'configbuddy-team', and nothing renames those authors on an upgraded database.
+it.each(['happycmdb', 'configbuddy'])('relabels every shipped pattern of author %s that says MIT, and applies twice', async (author) => {
   await loadShipped();
   // What an install made before HAP-3966 holds: the same rows, labelled by the old column default.
-  const { rowCount } = await scratch.query("UPDATE ai_discovery_patterns SET license = 'MIT'");
+  const { rowCount } = await scratch.query("UPDATE ai_discovery_patterns SET license = 'MIT', author = $1", [author]);
   expect(rowCount).toBeGreaterThanOrEqual(9);
 
   await apply();
@@ -72,10 +74,10 @@ it('relabels every shipped pattern that says MIT, and applies twice', async () =
   expect(await licenses()).toEqual(after);
 });
 
-it('relabels the schema.sql copy of a pattern, which another author name marks as shipped', async () => {
+it.each(['happycmdb-team', 'configbuddy-team'])('relabels the schema.sql copy of a pattern, inserted by author %s', async (author) => {
   await scratch.query(read(resolve(AI_DISCOVERY, 'schema.sql')));
   expect(await licenses()).toEqual({ 'spring-boot-actuator': 'Apache-2.0' }); // the insert names it, whatever the default
-  await scratch.query("UPDATE ai_discovery_patterns SET license = 'MIT'");
+  await scratch.query("UPDATE ai_discovery_patterns SET license = 'MIT', author = $1", [author]);
 
   await apply();
 

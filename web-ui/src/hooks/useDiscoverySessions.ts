@@ -14,6 +14,10 @@ export interface UseDiscoverySessionsReturn {
   analyzeSession: (sessionId: string) => Promise<PatternAnalysisResult | null>;
   compileAndSubmitPatterns: () => Promise<{ compiled: number; submitted: number; errors: string[] } | null>;
   costAnalytics: CostAnalytics | null;
+  /** The date bounds `costAnalytics` was read with. */
+  costBounds: { dateFrom?: string; dateTo?: string } | null;
+  /** True until the first cost read has an answer. */
+  costLoading: boolean;
   /** Why the last cost read failed; cleared only by a successful one, so a retry keeps it until it has an answer. */
   costError: string | null;
   loadCostAnalytics: (dateFrom?: string, dateTo?: string) => Promise<void>;
@@ -34,7 +38,10 @@ export const useDiscoverySessions = (): UseDiscoverySessionsReturn => {
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [costAnalytics, setCostAnalytics] = useState<CostAnalytics | null>(null);
+  const [costBounds, setCostBounds] = useState<{ dateFrom?: string; dateTo?: string } | null>(null);
+  const [costLoading, setCostLoading] = useState<boolean>(true);
   const [costError, setCostError] = useState<string | null>(null);
+  const costRequest = useRef(0);
   const [learningStats, setLearningStats] = useState<{
     totalPatterns: number;
     activePatterns: number;
@@ -124,16 +131,22 @@ export const useDiscoverySessions = (): UseDiscoverySessionsReturn => {
   }, [showToast]);
 
   const loadCostAnalytics = useCallback(async (dateFrom?: string, dateTo?: string) => {
+    // Only the latest read counts: an older range's late answer must not replace a newer one's.
+    const request = ++costRequest.current;
     try {
       const data = await aiPatternService.getCostAnalytics(dateFrom, dateTo);
-      if (mountedRef.current) {
+      if (mountedRef.current && request === costRequest.current) {
         setCostAnalytics(data);
+        setCostBounds({ dateFrom, dateTo });
         setCostError(null);
+        setCostLoading(false);
       }
     } catch (err: any) {
+      if (request !== costRequest.current) return;
       const errorMsg = err.response?.data?.message || err.message || 'Failed to load cost analytics';
       if (mountedRef.current) {
         setCostError(errorMsg);
+        setCostLoading(false);
       }
       showToast(errorMsg, 'error');
     }
@@ -151,12 +164,11 @@ export const useDiscoverySessions = (): UseDiscoverySessionsReturn => {
     }
   }, [showToast]);
 
-  // Load sessions on mount
+  // Load sessions on mount. Cost is read by the view that shows it, for the range that view shows.
   useEffect(() => {
     loadSessions();
-    loadCostAnalytics();
     loadLearningStats();
-  }, [loadSessions, loadCostAnalytics, loadLearningStats]);
+  }, [loadSessions, loadLearningStats]);
 
   return {
     sessions,
@@ -167,6 +179,8 @@ export const useDiscoverySessions = (): UseDiscoverySessionsReturn => {
     analyzeSession,
     compileAndSubmitPatterns,
     costAnalytics,
+    costBounds,
+    costLoading,
     costError,
     loadCostAnalytics,
     learningStats,

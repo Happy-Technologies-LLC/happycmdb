@@ -42,7 +42,6 @@ const mount = (Mode: typeof Fragment | typeof StrictMode = Fragment) =>
 
 beforeEach(() => {
   vi.spyOn(aiPatternService, 'listSessions').mockResolvedValue([session()]);
-  vi.spyOn(aiPatternService, 'getCostAnalytics').mockResolvedValue(null as never);
   vi.spyOn(aiPatternService, 'getLearningStats').mockResolvedValue(null as never);
 });
 afterEach(() => {

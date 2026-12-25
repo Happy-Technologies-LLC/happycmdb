@@ -58,6 +58,12 @@ const mount = () =>
 const daysOf = ([from, to]: [string?, string?]) =>
   Math.round((Date.parse(to as string) - Date.parse(from as string)) / (24 * 60 * 60 * 1000));
 
+const selectRange = async (label: string) => {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('combobox', { name: 'Date range' }));
+  await user.click(screen.getByRole('option', { name: label }));
+};
+
 /** Clicks "Try again" and expects exactly one more cost read, for the 30 days the view has selected. */
 const retry = async () => {
   const read = vi.mocked(aiPatternService.getCostAnalytics);
@@ -131,12 +137,59 @@ describe('CostAnalyticsDashboard states', () => {
     await mount();
     failCostReads();
 
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('combobox', { name: 'Date range' }));
-    await user.click(screen.getByRole('option', { name: 'Last 7 days' }));
+    await selectRange('Last 7 days');
     expect(daysOf(vi.mocked(aiPatternService.getCostAnalytics).mock.lastCall!)).toBe(7);
     expect(screen.getByText('$0.2940')).toBeInTheDocument();
     expect(screen.queryByText('Could not load cost analytics')).toBeNull();
+  });
+
+  it('says which range the figures on screen are from after a read for another range fails', async () => {
+    await mount();
+    expect(screen.queryByText(/Showing figures for/)).toBeNull();
+    failCostReads();
+
+    await selectRange('Last 7 days');
+    expect(screen.getByText(/Showing figures for the last 30 days/)).toHaveTextContent('upstream down');
+
+    serve(analytics());
+    await selectRange('Last 90 days');
+    expect(screen.queryByText(/Showing figures for/)).toBeNull();
+  });
+
+  it('reads cost only for the selected range, so an all-time answer cannot hide its failure', async () => {
+    vi.mocked(aiPatternService.getCostAnalytics).mockImplementation((from) =>
+      from ? Promise.reject(new Error('upstream down')) : Promise.resolve(analytics()),
+    );
+    await mount();
+    expect(screen.getByText('Could not load cost analytics')).toBeInTheDocument();
+    expect(screen.queryByText('Total Cost')).toBeNull();
+  });
+
+  it('says it is loading, not "No cost data available", until the first cost read has an answer', async () => {
+    vi.mocked(aiPatternService.getCostAnalytics).mockReturnValue(new Promise(() => {}));
+    await mount();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading cost analytics');
+    expect(screen.queryByText('No cost data available')).toBeNull();
+  });
+
+  it('ignores the answer for an older range that arrives after a newer one', async () => {
+    await mount();
+    const read = vi.mocked(aiPatternService.getCostAnalytics);
+    const slowSuccess = Promise.withResolvers<CostAnalytics>();
+    const slowFailure = Promise.withResolvers<CostAnalytics>();
+    read.mockReturnValueOnce(slowSuccess.promise).mockReturnValueOnce(slowFailure.promise);
+    await selectRange('Last 7 days');
+    await selectRange('Last 90 days');
+    serve(analytics({ totalCost: 30 }));
+    await selectRange('Last 30 days');
+
+    await act(async () => {
+      slowSuccess.resolve(analytics({ totalCost: 7 }));
+      slowFailure.reject(new Error('upstream down'));
+    });
+    expect(screen.getByText('$30.00')).toBeInTheDocument();
+    expect(screen.queryByText('$7.00')).toBeNull();
+    expect(screen.queryByText(/upstream down/)).toBeNull();
   });
 });
 

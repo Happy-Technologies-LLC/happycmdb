@@ -97,6 +97,7 @@ jobs:
         with:
           name: unit-test-results
           path: test-results/unit/junit.xml
+          retention-days: 3
 
   web-ui-build:
     name: Web UI Build (tsc + vite)
@@ -275,6 +276,7 @@ jobs:
         with:
           name: integration-test-results
           path: test-results/integration/junit.xml
+          retention-days: 3
 
   sec12-02-p99:
     # v16 §15 N-21 SEC12-02 real-store auth p99, 10 vs 5 000 users (operator Choice A and its erratum,
@@ -366,6 +368,7 @@ jobs:
         with:
           name: sec12-02-p99-results
           path: test-results/sec12-02-p99/
+          retention-days: 3
 
   hp1-s1-real-store:
     name: HP1-S1 baseline and real-store acceptance
@@ -952,6 +955,7 @@ jobs:
         with:
           name: e2e-test-results
           path: test-results/e2e/junit.xml
+          retention-days: 3
 
   api-image-nmap:
     name: API image runs nmap as nodejs (HAP-1755, HAP-1759)

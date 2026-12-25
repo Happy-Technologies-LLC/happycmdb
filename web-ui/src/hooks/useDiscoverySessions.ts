@@ -48,6 +48,8 @@ export const useDiscoverySessions = (): UseDiscoverySessionsReturn => {
   const mountedRef = useRef(true);
 
   useEffect(() => {
+    // StrictMode runs this cleanup and then the effect again on the same instance.
+    mountedRef.current = true;
     return () => {
       mountedRef.current = false;
     };

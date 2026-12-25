@@ -1,6 +1,7 @@
 // Copyright 2026 Happy Technologies LLC
 // SPDX-License-Identifier: Apache-2.0
 
+import { Fragment, StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -28,12 +29,14 @@ const session = (overrides: Partial<AIDiscoverySession> = {}): AIDiscoverySessio
 const serve = (sessions: AIDiscoverySession[]) =>
   vi.mocked(aiPatternService.listSessions).mockResolvedValue(sessions);
 /** Renders the view with the real hook and lets every read that can answer, answer. */
-const mount = () =>
+const mount = (Mode: typeof Fragment | typeof StrictMode = Fragment) =>
   act(async () => {
     render(
-      <ToastProvider>
-        <DiscoverySessionsView />
-      </ToastProvider>,
+      <Mode>
+        <ToastProvider>
+          <DiscoverySessionsView />
+        </ToastProvider>
+      </Mode>,
     );
   });
 
@@ -53,6 +56,12 @@ describe('DiscoverySessionsView states', () => {
     await mount();
     expect(screen.getByRole('status')).toHaveTextContent('Loading discovery sessions');
     expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('shows the sessions under StrictMode, which unmounts and remounts the effects once', async () => {
+    await mount(StrictMode);
+    expect(screen.getByText('web.internal')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('shows the empty message with its filters named for a screen reader when there are no sessions', async () => {
@@ -95,10 +104,11 @@ describe('DiscoverySessionsView figures', () => {
     expect(within(rowOf('web.internal')).queryByText('$0.0000')).toBeNull();
 
     cleanup();
-    serve([session({ confidenceScore: 0, estimatedCost: 0 })]);
+    serve([session({ confidenceScore: 0, estimatedCost: 0, durationMs: 0 })]);
     await mount();
     expect(cell('web.internal', 'Confidence')).toHaveTextContent(/^0%$/);
     expect(cell('web.internal', 'Cost')).toHaveTextContent(/^\$0\.0000$/);
+    expect(cell('web.internal', 'Duration')).toHaveTextContent(/^0\.0s$/);
     expect(within(rowOf('web.internal')).queryByText('Not available yet')).toBeNull();
   });
 

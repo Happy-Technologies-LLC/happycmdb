@@ -142,7 +142,7 @@ export const DiscoverySessionsView: React.FC = () => {
     {
       header: 'Duration',
       className: 'text-right',
-      render: (session) => (session.durationMs ? `${(session.durationMs / 1000).toFixed(1)}s` : EMPTY_VALUE),
+      render: (session) => (isKnown(session.durationMs) ? `${(session.durationMs / 1000).toFixed(1)}s` : EMPTY_VALUE),
     },
     {
       header: 'Started',

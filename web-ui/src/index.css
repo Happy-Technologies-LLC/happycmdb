@@ -142,6 +142,31 @@
 }
 
 /* ============================================================
+   Design-system tokens (HAP-1922)
+   The --hh-* tokens exist under .hh-theme only, so the legacy variables
+   that follow them are re-pointed here: a :root var(--hh-*) would resolve
+   to nothing. Radius and display font apply in both themes; --radius-2xl
+   has no design-system step and keeps its literal. The legacy light
+   accent text was below 4.5:1, so it takes the DS value, and the :root
+   aliases derived from it are restated to resolve at this element.
+   ============================================================ */
+.hh-theme {
+  --radius-sm: var(--hh-radius-sm);
+  --radius-md: var(--hh-radius-md);
+  --radius-lg: var(--hh-radius-lg);
+  --radius-xl: var(--hh-radius-xl);
+  --font-display: var(--hh-display);
+}
+
+.hh-theme:not([data-theme='dark']) {
+  --accent-text: var(--hh-accent-text);
+  --accent-text-hover: var(--hh-accent-text-hover);
+  --info: var(--accent-text);
+  --text-link: var(--accent-text);
+  --color-accent-text: var(--accent-text);
+}
+
+/* ============================================================
    Dark theme (HAP-1252 S1, N6)
    The DS scopes dark tokens under .hh-theme[data-theme='dark']. The
    legacy light-only variables above are static :root values, so each

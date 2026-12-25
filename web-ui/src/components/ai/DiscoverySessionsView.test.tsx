@@ -2,14 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { AIDiscoverySession } from '@/services/ai-pattern.service';
+import { aiPatternService, type AIDiscoverySession } from '@/services/ai-pattern.service';
+import { ToastProvider } from '@/contexts/ToastContext';
 import { EMPTY_VALUE } from '@/lib/dashboardValue';
 import { DiscoverySessionsView } from './DiscoverySessionsView';
-
-const hook = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
-vi.mock('@/hooks/useDiscoverySessions', () => ({ useDiscoverySessions: () => hook.value }));
 
 const session = (overrides: Partial<AIDiscoverySession> = {}): AIDiscoverySession => ({
   sessionId: 'sess-1',
@@ -27,28 +25,39 @@ const session = (overrides: Partial<AIDiscoverySession> = {}): AIDiscoverySessio
   ...overrides,
 });
 
-const loadSessions = vi.fn();
-const state = (overrides: Record<string, unknown> = {}) => {
-  hook.value = { sessions: [session()], loading: false, error: null, loadSessions, ...overrides };
-};
+const serve = (sessions: AIDiscoverySession[]) =>
+  vi.mocked(aiPatternService.listSessions).mockResolvedValue(sessions);
+/** Renders the view with the real hook and lets every read that can answer, answer. */
+const mount = () =>
+  act(async () => {
+    render(
+      <ToastProvider>
+        <DiscoverySessionsView />
+      </ToastProvider>,
+    );
+  });
 
 beforeEach(() => {
-  loadSessions.mockReset();
-  state();
+  vi.spyOn(aiPatternService, 'listSessions').mockResolvedValue([session()]);
+  vi.spyOn(aiPatternService, 'getCostAnalytics').mockResolvedValue(null as never);
+  vi.spyOn(aiPatternService, 'getLearningStats').mockResolvedValue(null as never);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('DiscoverySessionsView states', () => {
-  it('says what is loading while the sessions load, and shows no table', () => {
-    state({ loading: true, sessions: [] });
-    render(<DiscoverySessionsView />);
+  it('says what is loading while the sessions load, and shows no table', async () => {
+    vi.mocked(aiPatternService.listSessions).mockReturnValue(new Promise(() => {}));
+    await mount();
     expect(screen.getByRole('status')).toHaveTextContent('Loading discovery sessions');
     expect(screen.queryByRole('table')).toBeNull();
   });
 
-  it('shows the empty message with its filters named for a screen reader when there are no sessions', () => {
-    state({ sessions: [] });
-    render(<DiscoverySessionsView />);
+  it('shows the empty message with its filters named for a screen reader when there are no sessions', async () => {
+    serve([]);
+    await mount();
     expect(screen.getByRole('textbox', { name: 'Search sessions' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Filter by status' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Filter by model' })).toBeInTheDocument();
@@ -57,47 +66,50 @@ describe('DiscoverySessionsView states', () => {
   });
 
   it('shows a failed load with its reason and a retry that reloads, not an empty table', async () => {
-    state({ sessions: [], error: 'Failed to load sessions: upstream down' });
+    vi.mocked(aiPatternService.listSessions).mockRejectedValue(new Error('Failed to load sessions: upstream down'));
     const user = userEvent.setup();
-    render(<DiscoverySessionsView />);
+    await mount();
     expect(screen.getByText('Could not load discovery sessions')).toBeInTheDocument();
     expect(screen.getByText('Failed to load sessions: upstream down')).toBeInTheDocument();
     expect(screen.queryByText('No discovery sessions found')).toBeNull();
+    expect(aiPatternService.listSessions).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(loadSessions).toHaveBeenCalledTimes(1);
+    expect(aiPatternService.listSessions).toHaveBeenCalledTimes(2);
   });
 });
 
 describe('DiscoverySessionsView figures', () => {
   const rowOf = (host: string) => screen.getByText(host).closest('tr') as HTMLElement;
+  const headerIndex = (name: string) => screen.getAllByRole('columnheader').findIndex((h) => h.textContent === name);
+  const cell = (host: string, header: string) => within(rowOf(host)).getAllByRole('cell')[headerIndex(header)];
 
-  it('reads a session with no confidence or cost as unavailable, never 0% or $0.0000, and a real 0 as 0', () => {
-    state({ sessions: [session({ confidenceScore: undefined, estimatedCost: undefined })] });
-    render(<DiscoverySessionsView />);
-    const row = rowOf('web.internal');
-    expect(within(row).getAllByText('Not available yet')).toHaveLength(2);
-    expect(within(row).queryByText('0%')).toBeNull();
-    expect(within(row).queryByText('$0.0000')).toBeNull();
+  it('reads an unknown confidence, cost and duration as a dash, never 0% or $0.0000, and a real 0 as 0', async () => {
+    serve([session({ confidenceScore: undefined, estimatedCost: undefined, durationMs: undefined })]);
+    await mount();
+    expect(cell('web.internal', 'Confidence').textContent).toBe(EMPTY_VALUE);
+    expect(cell('web.internal', 'Cost').textContent).toBe(EMPTY_VALUE);
+    expect(cell('web.internal', 'Duration').textContent).toBe(EMPTY_VALUE);
+    expect(within(rowOf('web.internal')).queryByText('Not available yet')).toBeNull();
+    expect(within(rowOf('web.internal')).queryByText('0%')).toBeNull();
+    expect(within(rowOf('web.internal')).queryByText('$0.0000')).toBeNull();
 
     cleanup();
-    state({ sessions: [session({ confidenceScore: 0, estimatedCost: 0 })] });
-    render(<DiscoverySessionsView />);
-    expect(within(rowOf('web.internal')).getByText('0%')).toBeInTheDocument();
-    expect(within(rowOf('web.internal')).getByText('$0.0000')).toBeInTheDocument();
+    serve([session({ confidenceScore: 0, estimatedCost: 0 })]);
+    await mount();
+    expect(cell('web.internal', 'Confidence')).toHaveTextContent(/^0%$/);
+    expect(cell('web.internal', 'Cost')).toHaveTextContent(/^\$0\.0000$/);
     expect(within(rowOf('web.internal')).queryByText('Not available yet')).toBeNull();
   });
 
-  it('reads a session that reports no discovered CIs as a dash, never 0, and an empty list as 0', () => {
-    state({ sessions: [session({ discoveredCIs: undefined })] });
-    render(<DiscoverySessionsView />);
-    const cell = (host: string) => within(rowOf(host)).getAllByRole('cell')[headerIndex('CIs Found')];
-    const headerIndex = (name: string) => screen.getAllByRole('columnheader').findIndex((h) => h.textContent === name);
-    expect(cell('web.internal').textContent).toBe(EMPTY_VALUE);
+  it('reads a session that reports no discovered CIs as a dash, never 0, and an empty list as 0', async () => {
+    serve([session({ discoveredCIs: undefined })]);
+    await mount();
+    expect(cell('web.internal', 'CIs Found').textContent).toBe(EMPTY_VALUE);
 
     cleanup();
-    state({ sessions: [session({ discoveredCIs: [] })] });
-    render(<DiscoverySessionsView />);
-    expect(cell('web.internal')).toHaveTextContent(/^0$/);
+    serve([session({ discoveredCIs: [] })]);
+    await mount();
+    expect(cell('web.internal', 'CIs Found')).toHaveTextContent(/^0$/);
   });
 });

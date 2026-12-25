@@ -23,8 +23,22 @@ services:
     networks:
       - cmdb_network
     healthcheck:
-      # HAP-1379: password from the container's NEO4J_AUTH at check time, passed via env (never argv; `$$` defers to the shell).
-      test: ["CMD-SHELL", "NEO4J_PASSWORD=\"$${NEO4J_AUTH#*/}\" cypher-shell -u neo4j 'RETURN 1'"]
+      # Bolt listens, and `RETURN 1` runs as `neo4j` over the HTTP API. bash builtins: cypher-shell started a JVM and timed out
+      # on a busy host. HAP-1379: password from NEO4J_AUTH at check time, never argv (printf is a builtin; `$$` defers to the shell).
+      # `read -t` ends the probe itself: Docker reports the timeout but leaves a hung one running.
+      test:
+        - CMD
+        - bash
+        - -c
+        - |
+          set -e
+          : </dev/tcp/127.0.0.1/7687
+          auth=$$(printf %s "neo4j:$${NEO4J_AUTH#*/}" | base64)
+          body='{"statements":[{"statement":"RETURN 1"}]}'
+          exec 3<>/dev/tcp/127.0.0.1/7474
+          printf 'POST /db/neo4j/tx/commit HTTP/1.0\r\nAuthorization: Basic %s\r\nAccess-Mode: READ\r\nContent-Type: application/json\r\nContent-Length: %s\r\n\r\n%s' "$${auth//[[:space:]]/}" "$${#body}" "$$body" >&3
+          read -r -t 4 -d '' reply <&3 || :
+          [[ $$reply == *'"row":[1]'*'"errors":[]'* ]]
       interval: 10s
       timeout: 5s
       retries: 5

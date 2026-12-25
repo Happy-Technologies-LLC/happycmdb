@@ -2,9 +2,9 @@
  * HAP-1647 / HAP-1666: no script or manifest may hand the Neo4j password to cypher-shell or
  * the Redis password to redis-cli in argv, where `ps`, /proc/<pid>/cmdline and `docker top`
  * show it. Host scripts use a name-only `docker exec -e NEO4J_PASSWORD` or an exported
- * REDISCLI_AUTH (the value travels in the environment); the k8s probes and the Redis init Job
- * derive it inside sh from the container env, as HAP-1379 (#188) did for the Compose
- * healthchecks. Unset password: abort-style scripts stop before any client call, check-style
+ * REDISCLI_AUTH (the value travels in the environment); the k8s Redis probes and init Job
+ * derive it inside sh from the container env. The Neo4j probes, Compose and k8s, read it in bash
+ * and send it over HTTP (neo4j-healthcheck-secret.test.ts). Unset password: abort-style scripts stop before any client call, check-style
  * scripts fail that check. HAP-1719: the k8s redis-server gets requirepass/masterauth from a
  * config file, not argv. Scripts only ever meet stubs here. HAP-1667: the scan reads every tracked command file, also
  * flags a Neo4j password flag built apart from the client call, and excuses only exact throwaway literals.

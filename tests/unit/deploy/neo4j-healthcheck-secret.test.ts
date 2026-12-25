@@ -252,13 +252,16 @@ describe('Neo4j probes', () => {
   describe('end by themselves', () => {
     const { fake } = useFakeNeo4j();
     // All five at once: each takes as long as its own bound.
-    const signals = async (ports: Ports) =>
-      (await Promise.all(PROBES.map(([, probe]) => exec(probe().argv, ports, PASSWORD)))).map(({ signal }) => signal);
-    const killed = PROBES.map(() => 'SIGKILL');
+    // 'bound' means the probe's own `timeout` ended it: GNU timeout dies of the SIGKILL (137 to a shell), uutils exits 124.
+    const endings = async (ports: Ports) =>
+      (await Promise.all(PROBES.map(([, probe]) => exec(probe().argv, ports, PASSWORD)))).map(({ code, signal }) =>
+        signal === 'SIGKILL' || code === 137 || code === 124 ? 'bound' : (signal ?? code)
+      );
+    const bounded = PROBES.map(() => 'bound');
 
     it('when the server never answers', async () => {
       fake.reply = null;
-      expect(await signals(fake.ports)).toEqual(killed);
+      expect(await endings(fake.ports)).toEqual(bounded);
     }, 30_000);
 
     // Linux leaves a connect to a full queue pending; macOS resets it.
@@ -267,7 +270,7 @@ describe('Neo4j probes', () => {
       async (which) => {
         const queue = await fullAcceptQueue();
         try {
-          expect(await signals({ ...fake.ports, [which]: queue.port })).toEqual(killed);
+          expect(await endings({ ...fake.ports, [which]: queue.port })).toEqual(bounded);
         } finally {
           queue.close();
         }

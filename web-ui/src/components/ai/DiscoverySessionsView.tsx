@@ -16,7 +16,7 @@ import {
 import { useDiscoverySessions } from '@/hooks/useDiscoverySessions';
 import { AIDiscoverySession } from '@/services/ai-pattern.service';
 import { QueryState } from '@/components/estate/SurfaceState';
-import { EMPTY_VALUE, NOT_AVAILABLE, isKnown } from '@/lib/dashboardValue';
+import { EMPTY_VALUE, isKnown } from '@/lib/dashboardValue';
 import { SessionDetailModal } from './SessionDetailModal';
 import { readFailure, useReadRefusal } from './readState';
 
@@ -117,7 +117,7 @@ export const DiscoverySessionsView: React.FC = () => {
             {(session.confidenceScore * 100).toFixed(0)}%
           </Badge>
         ) : (
-          NOT_AVAILABLE
+          EMPTY_VALUE
         ),
     },
     {
@@ -136,13 +136,13 @@ export const DiscoverySessionsView: React.FC = () => {
             ${session.estimatedCost.toFixed(4)}
           </span>
         ) : (
-          NOT_AVAILABLE
+          EMPTY_VALUE
         ),
     },
     {
       header: 'Duration',
       className: 'text-right',
-      render: (session) => (session.durationMs ? `${(session.durationMs / 1000).toFixed(1)}s` : '-'),
+      render: (session) => (isKnown(session.durationMs) ? `${(session.durationMs / 1000).toFixed(1)}s` : EMPTY_VALUE),
     },
     {
       header: 'Started',

@@ -1,18 +1,14 @@
 // Copyright 2026 Happy Technologies LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
-import type { AIPattern } from '@/services/ai-pattern.service';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { aiPatternService, type AIPattern, type CostAnalytics } from '@/services/ai-pattern.service';
+import { ToastProvider } from '@/contexts/ToastContext';
 import { EMPTY_VALUE } from '@/lib/dashboardValue';
 import { PatternLearningOverview } from './PatternLearningOverview';
 
-const sessions = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
-const patternList = vi.hoisted(() => ({ value: [] as unknown[] }));
-vi.mock('@/hooks/useDiscoverySessions', () => ({ useDiscoverySessions: () => sessions.value }));
-vi.mock('@/hooks/useAIPatterns', () => ({
-  useAIPatterns: () => ({ patterns: patternList.value, loading: false, error: null, loadPatterns: vi.fn() }),
-}));
+vi.mock('@/hooks/useWebSocket', () => ({ useWebSocket: () => ({}) }));
 // recharts needs a layout engine jsdom does not have; the figures under test are not drawn by it.
 vi.mock('recharts', () => {
   const Empty = () => null;
@@ -48,14 +44,35 @@ const pattern = (overrides: Partial<AIPattern> = {}): AIPattern => ({
   ...overrides,
 });
 
-const withSavings = (savingsFromPatterns: unknown) => {
-  patternList.value = [];
-  sessions.value = {
-    loading: false,
-    learningStats: { totalSessions: 3 },
-    costAnalytics: { savingsFromPatterns },
-  };
+type LearningStats = Awaited<ReturnType<typeof aiPatternService.getLearningStats>>;
+
+/** What the service answers; null is a read with no backing data. */
+const serve = ({
+  patterns = [],
+  learningStats = null,
+  costAnalytics = null,
+}: {
+  patterns?: AIPattern[];
+  learningStats?: Partial<LearningStats> | null;
+  costAnalytics?: Partial<CostAnalytics> | null;
+}) => {
+  vi.mocked(aiPatternService.listPatterns).mockResolvedValue(patterns);
+  vi.mocked(aiPatternService.getLearningStats).mockResolvedValue(learningStats as LearningStats);
+  vi.mocked(aiPatternService.getCostAnalytics).mockResolvedValue(costAnalytics as CostAnalytics);
 };
+
+const withSavings = (savingsFromPatterns: CostAnalytics['savingsFromPatterns']) =>
+  serve({ learningStats: { totalSessions: 3 }, costAnalytics: { savingsFromPatterns } });
+
+/** Renders the view with the real hooks and lets every read answer. */
+const mount = () =>
+  act(async () => {
+    render(
+      <ToastProvider>
+        <PatternLearningOverview />
+      </ToastProvider>,
+    );
+  });
 
 /** The big figure of a labelled tile (MetricCard header label, or Stat label under its value). */
 const figureOf = (label: string): string => {
@@ -66,28 +83,37 @@ const figureOf = (label: string): string => {
   return figure.textContent ?? '';
 };
 
-afterEach(cleanup);
+beforeEach(() => {
+  vi.spyOn(aiPatternService, 'listSessions').mockResolvedValue([]);
+  vi.spyOn(aiPatternService, 'listPatterns');
+  vi.spyOn(aiPatternService, 'getLearningStats');
+  vi.spyOn(aiPatternService, 'getCostAnalytics');
+  serve({});
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('PatternLearningOverview cost savings', () => {
-  it('shows the saved amount as money, with its dollar sign', () => {
+  it('shows the saved amount as money, with its dollar sign', async () => {
     withSavings({ totalSaved: 5.5, percentSaved: 31, patternHits: 120, aiDiscoveries: 42 });
-    render(<PatternLearningOverview />);
+    await mount();
     expect(screen.getByText('$5.50 saved')).toBeInTheDocument();
   });
 
-  it('shows a real zero saving as $0.00 saved', () => {
+  it('shows a real zero saving as $0.00 saved', async () => {
     withSavings({ totalSaved: 0, percentSaved: 0, patternHits: 0, aiDiscoveries: 0 });
-    render(<PatternLearningOverview />);
+    await mount();
     expect(screen.getByText('$0.00 saved')).toBeInTheDocument();
   });
 });
 
 describe('PatternLearningOverview unknown figures', () => {
-  it('reads figures with no backing data as unavailable, never 0 or 0%', () => {
+  it('reads figures with no backing data as unavailable, never 0 or 0%', async () => {
     // No stats, no savings, one pattern that was never used and has no confidence score.
-    patternList.value = [pattern({ confidenceScore: null as unknown as number, usageCount: 0, isActive: false, status: 'draft' })];
-    sessions.value = { loading: false, learningStats: null, costAnalytics: null };
-    render(<PatternLearningOverview />);
+    serve({ patterns: [pattern({ confidenceScore: null as unknown as number, usageCount: 0, isActive: false, status: 'draft' })] });
+    await mount();
 
     expect(figureOf('Discovery Sessions')).toBe(EMPTY_VALUE);
     expect(figureOf('Avg Confidence')).toBe(EMPTY_VALUE);
@@ -99,15 +125,14 @@ describe('PatternLearningOverview unknown figures', () => {
     expect(screen.queryByText('Learning active')).toBeNull();
   });
 
-  it('shows real zeros as 0 and 0%, not as unavailable', () => {
+  it('shows real zeros as 0 and 0%, not as unavailable', async () => {
     // A used pattern with no successes and a zero confidence score: known, and zero.
-    patternList.value = [pattern({ confidenceScore: 0, usageCount: 5, successCount: 0, failureCount: 5 })];
-    sessions.value = {
-      loading: false,
+    serve({
+      patterns: [pattern({ confidenceScore: 0, usageCount: 5, successCount: 0, failureCount: 5 })],
       learningStats: { totalSessions: 0, autoApproved: 0 },
       costAnalytics: { savingsFromPatterns: { totalSaved: 0, percentSaved: 0, patternHits: 0, aiDiscoveries: 0 } },
-    };
-    render(<PatternLearningOverview />);
+    });
+    await mount();
 
     expect(figureOf('Discovery Sessions')).toBe('0');
     expect(figureOf('Avg Confidence')).toBe('0%');

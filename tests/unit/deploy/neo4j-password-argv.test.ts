@@ -2,9 +2,9 @@
  * HAP-1647 / HAP-1666: no script or manifest may hand the Neo4j password to cypher-shell or
  * the Redis password to redis-cli in argv, where `ps`, /proc/<pid>/cmdline and `docker top`
  * show it. Host scripts use a name-only `docker exec -e NEO4J_PASSWORD` or an exported
- * REDISCLI_AUTH (the value travels in the environment); the k8s probes and the Redis init Job
- * derive it inside sh from the container env, as HAP-1379 (#188) did for the Compose
- * healthchecks. Unset password: abort-style scripts stop before any client call, check-style
+ * REDISCLI_AUTH (the value travels in the environment); the k8s Redis probes and init Job
+ * derive it inside sh from the container env. The Neo4j probes, Compose and k8s, read it in bash
+ * and send it over HTTP (neo4j-healthcheck-secret.test.ts). Unset password: abort-style scripts stop before any client call, check-style
  * scripts fail that check. HAP-1719: the k8s redis-server gets requirepass/masterauth from a
  * config file, not argv. Scripts only ever meet stubs here. HAP-1667: the scan reads every tracked command file, also
  * flags a Neo4j password flag built apart from the client call, and excuses only exact throwaway literals.
@@ -29,7 +29,6 @@ const COMMAND_FILE = /(\.(sh|bash|ya?ml|json|[cm]?js|ts|py|tf|cron|service)|(^|\
 // file; any other password value there is still flagged.
 const EXCEPTIONS: Record<string, string[]> = {
   // HAP-1647 D4 (operator follow-up): fixed throwaway passwords of ephemeral containers.
-  'tests/e2e/docker-compose.e2e.yml': ['test_password'],
   'packages/etl-processor/tests/scratch/run-n18-receipt.sh': ['testpassword'],
   // The seed CLI's rejection of a password flag: its dummy value, and the `/` closing the expected-error regex.
   'packages/api-server/src/scripts/__tests__/seed-tenant-fixture.test.ts': ['x', '/'],
@@ -262,21 +261,6 @@ describe('HAP-1647 / HAP-1666 / HAP-1667 / HAP-1719: the Neo4j and Redis passwor
     const hits = trackedCommandFiles()
       .flatMap((file) => argvSecretLines(readFileSync(join(REPO, file), 'utf8'), file).map((line) => `${file}: ${line.trim()}`));
     expect(hits).toEqual([]);
-  });
-
-  it('the k8s liveness probe passes NEO4J_PASSWORD from the container NEO4J_AUTH via env', () => {
-    const manifest = readFileSync(join(REPO, 'infrastructure/kubernetes/statefulsets/neo4j-statefulset.yaml'), 'utf8');
-    const statefulSet = parseAllDocuments(manifest).map((doc) => doc.toJS()).find((doc) => doc.kind === 'StatefulSet');
-    const neo4j = statefulSet.spec.template.spec.containers.find((c: { name: string }) => c.name === 'neo4j');
-    expect(neo4j.env.map((e: { name: string }) => e.name)).toContain('NEO4J_AUTH');
-    const [cmd, ...args]: string[] = neo4j.livenessProbe.exec.command;
-    const run = spawnSync(cmd, args, { env: { ...sandboxEnv(), NEO4J_AUTH: `neo4j/${GENERATED}` } });
-
-    expect(run.status).toBe(0);
-    expect({
-      argv: readFileSync(join(dir, 'out.argv'), 'utf8').includes(GENERATED),
-      env: readFileSync(join(dir, 'out.env'), 'utf8'),
-    }).toEqual({ argv: false, env: `${GENERATED}\n` });
   });
 
   it('abort style: restore-neo4j exits, naming the variable, before any docker call when it is unset', () => {

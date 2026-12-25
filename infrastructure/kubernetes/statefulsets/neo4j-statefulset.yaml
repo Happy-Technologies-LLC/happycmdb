@@ -138,10 +138,24 @@ spec:
           livenessProbe:
             exec:
               command:
-                - sh
+                - timeout
+                - -s
+                - KILL
+                - "9"
+                - bash
                 - -c
-                # HAP-1647: password from the container's NEO4J_AUTH (cmdb-secrets) via env, never argv.
-                - NEO4J_PASSWORD="${NEO4J_AUTH#*/}" exec cypher-shell -u neo4j 'RETURN 1'
+                # Bolt listens, and `RETURN 1` runs as `neo4j` over the HTTP API; no JVM start. HAP-1647: password from
+                # the container's NEO4J_AUTH (cmdb-secrets) at check time, never argv (printf is a builtin).
+                # `timeout` ends the whole probe, connects included, inside timeoutSeconds.
+                - |
+                  set -e
+                  : </dev/tcp/127.0.0.1/7687
+                  auth=$(printf %s "neo4j:${NEO4J_AUTH#*/}" | base64)
+                  body='{"statements":[{"statement":"RETURN 1"}]}'
+                  exec 3<>/dev/tcp/127.0.0.1/7474
+                  printf 'POST /db/neo4j/tx/commit HTTP/1.0\r\nAuthorization: Basic %s\r\nAccess-Mode: READ\r\nContent-Type: application/json\r\nContent-Length: %s\r\n\r\n%s' "${auth//[[:space:]]/}" "${#body}" "$body" >&3
+                  read -r -d '' reply <&3 || :
+                  [[ $reply == *'"row":[1]'*'"errors":[]'* ]]
             initialDelaySeconds: 120
             periodSeconds: 30
             timeoutSeconds: 10

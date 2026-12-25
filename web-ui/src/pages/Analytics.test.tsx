@@ -77,7 +77,8 @@ const card = (title: string): HTMLElement => {
 describe('Analytics page date range', () => {
   it('sends the chosen range to the changes and discovery views, and mounts a view only when it is selected', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-11-19T12:00:00.000Z'));
+    // Local-time constructors here and below: the presets count calendar days in the viewer's time zone.
+    vi.setSystemTime(new Date(2026, 10, 19, 12));
     const user = userEvent.setup();
     renderPage();
     await screen.findByText('Total CIs');
@@ -89,7 +90,10 @@ describe('Analytics page date range', () => {
 
     // The page-level selector is the first one in the DOM; the panel carries its own below it.
     await user.click(screen.getAllByRole('button', { name: 'Last 30 Days' })[0]!);
-    const range = { start_date: '2026-10-20T12:00:00.000Z', end_date: '2026-11-19T12:00:00.000Z' };
+    const range = {
+      start_date: new Date(2026, 9, 20, 12).toISOString(),
+      end_date: new Date(2026, 10, 19, 12).toISOString(),
+    };
     await waitFor(() => expect(callsTo('/analytics/change-timeline')).toHaveLength(2));
     expect(callsTo('/analytics/change-timeline')[1]?.params).toEqual(range);
 

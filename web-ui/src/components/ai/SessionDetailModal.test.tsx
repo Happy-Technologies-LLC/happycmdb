@@ -79,6 +79,15 @@ describe('SessionDetailModal', () => {
     expect(trigger).toHaveFocus();
   });
 
+  it('reads a real 0 duration as 0.0s, and a missing one as unavailable', async () => {
+    const zero = await openDialog(session({ durationMs: 0 }));
+    expect(within(zero.dialog).getByText('0.0s')).toBeInTheDocument();
+
+    cleanup();
+    const missing = await openDialog(session({ durationMs: undefined }));
+    expect(within(missing.dialog).getByText('Duration (not available yet)')).toBeInTheDocument();
+  });
+
   it('reads a session with no cost, confidence or tokens as unavailable, never as 0, and a real $0.0000 and 0 tokens as they are', async () => {
     const { dialog } = await openDialog(
       session({ confidenceScore: undefined, estimatedCost: undefined, totalTokens: undefined, promptTokens: undefined, completionTokens: undefined }),

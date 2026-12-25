@@ -1,7 +1,7 @@
 // Copyright 2026 Happy Technologies LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Button, Card, EmptyState, Icon, MetricCard, SectionHeading, Select } from '@happy-technologies/design-system';
 import { useDiscoverySessions } from '@/hooks/useDiscoverySessions';
 import { QueryState } from '@/components/estate/SurfaceState';
@@ -38,35 +38,32 @@ const money = (value: number | null | undefined, digits: number): string | null 
   isKnown(value) ? `$${value.toFixed(digits)}` : null;
 
 export const CostAnalyticsDashboard: React.FC = () => {
-  const { costAnalytics, loadCostAnalytics, loading } = useDiscoverySessions();
+  const { costAnalytics, costError, loadCostAnalytics, loading } = useDiscoverySessions();
   const refusal = useReadRefusal();
   const [dateRange, setDateRange] = useState<string>('30');
 
-  useEffect(() => {
+  const loadSelectedRange = useCallback(() => {
     const { dateFrom, dateTo } = rangeBounds(parseInt(dateRange));
-    loadCostAnalytics(dateFrom, dateTo);
+    void loadCostAnalytics(dateFrom, dateTo);
   }, [dateRange, loadCostAnalytics]);
+
+  useEffect(loadSelectedRange, [loadSelectedRange]);
 
   if (loading) {
     return <QueryState what="cost analytics" loading />;
   }
 
   if (!costAnalytics) {
-    // The hook reports a failed cost read as a toast and keeps no error, so only a refusal is told apart here.
     if (refusal !== null) return <QueryState what="cost analytics" error={readFailure(null, refusal)} />;
+    if (costError) {
+      return <QueryState what="cost analytics" error={readFailure(costError, null)} onRetry={loadSelectedRange} />;
+    }
     return (
       <EmptyState
         icon="currency-dollar"
         title="No cost data available"
         action={
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              const { dateFrom, dateTo } = rangeBounds(parseInt(dateRange));
-              void loadCostAnalytics(dateFrom, dateTo);
-            }}
-          >
+          <Button size="sm" variant="secondary" onClick={loadSelectedRange}>
             Try again
           </Button>
         }

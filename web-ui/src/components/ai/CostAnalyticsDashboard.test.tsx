@@ -2,15 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import type { CostAnalytics } from '@/services/ai-pattern.service';
+import { aiPatternService, type CostAnalytics } from '@/services/ai-pattern.service';
+import { ToastProvider } from '@/contexts/ToastContext';
 import { EMPTY_VALUE } from '@/lib/dashboardValue';
 import { CostAnalyticsDashboard } from './CostAnalyticsDashboard';
 
-const hook = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
-vi.mock('@/hooks/useDiscoverySessions', () => ({ useDiscoverySessions: () => hook.value }));
 // recharts needs a layout engine jsdom does not have. Only the pie slices are inspected: each Cell exposes its fill.
 vi.mock('recharts', () => {
   const Empty = () => null;
@@ -42,43 +41,109 @@ const analytics = (overrides: Record<string, unknown> = {}) =>
     ...overrides,
   }) as unknown as CostAnalytics;
 
-const loadCostAnalytics = vi.fn();
-const state = (costAnalytics: CostAnalytics | null, loading = false) => {
-  hook.value = { costAnalytics, loading, loadCostAnalytics };
+const serve = (data: CostAnalytics | null) =>
+  vi.mocked(aiPatternService.getCostAnalytics).mockResolvedValue(data as CostAnalytics);
+const failCostReads = () =>
+  vi.mocked(aiPatternService.getCostAnalytics).mockRejectedValue(new Error('upstream down'));
+/** Renders the view with the real hook and lets every read that can answer, answer. */
+const mount = () =>
+  act(async () => {
+    render(
+      <ToastProvider>
+        <CostAnalyticsDashboard />
+      </ToastProvider>,
+    );
+  });
+/** Whole days between the `dateFrom` and `dateTo` a cost read was asked for. */
+const daysOf = ([from, to]: [string?, string?]) =>
+  Math.round((Date.parse(to as string) - Date.parse(from as string)) / (24 * 60 * 60 * 1000));
+
+/** Clicks "Try again" and expects exactly one more cost read, for the 30 days the view has selected. */
+const retry = async () => {
+  const read = vi.mocked(aiPatternService.getCostAnalytics);
+  const before = read.mock.calls.length;
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+  expect(read).toHaveBeenCalledTimes(before + 1);
+  expect(daysOf(read.mock.calls[before])).toBe(30);
 };
 
 beforeEach(() => {
-  loadCostAnalytics.mockReset();
-  state(analytics());
+  vi.spyOn(aiPatternService, 'listSessions').mockResolvedValue([]);
+  vi.spyOn(aiPatternService, 'getLearningStats').mockResolvedValue(null as never);
+  vi.spyOn(aiPatternService, 'getCostAnalytics').mockResolvedValue(analytics());
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('CostAnalyticsDashboard states', () => {
-  it('says what is loading while the sessions load', () => {
-    state(null, true);
-    render(<CostAnalyticsDashboard />);
+  it('says what is loading while the sessions load', async () => {
+    vi.mocked(aiPatternService.listSessions).mockReturnValue(new Promise(() => {}));
+    await mount();
     expect(screen.getByRole('status')).toHaveTextContent('Loading cost analytics');
   });
 
   it('shows the empty message with a retry that asks for the same date range again', async () => {
-    state(null);
-    const user = userEvent.setup();
-    render(<CostAnalyticsDashboard />);
+    serve(null);
+    await mount();
     expect(screen.getByText('No cost data available')).toBeInTheDocument();
-    expect(loadCostAnalytics).toHaveBeenCalledTimes(1);
+    expect(daysOf(vi.mocked(aiPatternService.getCostAnalytics).mock.lastCall!)).toBe(30);
 
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(loadCostAnalytics).toHaveBeenCalledTimes(2);
-    const [from, to] = loadCostAnalytics.mock.calls[1];
-    const days = (Date.parse(to) - Date.parse(from)) / (24 * 60 * 60 * 1000);
-    expect(Math.round(days)).toBe(30);
+    await retry();
+  });
+
+  it('shows a failed cost read with its reason, not "No cost data available"', async () => {
+    failCostReads();
+    await mount();
+    expect(screen.getByText('Could not load cost analytics')).toBeInTheDocument();
+    expect(screen.getByText('upstream down')).toBeInTheDocument();
+    expect(screen.queryByText('No cost data available')).toBeNull();
+  });
+
+  it('keeps the failure on screen while a retry is unanswered, then replaces it with the figures', async () => {
+    failCostReads();
+    await mount();
+    let answer!: (data: CostAnalytics) => void;
+    vi.mocked(aiPatternService.getCostAnalytics).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+    await retry();
+    expect(screen.getByText('Could not load cost analytics')).toBeInTheDocument();
+    expect(screen.getByText('upstream down')).toBeInTheDocument();
+
+    await act(async () => answer(analytics({ totalCost: 7 })));
+    expect(screen.getByText('$7.00')).toBeInTheDocument();
+    expect(screen.queryByText('Could not load cost analytics')).toBeNull();
+    expect(screen.queryByText('upstream down')).toBeNull();
+  });
+
+  it('drops the failure when a retry answers with no cost data', async () => {
+    failCostReads();
+    await mount();
+    serve(null);
+
+    await retry();
+    expect(await screen.findByText('No cost data available')).toBeInTheDocument();
+    expect(screen.queryByText('Could not load cost analytics')).toBeNull();
+  });
+
+  it('keeps the figures on screen when the read for another date range fails', async () => {
+    await mount();
+    failCostReads();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('combobox', { name: 'Date range' }));
+    await user.click(screen.getByRole('option', { name: 'Last 7 days' }));
+    expect(daysOf(vi.mocked(aiPatternService.getCostAnalytics).mock.lastCall!)).toBe(7);
+    expect(screen.getByText('$0.2940')).toBeInTheDocument();
+    expect(screen.queryByText('Could not load cost analytics')).toBeNull();
   });
 });
 
 describe('CostAnalyticsDashboard figures', () => {
-  it('reads cost figures that are null as unavailable, never $0, and real zero figures as 0', () => {
-    state(analytics({ totalCost: null, avgCostPerSession: null, savingsFromPatterns: null, totalSessions: null }));
-    render(<CostAnalyticsDashboard />);
+  it('reads cost figures that are null as unavailable, never $0, and real zero figures as 0', async () => {
+    serve(analytics({ totalCost: null, avgCostPerSession: null, savingsFromPatterns: null, totalSessions: null }));
+    await mount();
     expect(screen.getAllByText('Not available yet')).toHaveLength(3);
     expect(screen.queryByText('$0.00')).toBeNull();
     expect(screen.queryByText('$0.0000')).toBeNull();
@@ -86,7 +151,7 @@ describe('CostAnalyticsDashboard figures', () => {
     expect(screen.queryByText(/null sessions/)).toBeNull();
 
     cleanup();
-    state(
+    serve(
       analytics({
         totalCost: 0,
         avgCostPerSession: 0,
@@ -95,15 +160,15 @@ describe('CostAnalyticsDashboard figures', () => {
         savingsFromPatterns: { totalSaved: 0, percentSaved: 0, patternHits: 0, aiDiscoveries: 0 },
       }),
     );
-    render(<CostAnalyticsDashboard />);
+    await mount();
     expect(screen.getAllByText('$0.00')).toHaveLength(2);
     expect(screen.getByText('$0.0000')).toBeInTheDocument();
     expect(screen.getByText('0% saved')).toBeInTheDocument();
     expect(screen.queryByText('Not available yet')).toBeNull();
   });
 
-  it('lists a model with an unknown cost as unavailable and never divides by zero sessions', () => {
-    state(
+  it('lists a model with an unknown cost as unavailable and never divides by zero sessions', async () => {
+    serve(
       analytics({
         costByModel: [
           { aiModel: 'model-priced', cost: 3, sessions: 0 },
@@ -111,7 +176,7 @@ describe('CostAnalyticsDashboard figures', () => {
         ],
       }),
     );
-    render(<CostAnalyticsDashboard />);
+    await mount();
     expect(screen.getByText('model-unpriced')).toBeInTheDocument();
     expect(screen.getByText('Not available yet')).toBeInTheDocument();
     expect(screen.getByText('$3.0000')).toBeInTheDocument();
@@ -119,14 +184,14 @@ describe('CostAnalyticsDashboard figures', () => {
     expect(screen.queryByText(/\/session$/)).toBeNull();
   });
 
-  it('shows the pattern learning impact "Total Saved" as money, with its dollar sign', () => {
-    render(<CostAnalyticsDashboard />);
+  it('shows the pattern learning impact "Total Saved" as money, with its dollar sign', async () => {
+    await mount();
     const label = screen.getByText('Total Saved');
     expect(label.previousElementSibling).toHaveTextContent(/^\$5\.50$/);
   });
 
-  it('draws a model in the same colour in the Cost by Model pie and in the Model Statistics list', () => {
-    state(
+  it('draws a model in the same colour in the Cost by Model pie and in the Model Statistics list', async () => {
+    serve(
       analytics({
         costByModel: [
           { aiModel: 'm-a', cost: 4, sessions: 2 },
@@ -135,7 +200,7 @@ describe('CostAnalyticsDashboard figures', () => {
         ],
       }),
     );
-    render(<CostAnalyticsDashboard />);
+    await mount();
 
     // Normalise through the style engine so a hex fill and an rgb() dot compare equal.
     const normalise = (colour: string | null) => {
@@ -154,16 +219,16 @@ describe('CostAnalyticsDashboard figures', () => {
     expect(dotColour('m-c')).not.toBe(dotColour('m-b'));
   });
 
-  it('reads pattern hits and AI discoveries that are null as unavailable, never 0, and a real 0 as 0', () => {
-    state(analytics({ savingsFromPatterns: { totalSaved: 5.5, percentSaved: 31, patternHits: null, aiDiscoveries: null } }));
-    render(<CostAnalyticsDashboard />);
+  it('reads pattern hits and AI discoveries that are null as unavailable, never 0, and a real 0 as 0', async () => {
+    serve(analytics({ savingsFromPatterns: { totalSaved: 5.5, percentSaved: 31, patternHits: null, aiDiscoveries: null } }));
+    await mount();
     const hitsOf = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
     expect(hitsOf('Pattern hits')).toBe(EMPTY_VALUE);
     expect(hitsOf('AI discoveries')).toBe(EMPTY_VALUE);
 
     cleanup();
-    state(analytics({ savingsFromPatterns: { totalSaved: 5.5, percentSaved: 31, patternHits: 0, aiDiscoveries: 0 } }));
-    render(<CostAnalyticsDashboard />);
+    serve(analytics({ savingsFromPatterns: { totalSaved: 5.5, percentSaved: 31, patternHits: 0, aiDiscoveries: 0 } }));
+    await mount();
     expect(hitsOf('Pattern hits')).toBe('0');
     expect(hitsOf('AI discoveries')).toBe('0');
   });

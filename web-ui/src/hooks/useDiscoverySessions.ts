@@ -14,6 +14,8 @@ export interface UseDiscoverySessionsReturn {
   analyzeSession: (sessionId: string) => Promise<PatternAnalysisResult | null>;
   compileAndSubmitPatterns: () => Promise<{ compiled: number; submitted: number; errors: string[] } | null>;
   costAnalytics: CostAnalytics | null;
+  /** Why the last cost read failed; cleared only by a successful one, so a retry keeps it until it has an answer. */
+  costError: string | null;
   loadCostAnalytics: (dateFrom?: string, dateTo?: string) => Promise<void>;
   learningStats: {
     totalPatterns: number;
@@ -32,6 +34,7 @@ export const useDiscoverySessions = (): UseDiscoverySessionsReturn => {
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [costAnalytics, setCostAnalytics] = useState<CostAnalytics | null>(null);
+  const [costError, setCostError] = useState<string | null>(null);
   const [learningStats, setLearningStats] = useState<{
     totalPatterns: number;
     activePatterns: number;
@@ -45,6 +48,8 @@ export const useDiscoverySessions = (): UseDiscoverySessionsReturn => {
   const mountedRef = useRef(true);
 
   useEffect(() => {
+    // StrictMode runs this cleanup and then the effect again on the same instance.
+    mountedRef.current = true;
     return () => {
       mountedRef.current = false;
     };
@@ -123,9 +128,13 @@ export const useDiscoverySessions = (): UseDiscoverySessionsReturn => {
       const data = await aiPatternService.getCostAnalytics(dateFrom, dateTo);
       if (mountedRef.current) {
         setCostAnalytics(data);
+        setCostError(null);
       }
     } catch (err: any) {
       const errorMsg = err.response?.data?.message || err.message || 'Failed to load cost analytics';
+      if (mountedRef.current) {
+        setCostError(errorMsg);
+      }
       showToast(errorMsg, 'error');
     }
   }, [showToast]);
@@ -158,6 +167,7 @@ export const useDiscoverySessions = (): UseDiscoverySessionsReturn => {
     analyzeSession,
     compileAndSubmitPatterns,
     costAnalytics,
+    costError,
     loadCostAnalytics,
     learningStats,
     loadLearningStats,

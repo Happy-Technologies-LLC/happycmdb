@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Banner, Button, Card, EmptyState, Icon, MetricCard, SectionHeading, Select } from '@happy-technologies/design-system';
+import { Banner, Button, Card, CHART_COLORS, EmptyState, Icon, MetricCard, SectionHeading, Select } from '@happy-technologies/design-system';
 import { useDiscoverySessions } from '@/hooks/useDiscoverySessions';
 import { QueryState } from '@/components/estate/SurfaceState';
 import { EMPTY_VALUE, NOT_AVAILABLE, formatCount, formatPercent, isKnown } from '@/lib/dashboardValue';
@@ -10,7 +10,7 @@ import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
-import { brand, chartSeries } from '@/lib/brandColors';
+import { brand } from '@/lib/brandColors';
 import { readFailure, useReadRefusal } from './readState';
 
 const RANGE_OPTIONS = [
@@ -38,7 +38,8 @@ const money = (value: number | null | undefined, digits: number): string | null 
   isKnown(value) ? `$${value.toFixed(digits)}` : null;
 
 export const CostAnalyticsDashboard: React.FC = () => {
-  const { costAnalytics, costBounds, costLoading, costError, loadCostAnalytics, loading } = useDiscoverySessions();
+  const { costAnalytics, costBounds, costLoading, costPending, costError, loadCostAnalytics, loading } =
+    useDiscoverySessions();
   const refusal = useReadRefusal();
   const [dateRange, setDateRange] = useState<string>('30');
 
@@ -78,7 +79,7 @@ export const CostAnalyticsDashboard: React.FC = () => {
     sessions: day.sessions,
   })) || [];
 
-  const COLORS = chartSeries;
+  const COLORS = CHART_COLORS;
 
   // One colour per model, assigned over every model so the pie slice and the list dot of a model always agree.
   const modelData = costAnalytics.costByModel?.map((model, index) => ({
@@ -94,13 +95,14 @@ export const CostAnalyticsDashboard: React.FC = () => {
   const avgCost = money(costAnalytics.avgCostPerSession, 4);
   const totalSaved = money(savings?.totalSaved, 2);
   const unavailable = { value: EMPTY_VALUE, valueClass: 'text-[var(--hh-text-muted)]', sub: NOT_AVAILABLE };
-  // After a failed range change the figures still belong to the earlier range: name it.
+  // Until the selected range answers, and if it fails, the figures still belong to an earlier range: name it.
   const shownDays =
-    costError && costBounds?.dateFrom && costBounds.dateTo
+    costBounds?.dateFrom && costBounds.dateTo
       ? String(Math.round((Date.parse(costBounds.dateTo) - Date.parse(costBounds.dateFrom)) / (24 * 60 * 60 * 1000)))
       : null;
   const earlierRange =
     shownDays === dateRange ? undefined : RANGE_OPTIONS.find((option) => option.value === shownDays)?.label;
+  const selectedRange = RANGE_OPTIONS.find((option) => option.value === dateRange)?.label;
 
   return (
     <div className="space-y-6">
@@ -121,11 +123,16 @@ export const CostAnalyticsDashboard: React.FC = () => {
         Cost Analytics
       </SectionHeading>
 
-      {earlierRange && (
-        <Banner tone="warning" icon="warning-circle">
-          Showing figures for the {earlierRange.toLowerCase()}. A newer range could not be loaded: {costError}
-        </Banner>
-      )}
+      {earlierRange &&
+        (costError && !costPending ? (
+          <Banner tone="warning" icon="warning-circle">
+            Showing figures for the {earlierRange.toLowerCase()}. The selected range could not be loaded: {costError}
+          </Banner>
+        ) : (
+          <p role="status" className="text-sm text-[var(--hh-text-muted)]">
+            Showing figures for the {earlierRange.toLowerCase()}. Loading the {selectedRange?.toLowerCase()}…
+          </p>
+        ))}
 
       {/* Key Metrics */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4">
@@ -185,9 +192,9 @@ export const CostAnalyticsDashboard: React.FC = () => {
                   <stop offset="95%" stopColor={brand.sky} stopOpacity={0}/>
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="currentColor" opacity={0.1} />
-              <XAxis dataKey="date" stroke="currentColor" opacity={0.5} fontSize={12} />
-              <YAxis stroke="currentColor" opacity={0.5} fontSize={12} tickFormatter={(value) => `$${value}`} />
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="date" fontSize={12} />
+              <YAxis fontSize={12} tickFormatter={(value) => `$${value}`} />
               <Tooltip
                 contentStyle={TOOLTIP_STYLE}
                 formatter={(value: number) => [money(value, 4) ?? EMPTY_VALUE, 'Cost']}
@@ -202,11 +209,11 @@ export const CostAnalyticsDashboard: React.FC = () => {
           <SectionHeading level={3}>Session Volume</SectionHeading>
           <ResponsiveContainer width="100%" height={300}>
             <BarChart data={costTrendData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="currentColor" opacity={0.1} />
-              <XAxis dataKey="date" stroke="currentColor" opacity={0.5} fontSize={12} />
-              <YAxis stroke="currentColor" opacity={0.5} fontSize={12} />
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="date" fontSize={12} />
+              <YAxis fontSize={12} />
               <Tooltip contentStyle={TOOLTIP_STYLE} />
-              <Bar dataKey="sessions" fill={brand.navy} radius={[8, 8, 0, 0]} />
+              <Bar dataKey="sessions" fill="var(--hh-chart-4)" radius={[8, 8, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </Card>

@@ -123,7 +123,7 @@ export const DiscoveryJobStatus: React.FC<DiscoveryJobStatusProps> = ({
 
       <FieldList
         fields={[
-          ['Discovered CIs', job.discoveredCIs],
+          ['Discovered CIs', job.discoveredCIs ?? null],
           ['Created', formatDateTime(job.createdAt)],
           ['Started', job.startedAt ? formatDateTime(job.startedAt) : null],
           ['Completed', job.completedAt ? formatDateTime(job.completedAt) : null],
@@ -161,7 +161,7 @@ export const DiscoveryJobStatus: React.FC<DiscoveryJobStatusProps> = ({
                 ['Provider', job.provider.toUpperCase()],
                 ['Status', statusBadge],
                 ['Progress', `${job.progress}%`],
-                ['Discovered CIs', job.discoveredCIs],
+                ['Discovered CIs', job.discoveredCIs ?? null],
                 ['Definition', job.definitionName],
                 ['Created At', formatDateTime(job.createdAt)],
                 ['Started At', job.startedAt ? formatDateTime(job.startedAt) : null],

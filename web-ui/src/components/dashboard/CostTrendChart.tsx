@@ -81,7 +81,7 @@ export const CostTrendChart: React.FC<CostTrendChartProps> = ({
         
           <ResponsiveContainer width="100%" height={350}>
             <AreaChart data={data}>
-              <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+              <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="month" />
               <YAxis tickFormatter={formatCurrency} />
               <Tooltip content={<CustomTooltip />} />
@@ -90,8 +90,8 @@ export const CostTrendChart: React.FC<CostTrendChartProps> = ({
                 type="monotone"
                 dataKey="compute"
                 stackId="1"
-                stroke={brand.navy}
-                fill={brand.navy}
+                stroke="var(--hh-chart-4)"
+                fill="var(--hh-chart-4)"
                 name="Compute"
               />
               <Area
@@ -150,7 +150,7 @@ export const CostTrendChart: React.FC<CostTrendChartProps> = ({
       
         <ResponsiveContainer width="100%" height={350}>
           <LineChart data={data}>
-            <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+            <CartesianGrid strokeDasharray="3 3" />
             <XAxis dataKey="month" />
             <YAxis tickFormatter={formatCurrency} />
             <Tooltip content={<CustomTooltip />} />

@@ -236,7 +236,7 @@ export const FinancialManagement: React.FC = () => {
             <SectionHeading level={3}>Cost Trends</SectionHeading>
             <ResponsiveContainer width="100%" height={300}>
               <LineChart data={monthlyTrends}>
-                <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+                <CartesianGrid strokeDasharray="3 3" />
                 <XAxis dataKey="month" />
                 <YAxis tickFormatter={(value) => `$${(value / 1000).toFixed(0)}K`} />
                 <Tooltip formatter={(value: number) => formatCurrency(value)} />

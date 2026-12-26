@@ -244,7 +244,7 @@ class DiscoveryService {
       provider: raw.provider,
       status: this.mapJobStatus(raw.status),
       progress: typeof raw.progress === 'number' ? raw.progress : raw.progress?.percentage ?? 0,
-      discoveredCIs: raw.summary?.discoveredCIs ?? 0,
+      discoveredCIs: raw.summary?.discoveredCIs,
       createdAt: new Date(raw.timestamp ?? Date.now()).toISOString(),
       startedAt: raw.processedOn ? new Date(raw.processedOn).toISOString() : undefined,
       completedAt: raw.finishedOn ? new Date(raw.finishedOn).toISOString() : undefined,

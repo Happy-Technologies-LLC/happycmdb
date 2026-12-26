@@ -10,7 +10,7 @@ const overview = vi.hoisted(() => ({ dashboardStats: undefined as unknown }));
 vi.mock('../../hooks/useAnalytics', () => ({
   useAnalyticsOverview: () => ({
     dashboardStats: overview.dashboardStats,
-    ciCountsByType: [],
+    ciCountsByType: [{ type: 'server', count: 1 }],
     ciCountsByStatus: [],
     discoveryStats: null,
     loading: false,
@@ -55,5 +55,20 @@ describe('InventoryStats health card', () => {
     const card = healthCard(0);
     expect(within(card).getByText('0%')).toBeInTheDocument();
     expect(within(card).queryByText('Not available yet')).toBeNull();
+  });
+
+  it('shows each share once, not repeated as a change since an earlier figure', () => {
+    const health = healthCard(94);
+    expect(within(health).getAllByText(/\d%/)).toHaveLength(1);
+    const active = screen.getByText('Active CIs').closest('.h-full') as HTMLElement;
+    expect(within(active).getAllByText(/\d%/)).toHaveLength(1);
+  });
+});
+
+describe('InventoryStats quick stats', () => {
+  it('does not round a small ratio of critical relationships down to 0.0', () => {
+    overview.dashboardStats = { ...stats(90), total_cis: 13000, critical_relationships: 37 };
+    render(<InventoryStats />);
+    expect(screen.getByText('<0.1')).toBeInTheDocument();
   });
 });

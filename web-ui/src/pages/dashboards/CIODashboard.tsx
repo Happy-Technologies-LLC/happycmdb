@@ -158,9 +158,9 @@ const CIOContent: React.FC<{ data: CIOMetricsData; timeRange: TimeRange }> = ({ 
           {hasAvailability ? (
             <ResponsiveContainer width="100%" height={300}>
               <BarChart data={serviceAvailability}>
-                <CartesianGrid strokeDasharray="3 3" stroke={brand.line} />
-                <XAxis dataKey="tier" tick={{ fill: brand.inkSoft, fontSize: 12 }} />
-                <YAxis domain={[95, 100]} tick={{ fill: brand.inkSoft, fontSize: 12 }} />
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="tier" tick={{ fontSize: 12 }} />
+                <YAxis domain={[95, 100]} tick={{ fontSize: 12 }} />
                 <Tooltip />
                 <Legend />
                 <Bar dataKey="averageAvailability" fill={brand.sky} name="Availability %" radius={[8, 8, 0, 0]} />
@@ -245,9 +245,9 @@ const CIOContent: React.FC<{ data: CIOMetricsData; timeRange: TimeRange }> = ({ 
         ) : (
           <ResponsiveContainer width="100%" height={300}>
             <BarChart data={incidentResponseTimes}>
-              <CartesianGrid strokeDasharray="3 3" stroke={brand.line} />
-              <XAxis dataKey="priority" tick={{ fill: brand.inkSoft, fontSize: 12 }} />
-              <YAxis label={{ value: 'Hours', angle: -90, position: 'insideLeft' }} tick={{ fill: brand.inkSoft, fontSize: 12 }} />
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="priority" tick={{ fontSize: 12 }} />
+              <YAxis label={{ value: 'Hours', angle: -90, position: 'insideLeft' }} tick={{ fontSize: 12 }} />
               <Tooltip />
               <Legend />
               <Bar dataKey="mttr" fill={brand.danger} name="Actual MTTR" radius={[8, 8, 0, 0]} />
@@ -319,12 +319,12 @@ const CIOContent: React.FC<{ data: CIOMetricsData; timeRange: TimeRange }> = ({ 
         {hasCost || hasBudget ? (
           <ResponsiveContainer width="100%" height={350}>
             <BarChart data={costByCapability.slice(0, 10)} layout="vertical">
-              <CartesianGrid strokeDasharray="3 3" stroke={brand.line} />
-              <XAxis type="number" tickFormatter={formatCurrency} tick={{ fill: brand.inkSoft, fontSize: 12 }} />
-              <YAxis dataKey="capability" type="category" width={150} tick={{ fill: brand.inkSoft, fontSize: 12 }} />
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis type="number" tickFormatter={formatCurrency} tick={{ fontSize: 12 }} />
+              <YAxis dataKey="capability" type="category" width={150} tick={{ fontSize: 12 }} />
               <Tooltip formatter={(value: number) => formatCurrency(value)} />
               <Legend />
-              <Bar dataKey="cost" fill={brand.navy} name="Actual Cost" radius={[0, 8, 8, 0]} />
+              <Bar dataKey="cost" fill="var(--hh-chart-4)" name="Actual Cost" radius={[0, 8, 8, 0]} />
               {hasBudget && (
                 <Bar dataKey="budgetAllocated" fill={brand.success} name="Budget" radius={[0, 8, 8, 0]} />
               )}
@@ -347,15 +347,15 @@ const CIOContent: React.FC<{ data: CIOMetricsData; timeRange: TimeRange }> = ({ 
         ) : (
           <ResponsiveContainer width="100%" height={350}>
             <LineChart data={capacityPlanning}>
-              <CartesianGrid strokeDasharray="3 3" stroke={brand.line} />
-              <XAxis dataKey="month" tick={{ fill: brand.inkSoft, fontSize: 12 }} />
-              <YAxis domain={[0, 100]} label={{ value: 'Utilization %', angle: -90, position: 'insideLeft' }} tick={{ fill: brand.inkSoft, fontSize: 12 }} />
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="month" tick={{ fontSize: 12 }} />
+              <YAxis domain={[0, 100]} label={{ value: 'Utilization %', angle: -90, position: 'insideLeft' }} tick={{ fontSize: 12 }} />
               <Tooltip />
               <Legend />
               <Line
                 type="monotone"
                 dataKey="computeUtilization"
-                stroke={brand.navy}
+                stroke="var(--hh-chart-4)"
                 strokeWidth={2}
                 name="Compute"
                 dot={{ r: 4 }}

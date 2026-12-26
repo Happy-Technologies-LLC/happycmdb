@@ -221,7 +221,7 @@ describe('job list filters and details', () => {
   it('derives connector-type choices from the configurations, not from the fetched runs', async () => {
     mockEndpoints(ok(RUNS));
     mount(ConnectorJobList);
-    await screen.findByRole('option', { name: 'WORKDAY' }); // a configured type with no runs
+    await screen.findByRole('option', { name: 'Workday' }); // a configured type with no runs
 
     const options = within(screen.getByLabelText('Filter by connector type')).getAllByRole('option').map((o) => o.getAttribute('value'));
     expect(options).toEqual(['all', 'jira', 'servicenow', 'workday']);
@@ -237,7 +237,7 @@ describe('job list filters and details', () => {
     });
     mount(ConnectorJobList);
 
-    expect(await screen.findByRole('option', { name: 'ZENDESK' })).toBeTruthy();
+    expect(await screen.findByRole('option', { name: 'Zendesk' })).toBeTruthy();
   });
 
   it('refetches runs on remount despite the app-wide 5-minute staleTime (Run actions do not invalidate them)', async () => {

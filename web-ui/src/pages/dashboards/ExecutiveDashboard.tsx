@@ -138,14 +138,14 @@ const ExecutiveContent: React.FC<{ data: ExecutiveSummaryData; timeRange: TimeRa
         {serviceHealthByTier.some((tier: any) => isKnown(tier.averageHealthScore)) ? (
           <ResponsiveContainer width="100%" height={300}>
             <BarChart data={serviceHealthByTier}>
-              <CartesianGrid strokeDasharray="3 3" stroke={brand.line} />
-              <XAxis dataKey="tier" tick={{ fill: brand.inkSoft, fontSize: 12 }} />
-              <YAxis domain={[0, 100]} tick={{ fill: brand.inkSoft, fontSize: 12 }} />
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="tier" tick={{ fontSize: 12 }} />
+              <YAxis domain={[0, 100]} tick={{ fontSize: 12 }} />
               <Tooltip />
               <Legend />
               <Bar
                 dataKey="averageHealthScore"
-                fill={brand.navy}
+                fill="var(--hh-chart-4)"
                 name="Health Score"
                 radius={[8, 8, 0, 0]}
               />
@@ -178,9 +178,9 @@ const ExecutiveContent: React.FC<{ data: ExecutiveSummaryData; timeRange: TimeRa
           <>
             <ResponsiveContainer width="100%" height={300}>
               <BarChart data={topCostDrivers.slice(0, 5)} layout="vertical">
-                <CartesianGrid strokeDasharray="3 3" stroke={brand.line} />
-                <XAxis type="number" tickFormatter={formatCurrency} tick={{ fill: brand.inkSoft, fontSize: 12 }} />
-                <YAxis dataKey="serviceName" type="category" width={150} tick={{ fill: brand.inkSoft, fontSize: 12 }} />
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis type="number" tickFormatter={formatCurrency} tick={{ fontSize: 12 }} />
+                <YAxis dataKey="serviceName" type="category" width={150} tick={{ fontSize: 12 }} />
                 <Tooltip formatter={(value: number) => formatCurrency(value)} />
                 <Bar dataKey="monthlyCost" fill={brand.sky} name="Monthly Cost" radius={[0, 8, 8, 0]}>
                 </Bar>

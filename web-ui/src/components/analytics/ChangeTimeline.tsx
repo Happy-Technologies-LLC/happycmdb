@@ -101,12 +101,12 @@ export const ChangeTimeline: React.FC<ChangeTimelineProps> = ({ dateRange: exter
               data={chartData}
               margin={{ top: 20, right: 30, left: 20, bottom: 5 }}
             >
-              <CartesianGrid strokeDasharray="3 3" stroke={brand.line} />
+              <CartesianGrid strokeDasharray="3 3" />
               <XAxis
                 dataKey="date"
-                tick={{ fill: brand.inkSoft, fontSize: 12 }}
+                tick={{ fontSize: 12 }}
               />
-              <YAxis tick={{ fill: brand.inkSoft, fontSize: 12 }} />
+              <YAxis tick={{ fontSize: 12 }} />
               <Tooltip content={<CustomTooltip />} />
               <Legend />
               <Line

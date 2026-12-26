@@ -91,13 +91,13 @@ export const HealthMetrics: React.FC<HealthMetricsProps> = ({ dateRange: externa
             data={chartData}
             margin={{ top: 20, right: 30, left: 20, bottom: 5 }}
           >
-            <CartesianGrid strokeDasharray="3 3" stroke={brand.line} />
+            <CartesianGrid strokeDasharray="3 3" />
             <XAxis
               dataKey="timestamp"
-              tick={{ fill: brand.inkSoft, fontSize: 10 }}
+              tick={{ fontSize: 10 }}
             />
             <YAxis
-              tick={{ fill: brand.inkSoft, fontSize: 12 }}
+              tick={{ fontSize: 12 }}
               domain={[0, 100]}
               label={{ value: 'Usage (%)', angle: -90, position: 'insideLeft' }}
             />

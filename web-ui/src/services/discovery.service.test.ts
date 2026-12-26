@@ -54,6 +54,16 @@ describe('discoveryService', () => {
     expect(jobs.map((listed) => listed.discoveredCIs)).toEqual([412, 0, undefined]);
   });
 
+  it('leaves the discovered count unknown, never 0, when the answer does not report it', async () => {
+    const job = { id: 'job-1', provider: 'nmap', status: 'completed', createdAt: 1000, timestamp: 1000 };
+    request.get.mockResolvedValueOnce({ data: { data: [job], pagination: { total: 1 } } });
+    request.get.mockResolvedValueOnce({ data: { data: job } });
+
+    const { jobs } = await discoveryService.getJobs();
+    expect(jobs[0].discoveredCIs).toBeUndefined();
+    expect((await discoveryService.getJob('job-1')).discoveredCIs).toBeUndefined();
+  });
+
   it('gets a job by id via the dedicated legacy discovery API, needing no queue name', async () => {
     request.get.mockResolvedValue({
       data: {

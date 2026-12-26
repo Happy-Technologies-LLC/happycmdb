@@ -14,12 +14,15 @@ vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn(
 
 type Reply = { status: number; data: unknown } | 'pending';
 let requests: string[] = [];
+/** Listing reads as `url state start`: several reads share a URL, so the params tell them apart. */
+let reads: string[] = [];
 let listReply: (url: string, params: Record<string, string>) => Reply;
 
 const { default: axios } = await import('axios');
 axios.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
   const url = String(config.url);
   requests.push(`${config.method} ${url}`);
+  if (config.method === 'get') reads.push(`${url} ${config.params?.state} ${config.params?.start}`);
   const reply: Reply =
     config.method === 'get'
       ? listReply(url, (config.params ?? {}) as Record<string, string>)
@@ -56,6 +59,7 @@ const mount = () =>
 
 beforeEach(() => {
   requests = [];
+  reads = [];
   auth.role = 'operator';
   listReply = () => listing([]);
 });
@@ -117,6 +121,35 @@ describe('Jobs states', () => {
 
     expect(await screen.findByText('sync-assets')).toBeInTheDocument();
     expect(requests).toContain('get /jobs/etl-sync/failed');
+  });
+
+  it('has one queue select, and it drives the Monitor table', async () => {
+    const user = userEvent.setup();
+    mount();
+    await screen.findByText('No jobs found');
+
+    const select = screen.getByRole('combobox', { name: /queue/i });
+    expect(within(select).getByRole('group', { name: 'Discovery Queues' })).toBeInTheDocument();
+    expect(within(select).getByRole('group', { name: 'ETL Queues' })).toBeInTheDocument();
+    await user.selectOptions(select, 'etl-sync');
+
+    await waitFor(() => expect(reads).toContain('/jobs/etl-sync active 0'));
+  });
+
+  it('starts another queue at its first page on the Completed tab', async () => {
+    const user = userEvent.setup();
+    listReply = (_url, params) =>
+      params.state === 'completed'
+        ? { status: 200, data: { success: true, data: { jobs: [raw({ state: 'completed' })] }, pagination: { hasMore: true } } }
+        : listing([]);
+    mount();
+    await user.click(screen.getByRole('tab', { name: 'Completed' }));
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(reads).toContain('/jobs/discovery-aws completed 25'));
+
+    await user.selectOptions(screen.getByRole('combobox', { name: /queue/i }), 'etl-sync');
+    await waitFor(() => expect(reads).toContain('/jobs/etl-sync completed 0'));
+    expect(reads).not.toContain('/jobs/etl-sync completed 25');
   });
 });
 

@@ -7,6 +7,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
+import { Badge } from '@happy-technologies/design-system';
 import { ForbiddenHost } from '@/components/layout/ForbiddenHost';
 import type { Anomaly } from '@/types';
 import { AnomalyDetectionView } from './AnomalyDetectionView';
@@ -86,6 +87,15 @@ const findFilter = async (group: 'Severity' | 'Status', name: string) => {
 };
 
 const WRITE_ACTIONS = ['Investigate', 'Resolve', 'Mark False Positive'];
+
+describe('AnomalyDetectionView severity', () => {
+  it('badges a high anomaly in the warning tone its summary card uses, not the critical one', async () => {
+    renderView();
+    const badge = await screen.findByText('HIGH');
+    const reference = render(<Badge variant="warning">reference</Badge>).getByText('reference');
+    expect(badge.className).toBe(reference.className);
+  });
+});
 
 describe('AnomalyDetectionView actions by role', () => {
   it('a viewer sees the detections and none of the write controls', async () => {

@@ -205,6 +205,21 @@
   --info-bg: var(--hh-accent-bg);
 }
 
+/* Recharts axes, grid and slice labels follow the theme. Charts hand their
+   colours to SVG as attributes, which any rule overrides. */
+.hh-theme .recharts-cartesian-axis-tick-value,
+.hh-theme .recharts-cartesian-axis .recharts-label,
+.hh-theme .recharts-pie-label-text {
+  fill: var(--hh-text-muted);
+}
+.hh-theme .recharts-cartesian-axis-line,
+.hh-theme .recharts-cartesian-axis-tick-line {
+  stroke: var(--hh-border-strong);
+}
+.hh-theme .recharts-cartesian-grid line {
+  stroke: var(--hh-border);
+}
+
 /* Palette utilities that do not read a variable. */
 .hh-theme[data-theme='dark'] .bg-white {
   background-color: var(--hh-bg-surface);

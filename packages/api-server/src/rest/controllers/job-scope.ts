@@ -12,6 +12,19 @@ export function isJobLockedError(error: unknown): boolean {
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * CIs a completed discovery job reported, for the organization that owns the job. Null when the job
+ * reported no count or is not stamped with the caller's organization: never 0 as a stand-in.
+ */
+export function reportedCiCount(job: Job, state: string, organizationId: string | null): number | null {
+  const owner = (job.data as { organizationId?: unknown } | undefined)?.organizationId;
+  if (state !== 'completed' || organizationId === null || owner !== organizationId) {
+    return null;
+  }
+  const discovered = (job.returnvalue as { discovered?: unknown } | null | undefined)?.discovered;
+  return typeof discovered === 'number' && Number.isSafeInteger(discovered) && discovered >= 0 ? discovered : null;
+}
+
 /** Admin output never includes old BullMQ payloads, errors, or CI-bearing results. */
 const COUNT_FIELDS = new Set([
   '_refused', 'discovered', 'created', 'updated', 'failed',

@@ -19,7 +19,10 @@ import type { DiscoveryProvider, ETLJobType } from '@cmdb/common';
 import { getDiscoveryJobScheduler } from '@cmdb/discovery-engine';
 import { getNeo4jClient } from '@cmdb/database';
 import { getETLScheduler } from '@cmdb/etl-processor';
-import { JOB_LOCKED, JOB_NOT_FOUND, isJobLockedError, publicJob } from './job-scope';
+
+import { optionalRequestOrganizationId } from '../../middleware/auth.middleware';
+
+import { JOB_LOCKED, JOB_NOT_FOUND, isJobLockedError, publicJob, reportedCiCount } from './job-scope';
 
 interface ScheduleUpdate {
   cronExpression?: string;
@@ -411,6 +414,7 @@ export class JobsController {
         return;
       }
       const end = start + limitNum - 1;
+      const organizationId = optionalRequestOrganizationId(req);
 
       const discoveryQueues = provider
         ? [`discovery-${provider}`]
@@ -493,15 +497,17 @@ export class JobsController {
                 try {
                   const job = await Job.fromId(queue, jobId);
                   if (!job) return null;
+                  const state = await job.getState();
                   return {
                     id: job.id,
                     provider: providerName,
                     queueName,
-                    status: await job.getState(),
+                    status: state,
                     createdAt: job.timestamp,
                     processedOn: job.processedOn,
                     finishedOn: job.finishedOn,
                     attemptsMade: job.attemptsMade,
+                    discoveredCIs: reportedCiCount(job, state, organizationId),
                   };
                 } catch (err) {
                   logger.debug('Could not load discovery job');

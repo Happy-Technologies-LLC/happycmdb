@@ -28,7 +28,8 @@ export interface DiscoveryJob {
   provider: DiscoveryProvider;
   status: JobStatus;
   progress: number; // 0-100
-  discoveredCIs: number;
+  /** Absent when the server does not report a count; show it as unknown, never as 0. */
+  discoveredCIs?: number;
   createdAt: string;
   startedAt?: string;
   completedAt?: string;
@@ -193,13 +194,13 @@ class DiscoveryService {
     // Transform API response to match expected format
     const jobs = (data.data || []).map((job: {
       id: string; provider: string; status: string; createdAt: number;
-      processedOn?: number; finishedOn?: number;
+      processedOn?: number; finishedOn?: number; discoveredCIs: number | null;
     }) => ({
       id: job.id,
       provider: job.provider,
       status: this.mapJobStatus(job.status),
       progress: 0,
-      discoveredCIs: 0,
+      discoveredCIs: job.discoveredCIs ?? undefined,
       createdAt: new Date(job.createdAt).toISOString(),
       startedAt: job.processedOn ? new Date(job.processedOn).toISOString() : undefined,
       completedAt: job.finishedOn ? new Date(job.finishedOn).toISOString() : undefined,

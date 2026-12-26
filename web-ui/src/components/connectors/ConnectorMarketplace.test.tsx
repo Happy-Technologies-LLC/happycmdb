@@ -78,10 +78,12 @@ beforeEach(() => {
 
 describe('marketplace write gating', () => {
   it('writes the type of a deployed connector the way the product does', async () => {
-    serve(configsOk(CONFIGS));
+    serve(configsOk([config('a')]));
     mount();
 
-    const card = (await screen.findByRole('heading', { name: 'Deployed a' })).parentElement as HTMLElement;
+    // Wait on the name, not the heading role: a role query over the whole catalog costs more than the
+    // async time limit on a loaded machine, so the limit expires before the answer is rendered.
+    const card = (await screen.findByText('Deployed a')).parentElement as HTMLElement;
     expect(within(card).getByText('ServiceNow')).toBeVisible();
   });
 

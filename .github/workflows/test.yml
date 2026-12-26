@@ -25,9 +25,13 @@ jobs:
       NODE_OPTIONS: --experimental-vm-modules
     timeout-minutes: 10
 
+    # The suite takes about 11 worker-minutes and a runner gets two jest workers, so it is split
+    # across jobs. needs.unit-tests.result, which ci-rollup requires, is success only if every shard is.
     strategy:
+      fail-fast: false
       matrix:
         node-version: [24.x]
+        shard: [1, 2, 3]
 
     steps:
       - name: Checkout code
@@ -45,42 +49,54 @@ jobs:
         run: npm ci
 
       - name: Run unit tests
-        run: npm run test:unit -- --coverage
+        run: npm run test:unit -- --coverage --shard=${{ matrix.shard }}/3
 
       - name: Verify connector wizard schedule deployment
+        if: matrix.shard == 1
         run: npm run test:run --workspace=@cmdb/web-ui -- --config vitest.connector-wizard.config.ts src/components/connectors/ConnectorDeploySchedule.test.tsx
 
       - name: Verify connector run history (HAP-567)
+        if: matrix.shard == 1
         run: npm run test:run --workspace=@cmdb/web-ui -- --config vitest.connector-wizard.config.ts src/components/connectors/ConnectorRunHistory.test.tsx
 
       - name: Verify web-ui jobs service tenant contract
+        if: matrix.shard == 1
         run: npm run test:run --workspace=@cmdb/web-ui -- src/services/jobs.service.test.ts
 
       - name: Verify service health unknown state (HAP-772)
+        if: matrix.shard == 1
         run: npm run test:run --workspace=@cmdb/web-ui -- --config vitest.connector-wizard.config.ts src/components/health/service-health-unknown.test.tsx
 
       - name: Verify discovery form submits credential_id only (HAP-774 S7)
+        if: matrix.shard == 1
         run: npm run test:run --workspace=@cmdb/web-ui -- --config vitest.connector-wizard.config.ts src/components/discovery/DiscoveryDefinitionForm.credential.test.tsx
 
       - name: Verify discovery settings never send typed secrets to test-connection (HAP-1210 S1)
+        if: matrix.shard == 1
         run: npm run test:run --workspace=@cmdb/web-ui -- --config vitest.connector-wizard.config.ts src/components/settings/DiscoverySettings.secret-send.test.tsx
 
       - name: Verify web-ui never logs raw client errors or typed secrets (HAP-1210 S2a)
+        if: matrix.shard == 1
         run: npm run test:run --workspace=@cmdb/web-ui -- --config vitest.connector-wizard.config.ts src/utils/logger.test.ts src/pages/Credentials.secret-logging.test.tsx
 
       - name: Verify the credential form sends SSH and WinRM ports as JSON numbers (HAP-444 K1)
+        if: matrix.shard == 1
         run: npm run test:run --workspace=@cmdb/web-ui -- --config vitest.connector-wizard.config.ts src/components/credentials/CredentialForm.port.test.tsx
 
       - name: Verify the credential edit dialog never sends the redacted secret back (HAP-1227)
+        if: matrix.shard == 1
         run: npm run test:run --workspace=@cmdb/web-ui -- --config vitest.connector-wizard.config.ts src/pages/Credentials.edit-secrets.test.tsx
 
       - name: Verify no web-ui source logs a raw error or object, and the WebSocket hook still connects (HAP-1210 S2b)
+        if: matrix.shard == 1
         run: npm run test:run --workspace=@cmdb/web-ui -- --config vitest.connector-wizard.config.ts src/utils/logger.test.ts src/hooks/useWebSocket.test.tsx
 
       - name: Verify the Agent views send the Bearer header via the shared apiClient (HAP-1234)
+        if: matrix.shard == 1
         run: npm run test:run --workspace=@cmdb/web-ui -- --config vitest.connector-wizard.config.ts src/components/discovery/AgentViews.auth-header.test.tsx src/lib/no-own-api-client.test.ts
 
       - name: Verify rejected web-ui client errors carry no token or request body, and 401 handling is unchanged (HAP-1210 S3)
+        if: matrix.shard == 1
         run: npm run test:run --workspace=@cmdb/web-ui -- --config vitest.connector-wizard.config.ts src/lib/redact-axios-error.test.ts
 
       - name: Upload unit test coverage
@@ -88,14 +104,14 @@ jobs:
         with:
           files: ./coverage/unit/lcov.info
           flags: unit
-          name: unit-tests
+          name: unit-tests-${{ matrix.shard }}
 
       - name: Upload unit test results
         uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true
         with:
-          name: unit-test-results
+          name: unit-test-results-${{ matrix.shard }}
           path: test-results/unit/junit.xml
           retention-days: 3
 

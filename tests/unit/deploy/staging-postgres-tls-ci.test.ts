@@ -9,11 +9,10 @@ import { once } from 'events';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
-import { parse } from 'yaml';
+import { postRollup, rollup, rollupScript, rollupStep, workflow } from '../workflows/ci-rollup';
 
 const REPO = resolve(__dirname, '../../..');
 const SCRIPT = join(REPO, 'deploy/test-staging-postgres-tls.sh');
-const WORKFLOW = join(REPO, '.github/workflows/test.yml');
 const RUN = { GITHUB_RUN_ID: '4242', GITHUB_RUN_ATTEMPT: '3' };
 const PROJECT = 'stg-tls-ci-4242-3';
 const COMPOSE = `[${PROJECT}] docker compose -f deploy/build01-staging.compose.yml`;
@@ -227,48 +226,20 @@ describe('HAP-3751: deploy/test-staging-postgres-tls.sh', () => {
 
 // AC4: ci-rollup's own shell, as GitHub would run it for a pull request.
 describe('HAP-3751: ci-rollup requires staging-postgres-tls', () => {
-  type Step = { name?: string; run?: string; env?: Record<string, string> };
-  type Job = { needs?: string[]; permissions?: Record<string, string>; steps: Step[] };
-  const workflow = parse(readFileSync(WORKFLOW, 'utf8')) as { jobs: Record<string, Job> };
-  const rollup = workflow.jobs['ci-rollup'];
-  const step = rollup.steps.find((candidate) => candidate.name === 'Publish ci-rollup/test commit status')!;
-  const script = step.run!.replaceAll('${{ github.event_name }}', 'pull_request').replaceAll('${{ github.repository }}', 'o/r');
-  const resultVars = Object.keys(step.env!).filter((name) => name.endsWith('_RESULT'));
-
-  let dir: string;
-  beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'hap3751-rollup-'));
-    writeFileSync(join(dir, 'gh'), '#!/bin/sh\nfor a in "$@"; do echo "$a"; done >> "$OUT.gh"\n');
-    chmodSync(join(dir, 'gh'), 0o755);
-  });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
-
-  const post = (overrides: Record<string, string>) => {
-    const environment: Record<string, string> = {
-      PATH: `${dir}:/usr/bin:/bin`, OUT: join(dir, 'out'), HEAD_SHA: 'a'.repeat(40), GH_TOKEN: 'fake-token', RUN_URL: 'https://example.invalid/run',
-      ...Object.fromEntries(resultVars.map((name) => [name, 'success'])),
-      ...overrides,
-    };
-    const result = spawnSync('bash', ['-c', script], { env: environment, encoding: 'utf8', timeout: 30_000 });
-    const args = readFileSync(join(dir, 'out.gh'), 'utf8').split('\n');
-    const field = (name: string) => args.find((arg) => arg.startsWith(`${name}=`))?.slice(name.length + 1);
-    return { status: result.status, state: field('state'), description: field('description') };
-  };
-
   it('is wired to the job: in needs, result forwarded, only contents: read, runs the script', () => {
-    expect(script).not.toContain('${{');
+    expect(rollupScript).not.toContain('${{');
     expect(rollup.needs).toContain('staging-postgres-tls');
-    expect(step.env!.STAGING_POSTGRES_TLS_RESULT).toBe('${{ needs.staging-postgres-tls.result }}');
+    expect(rollupStep.env!.STAGING_POSTGRES_TLS_RESULT).toBe('${{ needs.staging-postgres-tls.result }}');
     expect(workflow.jobs['staging-postgres-tls'].permissions).toEqual({ contents: 'read' });
     expect(workflow.jobs['staging-postgres-tls'].steps.map((candidate) => candidate.run).filter(Boolean)).toEqual(['bash deploy/test-staging-postgres-tls.sh']);
   });
 
   it('posts success when every gate, staging-postgres-tls included, succeeded', () => {
-    expect(post({})).toEqual({ status: 0, state: 'success', description: 'all required gates passed' });
+    expect(postRollup()).toEqual({ status: 0, state: 'success', description: 'all required gates passed' });
   });
 
   it.each(['failure', 'cancelled', 'skipped'])('posts failure naming staging-postgres-tls when its result is %s', (result) => {
-    const posted = post({ STAGING_POSTGRES_TLS_RESULT: result });
+    const posted = postRollup({ STAGING_POSTGRES_TLS_RESULT: result });
     expect(posted.status).not.toBe(0);
     expect(posted.state).toBe('failure');
     expect(posted.description).toBe(`test gates failed: staging-postgres-tls=${result}`);

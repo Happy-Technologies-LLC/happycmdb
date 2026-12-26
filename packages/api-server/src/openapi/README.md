@@ -219,12 +219,12 @@ The single production
 discovery scheduler is `DiscoveryScheduler` (exported as `getDiscoveryJobScheduler`) started together
 with `SchedulerSyncService`; the orchestrator keeps manual runs and the legacy-payload drain only.
 Scheduling is armed only by `DISCOVERY_SCHEDULER_ENABLED=true` (exact string; default off), at API
-server startup and through `worker start discovery --schedulers`. Switch-on condition: only after the
-journaled discovery cutover (HAP-444) replaces the legacy drain workers; before that, enqueued
+server startup and through `worker start discovery --schedulers`. Switch-on condition: only once
+discovery execution is switched on, replacing the legacy drain workers; until then, enqueued
 repeatables are drained and discarded. Every discovery job carries one data shape
 (`provider`, `config`, `organizationId`, `triggered_by`, `definition_id`). Direct repeatable-job
-proof is not proof of production scheduling. Credential-backed discovery is restored by HP1-S5
-(v16 §10.2.4-10.2.6 org-owned credential sets and run pipeline), tracked as HAP-444.
+proof is not proof of production scheduling. Credential-backed discovery (org-owned credential sets
+and the run pipeline) is unavailable until discovery execution is switched on.
 
 
 ### Discovery Agents (`/api/v1/agents`)
@@ -269,7 +269,7 @@ proof is not proof of production scheduling. Credential-backed discovery is rest
 
 ### Jobs (`/api/v1/jobs`)
 - `GET /jobs/stats` - Global job statistics (fixed 403)
-- `GET /jobs/discovery` - List discovery jobs (platform administrator). `discoveredCIs` is the count a completed job reported, for jobs of the caller's organization; otherwise null, never a stand-in 0
+- `GET /jobs/discovery` - List discovery jobs (platform administrator). `discoveredCIs` is the count a completed job reported, for jobs of the caller's organization; otherwise null, never a stand-in 0. Discovery execution is currently switched off (the only registered worker drains queued legacy jobs without running them), so newly completed jobs stay null until it is switched back on
 - `POST /jobs/discovery/{provider}` - Trigger discovery
 - `GET /jobs/{queueName}/{jobId}` - Get job status
 - `DELETE /jobs/{queueName}/{jobId}` - Cancel job

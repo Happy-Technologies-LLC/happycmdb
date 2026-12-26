@@ -43,8 +43,10 @@ const RESULTS: Record<string, unknown> = {
   'bad-count': { discovered: -1 },
   'other-org': { discovered: 7 },
   unowned: { discovered: 9 },
+  'null-owner': { discovered: 5 },
+  retried: { discovered: 3 },
 };
-const OWNERS: Record<string, string | undefined> = { 'other-org': OTHER_ORG, unowned: undefined };
+const OWNERS: Record<string, string | null | undefined> = { 'other-org': OTHER_ORG, unowned: undefined, 'null-owner': null };
 
 let connection: Redis;
 let queue: Queue;
@@ -59,12 +61,14 @@ beforeAll(async () => {
   await events.waitUntilReady();
   const jobs = await Promise.all(Object.keys(RESULTS).map((name) => {
     const organizationId = name in OWNERS ? OWNERS[name] : OWN_ORG;
-    return queue.add(name, organizationId ? { organizationId } : {}, { jobId: name });
+    return queue.add(name, organizationId === undefined ? {} : { organizationId }, { jobId: name });
   }));
   const worker = new Worker(QUEUE, async (job) => RESULTS[job.name], { connection: connection.duplicate() });
   await Promise.all(jobs.map((job) => job.waitUntilFinished(events)));
   await worker.close();
   await events.close();
+  // Completed, then sent back to the queue: its earlier count no longer stands.
+  await (await queue.getJob('retried'))!.retry('completed');
   // Never ran: no worker is left to take it.
   await queue.add('waiting', { organizationId: OWN_ORG }, { jobId: 'waiting' });
 });
@@ -92,7 +96,8 @@ describe('GET /jobs/discovery CI counts on a real Redis', () => {
   it('gives each of the caller\'s completed jobs the count it reported, and null where it reported none', async () => {
     expect(await countsFor(OWN_ORG)).toEqual({
       counted: 412, 'found-none': 0,
-      'no-count': null, 'bad-count': null, 'other-org': null, unowned: null, waiting: null,
+      'no-count': null, 'bad-count': null, 'other-org': null, unowned: null, 'null-owner': null,
+      retried: null, waiting: null,
     });
   });
 

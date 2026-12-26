@@ -28,6 +28,8 @@ import { RequirePermission } from '../components/common/RequirePermission';
 import { EstateHub } from '../components/estate/EstateHub';
 import { QueryState } from '../components/estate/SurfaceState';
 
+const UNLISTED_STATUS_COLOR = 'var(--hh-text-muted)';
+
 const STATUS_COLORS: Record<string, string> = {
   active: brand.success,
   inactive: 'var(--hh-chart-8)',
@@ -93,7 +95,7 @@ const DashboardBreakdown: React.FC = () => {
   const statusData = Object.entries(stats.by_status).map(([status, count]) => ({
     name: status.charAt(0).toUpperCase() + status.slice(1),
     value: count,
-    color: STATUS_COLORS[status] || brand.inkSoft,
+    color: STATUS_COLORS[status] || UNLISTED_STATUS_COLOR,
   }));
 
   const environmentData = Object.entries(stats.by_environment).map(([env, count]) => ({
@@ -238,7 +240,7 @@ const DashboardBreakdown: React.FC = () => {
         <h3 className="mb-6 text-[1.15rem]">Status breakdown</h3>
         <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-4">
           {Object.entries(stats.by_status).map(([status, count]) => {
-            const color = STATUS_COLORS[status] || brand.inkSoft;
+            const color = STATUS_COLORS[status] || UNLISTED_STATUS_COLOR;
             return (
               <div
                 key={status}

@@ -237,7 +237,7 @@ export const ConnectorMarketplace: React.FC = () => {
                     </span>
                     <div>
                       <h4 className="font-semibold">{connector.name}</h4>
-                      <Badge variant="neutral" className="mt-1 capitalize">
+                      <Badge variant="neutral" className="mt-1">
                         {connectorTypeLabel(connector.type)}
                       </Badge>
                     </div>

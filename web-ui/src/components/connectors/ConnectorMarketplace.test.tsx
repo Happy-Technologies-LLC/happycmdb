@@ -77,6 +77,14 @@ beforeEach(() => {
 });
 
 describe('marketplace write gating', () => {
+  it('writes the type of a deployed connector the way the product does', async () => {
+    serve(configsOk(CONFIGS));
+    mount();
+
+    const card = (await screen.findByRole('heading', { name: 'Deployed a' })).parentElement as HTMLElement;
+    expect(within(card).getByText('ServiceNow')).toBeVisible();
+  });
+
   it('shows an operator every write control: deploy per template, run, configure and delete per connector', async () => {
     serve(configsOk(CONFIGS));
     mount();

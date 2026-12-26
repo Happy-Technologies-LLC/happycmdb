@@ -87,9 +87,7 @@ export const ConnectorJobList: React.FC = () => {
     {
       header: 'Type',
       render: (run) => (
-        <Badge variant="neutral" className="capitalize">
-          {connectorTypeLabel(run.connectorType)}
-        </Badge>
+        <Badge variant="neutral">{connectorTypeLabel(run.connectorType)}</Badge>
       ),
     },
     { header: 'Status', render: (run) => <RunStatusBadge status={run.status} /> },
@@ -117,7 +115,7 @@ export const ConnectorJobList: React.FC = () => {
             <option value="all">All Connector Types</option>
             {connectorTypes.map((type) => (
               <option key={type} value={type}>
-                {type.replace('_', ' ').toUpperCase()}
+                {connectorTypeLabel(type)}
               </option>
             ))}
           </NativeSelect>

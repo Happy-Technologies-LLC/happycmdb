@@ -156,7 +156,10 @@ export const Jobs: React.FC = () => {
               size="sm"
               aria-label="Queue"
               value={queueFilter}
-              onChange={(e) => setQueueFilter(e.target.value)}
+              onChange={(e) => {
+                setQueueFilter(e.target.value);
+                setPage(0);
+              }}
               containerClassName="w-[200px]"
             >
               <optgroup label="Discovery Queues">

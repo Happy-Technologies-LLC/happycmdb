@@ -131,6 +131,7 @@ describe('dashboard figures', () => {
     const completed = within(okRow).getByText('Completed');
     expect(failed.className).not.toBe(completed.className);
     expect(within(okRow).getByText('7')).toBeVisible();
+    expect(within(okRow).getByText('ServiceNow')).toBeVisible();
   });
 
   it('renders an unreported loaded count as the unavailable marker, not 0', async () => {

@@ -99,6 +99,9 @@ describe('job list content', () => {
     expect(first.getByText('41')).toBeVisible();
     expect(first.getByText(new Date('2026-10-20T10:00:00Z').toLocaleString())).toBeVisible();
     expect(within(row('02')).getByText('BMC Remedy')).toBeVisible();
+    // The filter above the column spells a type the way the column does.
+    const filter = screen.getByRole('combobox', { name: 'Filter by connector type' });
+    expect(await within(filter).findByRole('option', { name: 'ServiceNow' })).toHaveValue('servicenow');
   });
 
   it('renders an unreported loaded count as the unavailable marker and a reported zero as 0', async () => {

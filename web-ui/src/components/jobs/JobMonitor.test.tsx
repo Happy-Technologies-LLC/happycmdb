@@ -93,6 +93,18 @@ describe('JobMonitor queries', () => {
     expect(getJobs).toHaveBeenLastCalledWith('etl-sync', { status: 'waiting', limit: 25, offset: 0 });
   });
 
+  it('reads another queue from its first page', async () => {
+    getJobs.mockResolvedValue({ ...page([job()]), hasMore: true });
+    const { rerender } = mount();
+    await userEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    expect(getJobs).toHaveBeenLastCalledWith('discovery-aws', { status: 'active', limit: 25, offset: 25 });
+
+    getJobs.mockClear();
+    rerender(monitor('etl-sync'));
+    await screen.findByText('scan-prod');
+    expect(getJobs.mock.calls).toEqual([['etl-sync', { status: 'active', limit: 25, offset: 0 }]]);
+  });
+
   it('labels each job status in words', async () => {
     getJobs.mockResolvedValue(page([job()]));
     mount();

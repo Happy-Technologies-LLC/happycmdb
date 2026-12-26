@@ -226,7 +226,7 @@ export const ConnectorDefinitionList: React.FC = () => {
     },
     {
       header: 'Type',
-      render: (connector) => <Badge variant="neutral" className="capitalize">{connectorTypeLabel(connector.type)}</Badge>,
+      render: (connector) => <Badge variant="neutral">{connectorTypeLabel(connector.type)}</Badge>,
     },
     {
       header: 'Status',

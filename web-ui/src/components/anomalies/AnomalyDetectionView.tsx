@@ -63,8 +63,9 @@ export const AnomalyDetectionView: React.FC = () => {
   const getSeverityIcon = (severity: string) => {
     switch (severity) {
       case 'critical':
-      case 'high':
         return <Icon name="x-circle" size={20} />;
+      case 'high':
+        return <Icon name="warning-octagon" size={20} />;
       case 'medium':
         return <Icon name="warning" size={20} />;
       default:

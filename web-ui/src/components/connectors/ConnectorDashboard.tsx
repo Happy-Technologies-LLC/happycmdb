@@ -60,7 +60,7 @@ export const ConnectorDashboard: React.FC = () => {
   const runColumns: Array<Column<ConnectorRun>> = [
     { header: 'Run ID', render: (run) => <span className="font-mono text-sm break-all">{run.id}</span> },
     { header: 'Connector', render: (run) => <span className="font-medium">{run.configName}</span> },
-    { header: 'Type', render: (run) => <Badge variant="neutral">{run.connectorType.toUpperCase()}</Badge> },
+    { header: 'Type', render: (run) => <Badge variant="neutral">{connectorTypeLabel(run.connectorType)}</Badge> },
     { header: 'Status', render: (run) => <RunStatusBadge status={run.status} /> },
     { header: 'Records Loaded', className: 'text-right', render: (run) => formatRunCount(run.recordsLoaded) },
     { header: 'Started', render: (run) => formatRunTimestamp(run.startedAt) },
@@ -167,7 +167,7 @@ export const ConnectorDashboard: React.FC = () => {
                   </div>
                   <div>
                     <h4 className="mb-1 font-semibold">{connector.name}</h4>
-                    <p className="mb-2 text-xs capitalize text-[var(--hh-text-muted)]">
+                    <p className="mb-2 text-xs text-[var(--hh-text-muted)]">
                       {connectorTypeLabel(connector.type)}
                     </p>
                     <p className="text-xs text-[var(--hh-text-muted)]">

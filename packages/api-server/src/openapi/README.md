@@ -269,7 +269,7 @@ proof is not proof of production scheduling. Credential-backed discovery is rest
 
 ### Jobs (`/api/v1/jobs`)
 - `GET /jobs/stats` - Global job statistics (fixed 403)
-- `GET /jobs/discovery` - List discovery jobs
+- `GET /jobs/discovery` - List discovery jobs (platform administrator). `discoveredCIs` is the count a completed job reported, for jobs of the caller's organization; otherwise null, never a stand-in 0
 - `POST /jobs/discovery/{provider}` - Trigger discovery
 - `GET /jobs/{queueName}/{jobId}` - Get job status
 - `DELETE /jobs/{queueName}/{jobId}` - Cancel job

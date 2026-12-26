@@ -4427,13 +4427,17 @@ paths:
       tags: [Jobs]
       summary: List discovery jobs
       description: |
-        Lists a bounded sample of tenant-owned discovery jobs. `page` and `limit`
-        must produce a start position at most 10,000; a larger limit still
-        slices only the bounded sample of queue entries. History past the cap
-        is unavailable through this legacy listing API. A deep page returns
-        HTTP 400 with `Deep job pages unavailable` before any queue read;
-        malformed pagination returns `Invalid job pagination`. No cross-tenant
-        total is exposed.
+        Lists a bounded sample of discovery queue jobs for a platform
+        administrator; everyone else receives 403. No job data is returned.
+        `discoveredCIs` is the CI count a completed job reported, given only
+        when the job belongs to the caller's organization. It is null when the
+        job reported no count, has not completed or belongs to another
+        organization; it is never 0 as a stand-in. `page` and `limit` must
+        produce a start position at most 10,000; a larger limit still slices
+        only the bounded sample of queue entries. History past the cap is
+        unavailable through this legacy listing API. A deep page returns HTTP
+        400 with `Deep job pages unavailable` before any queue read; malformed
+        pagination returns `Invalid job pagination`.
       operationId: listDiscoveryJobs
       responses:
         '200':
@@ -4441,13 +4445,53 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Job'
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        provider:
+                          type: string
+                        queueName:
+                          type: string
+                        status:
+                          type: string
+                        createdAt:
+                          type: integer
+                          description: Epoch milliseconds
+                        processedOn:
+                          type: integer
+                        finishedOn:
+                          type: integer
+                        attemptsMade:
+                          type: integer
+                        discoveredCIs:
+                          type: integer
+                          minimum: 0
+                          nullable: true
+                  pagination:
+                    type: object
+                    properties:
+                      page:
+                        type: integer
+                      limit:
+                        type: integer
+                      total:
+                        type: integer
+                      totalPages:
+                        type: integer
         '400':
           description: Invalid pagination, or Deep job pages unavailable above start 10000
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Not a platform administrator
 
   /jobs/discovery/{provider}:
     post:

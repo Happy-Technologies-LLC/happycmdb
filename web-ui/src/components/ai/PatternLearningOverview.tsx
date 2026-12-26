@@ -87,8 +87,9 @@ export const PatternLearningOverview: React.FC = () => {
     { name: 'Draft', value: patterns.filter(p => p.status === 'draft').length, color: brand.inkSoft },
   ];
 
-  // Cost trend data
-  const costTrendData = costAnalytics?.costByDay?.map(day => ({
+  // Cost trend data: the last 30 days of the all-time read (`day.date` is YYYY-MM-DD, so it sorts as text)
+  const trendStart = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const costTrendData = costAnalytics?.costByDay?.filter(day => day.date >= trendStart).map(day => ({
     date: new Date(`${day.date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
     cost: isKnown(day.cost) ? day.cost : null,
     sessions: day.sessions,

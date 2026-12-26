@@ -18,6 +18,8 @@ export interface UseDiscoverySessionsReturn {
   costBounds: { dateFrom?: string; dateTo?: string } | null;
   /** True until the first cost read has an answer. */
   costLoading: boolean;
+  /** True while the latest cost read is unanswered; `costAnalytics` and `costError` are then from earlier reads. */
+  costPending: boolean;
   /** Why the last cost read failed; cleared only by a successful one, so a retry keeps it until it has an answer. */
   costError: string | null;
   loadCostAnalytics: (dateFrom?: string, dateTo?: string) => Promise<void>;
@@ -40,6 +42,7 @@ export const useDiscoverySessions = (): UseDiscoverySessionsReturn => {
   const [costAnalytics, setCostAnalytics] = useState<CostAnalytics | null>(null);
   const [costBounds, setCostBounds] = useState<{ dateFrom?: string; dateTo?: string } | null>(null);
   const [costLoading, setCostLoading] = useState<boolean>(true);
+  const [costPending, setCostPending] = useState<boolean>(true);
   const [costError, setCostError] = useState<string | null>(null);
   const costRequest = useRef(0);
   const [learningStats, setLearningStats] = useState<{
@@ -133,6 +136,7 @@ export const useDiscoverySessions = (): UseDiscoverySessionsReturn => {
   const loadCostAnalytics = useCallback(async (dateFrom?: string, dateTo?: string) => {
     // Only the latest read counts: an older range's late answer must not replace a newer one's.
     const request = ++costRequest.current;
+    setCostPending(true);
     try {
       const data = await aiPatternService.getCostAnalytics(dateFrom, dateTo);
       if (mountedRef.current && request === costRequest.current) {
@@ -140,6 +144,7 @@ export const useDiscoverySessions = (): UseDiscoverySessionsReturn => {
         setCostBounds({ dateFrom, dateTo });
         setCostError(null);
         setCostLoading(false);
+        setCostPending(false);
       }
     } catch (err: any) {
       if (request !== costRequest.current) return;
@@ -147,6 +152,7 @@ export const useDiscoverySessions = (): UseDiscoverySessionsReturn => {
       if (mountedRef.current) {
         setCostError(errorMsg);
         setCostLoading(false);
+        setCostPending(false);
       }
       showToast(errorMsg, 'error');
     }
@@ -181,6 +187,7 @@ export const useDiscoverySessions = (): UseDiscoverySessionsReturn => {
     costAnalytics,
     costBounds,
     costLoading,
+    costPending,
     costError,
     loadCostAnalytics,
     learningStats,

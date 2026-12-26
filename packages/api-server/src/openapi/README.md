@@ -219,8 +219,8 @@ The single production
 discovery scheduler is `DiscoveryScheduler` (exported as `getDiscoveryJobScheduler`) started together
 with `SchedulerSyncService`; the orchestrator keeps manual runs and the legacy-payload drain only.
 Scheduling is armed only by `DISCOVERY_SCHEDULER_ENABLED=true` (exact string; default off), at API
-server startup and through `worker start discovery --schedulers`. Switch-on condition: only once
-discovery execution is switched on, replacing the legacy drain workers; until then, enqueued
+server startup and through `worker start discovery --schedulers`. Switch-on condition: only after the
+journaled discovery cutover replaces the legacy drain workers; until then, enqueued
 repeatables are drained and discarded. Every discovery job carries one data shape
 (`provider`, `config`, `organizationId`, `triggered_by`, `definition_id`). Direct repeatable-job
 proof is not proof of production scheduling. Credential-backed discovery (org-owned credential sets

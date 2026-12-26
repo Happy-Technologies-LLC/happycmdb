@@ -28,7 +28,8 @@ export interface DiscoveryJob {
   provider: DiscoveryProvider;
   status: JobStatus;
   progress: number; // 0-100
-  discoveredCIs: number;
+  /** Absent when the server does not report a count; show it as unknown, never as 0. */
+  discoveredCIs?: number;
   createdAt: string;
   startedAt?: string;
   completedAt?: string;
@@ -199,7 +200,6 @@ class DiscoveryService {
       provider: job.provider,
       status: this.mapJobStatus(job.status),
       progress: 0,
-      discoveredCIs: 0,
       createdAt: new Date(job.createdAt).toISOString(),
       startedAt: job.processedOn ? new Date(job.processedOn).toISOString() : undefined,
       completedAt: job.finishedOn ? new Date(job.finishedOn).toISOString() : undefined,
@@ -243,7 +243,7 @@ class DiscoveryService {
       provider: raw.provider,
       status: this.mapJobStatus(raw.status),
       progress: typeof raw.progress === 'number' ? raw.progress : raw.progress?.percentage ?? 0,
-      discoveredCIs: raw.summary?.discoveredCIs ?? 0,
+      discoveredCIs: raw.summary?.discoveredCIs,
       createdAt: new Date(raw.timestamp ?? Date.now()).toISOString(),
       startedAt: raw.processedOn ? new Date(raw.processedOn).toISOString() : undefined,
       completedAt: raw.finishedOn ? new Date(raw.finishedOn).toISOString() : undefined,

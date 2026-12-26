@@ -100,6 +100,15 @@ describe('dashboard figures', () => {
     expect(screen.getByText('Share of configurations enabled; not a run success rate')).toBeVisible();
   });
 
+  it('writes the ServiceNow type the way the product does', async () => {
+    serve(configsOk([config('a')]));
+    mount();
+
+    await screen.findByText('Deployed a');
+    expect(screen.getAllByText('ServiceNow').length).toBeGreaterThan(0);
+    expect(screen.queryByText('servicenow')).not.toBeInTheDocument();
+  });
+
   it('shows each deployed connector with its updated date and a status badge that has a text label and its own tone', async () => {
     serve(configsOk(CONFIGS));
     mount();
@@ -122,6 +131,7 @@ describe('dashboard figures', () => {
     const completed = within(okRow).getByText('Completed');
     expect(failed.className).not.toBe(completed.className);
     expect(within(okRow).getByText('7')).toBeVisible();
+    expect(within(okRow).getByText('ServiceNow')).toBeVisible();
   });
 
   it('renders an unreported loaded count as the unavailable marker, not 0', async () => {

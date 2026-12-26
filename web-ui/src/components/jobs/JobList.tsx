@@ -79,7 +79,7 @@ export const JobList: React.FC<JobListProps> = ({
     {
       header: 'Job Name',
       render: (job) => (
-        <span className="block max-w-[200px] truncate text-sm" title={job.name}>
+        <span className="block max-w-[260px] break-words text-sm">
           {job.name}
         </span>
       ),

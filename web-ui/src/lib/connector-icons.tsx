@@ -18,6 +18,15 @@ export type ConnectorIconProps = {
   size?: number;
 };
 
+const TYPE_NAMES: Record<string, string> = {
+  servicenow: 'ServiceNow',
+  bmc_remedy: 'BMC Remedy',
+};
+
+/** A connector type as shown to people. */
+export const connectorTypeLabel = (type: string): string =>
+  TYPE_NAMES[type] ?? type.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+
 // Icon component map - returns React component for each connector
 export const ConnectorIcons: Record<string, React.FC<ConnectorIconProps>> = {
   // ITSM / Asset Management

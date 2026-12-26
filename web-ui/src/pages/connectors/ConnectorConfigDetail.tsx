@@ -506,7 +506,7 @@ export default function ConnectorConfigDetail() {
               <SectionHeading level={3}>Performance Trends</SectionHeading>
               <ResponsiveContainer width="100%" height={300}>
                 <LineChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--hh-border)" />
+                  <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="name" />
                   <YAxis yAxisId="left" />
                   <YAxis yAxisId="right" orientation="right" />

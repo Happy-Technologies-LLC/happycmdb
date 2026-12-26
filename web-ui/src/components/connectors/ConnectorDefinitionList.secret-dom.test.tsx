@@ -167,6 +167,7 @@ describe('ConnectorDefinitionList states and write gating (HAP-1922)', () => {
     renderList();
 
     expect(await screen.findByText('Prod ServiceNow')).toBeInTheDocument();
+    expect(screen.getByText('ServiceNow')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Install Connector' })).toBeNull();
     for (const name of ['Run Now', 'Edit', 'Delete']) {
       expect(screen.queryByRole('button', { name })).toBeNull();

@@ -28,15 +28,17 @@ import { RequirePermission } from '../components/common/RequirePermission';
 import { EstateHub } from '../components/estate/EstateHub';
 import { QueryState } from '../components/estate/SurfaceState';
 
+const UNLISTED_STATUS_COLOR = 'var(--hh-text-muted)';
+
 const STATUS_COLORS: Record<string, string> = {
   active: brand.success,
-  inactive: brand.inkSoft,
+  inactive: 'var(--hh-chart-8)',
   maintenance: brand.warning,
   decommissioned: brand.danger,
 };
 
 const ENVIRONMENT_COLORS: Record<string, string> = {
-  production: brand.navy,
+  production: 'var(--hh-chart-4)',
   staging: brand.sky,
   development: brand.skyText,
   test: brand.coral,
@@ -93,7 +95,7 @@ const DashboardBreakdown: React.FC = () => {
   const statusData = Object.entries(stats.by_status).map(([status, count]) => ({
     name: status.charAt(0).toUpperCase() + status.slice(1),
     value: count,
-    color: STATUS_COLORS[status] || brand.inkSoft,
+    color: STATUS_COLORS[status] || UNLISTED_STATUS_COLOR,
   }));
 
   const environmentData = Object.entries(stats.by_environment).map(([env, count]) => ({
@@ -172,15 +174,15 @@ const DashboardBreakdown: React.FC = () => {
           <h3 className="mb-4 text-[1.15rem]">Top CI types</h3>
           <ResponsiveContainer width="100%" height={350}>
             <BarChart data={typeData}>
-              <CartesianGrid strokeDasharray="3 3" stroke={brand.line} />
+              <CartesianGrid strokeDasharray="3 3" />
               <XAxis
                 dataKey="name"
                 angle={-45}
                 textAnchor="end"
                 height={100}
-                tick={{ fill: brand.inkSoft, fontSize: 12 }}
+                tick={{ fontSize: 12 }}
               />
-              <YAxis tick={{ fill: brand.inkSoft, fontSize: 12 }} />
+              <YAxis tick={{ fontSize: 12 }} />
               <RechartsTooltip />
               <Legend />
               <Bar
@@ -238,7 +240,7 @@ const DashboardBreakdown: React.FC = () => {
         <h3 className="mb-6 text-[1.15rem]">Status breakdown</h3>
         <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-4">
           {Object.entries(stats.by_status).map(([status, count]) => {
-            const color = STATUS_COLORS[status] || brand.inkSoft;
+            const color = STATUS_COLORS[status] || UNLISTED_STATUS_COLOR;
             return (
               <div
                 key={status}

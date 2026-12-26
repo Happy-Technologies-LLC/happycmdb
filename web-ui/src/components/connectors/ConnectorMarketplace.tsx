@@ -21,6 +21,7 @@ import {
   SectionHeading,
   Skeleton,
 } from '@happy-technologies/design-system';
+import { connectorTypeLabel } from '@/lib/connector-icons';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import { ConnectorConfigModal } from './ConnectorConfigModal';
@@ -236,8 +237,8 @@ export const ConnectorMarketplace: React.FC = () => {
                     </span>
                     <div>
                       <h4 className="font-semibold">{connector.name}</h4>
-                      <Badge variant="neutral" className="mt-1 capitalize">
-                        {connector.type}
+                      <Badge variant="neutral" className="mt-1">
+                        {connectorTypeLabel(connector.type)}
                       </Badge>
                     </div>
                   </div>

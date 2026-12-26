@@ -65,21 +65,6 @@ export const brand = {
   jsonDeprecated: 'rgb(224, 108, 117)',
 } as const;
 
-/**
- * Ordered categorical palette for multi-series charts. Sky leads (signature
- * accent), navy anchors, coral for emphasis, then supporting hues.
- */
-export const chartSeries: string[] = [
-  brand.sky,
-  brand.navy,
-  brand.coral,
-  brand.skyText,
-  brand.warning,
-  brand.success,
-  brand.navyLight,
-  brand.skyLight,
-];
-
 /** Map a 0–100 health score to a brand status color. */
 export const healthColor = (score: number): string =>
   score >= 80 ? brand.success : score >= 50 ? brand.warning : brand.danger;

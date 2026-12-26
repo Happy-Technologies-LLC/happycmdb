@@ -1,7 +1,7 @@
 // Copyright 2026 Happy Technologies LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Card, Icon, MetricCard, SectionHeading, Stat } from '@happy-technologies/design-system';
 import { useDiscoverySessions } from '@/hooks/useDiscoverySessions';
 import { useAIPatterns } from '@/hooks/useAIPatterns';
@@ -46,9 +46,14 @@ const FLYWHEEL_STEPS: Array<{ title: string; text: string; tone: string }> = [
 ];
 
 export const PatternLearningOverview: React.FC = () => {
-  const { learningStats, costAnalytics, loading } = useDiscoverySessions();
+  const { learningStats, costAnalytics, loadCostAnalytics, loading } = useDiscoverySessions();
   const { patterns, loading: patternsLoading, error, loadPatterns } = useAIPatterns();
   const refusal = useReadRefusal();
+
+  // The overview shows all-time cost, so it asks for no date bounds.
+  useEffect(() => {
+    void loadCostAnalytics();
+  }, [loadCostAnalytics]);
 
   if (loading || patternsLoading) {
     return <QueryState what="pattern learning overview" loading />;

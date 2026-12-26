@@ -71,6 +71,7 @@ export const SessionDetailModal: React.FC<SessionDetailModalProps> = ({ session,
     'Confidence',
   );
   const cost = figure(isKnown(session.estimatedCost), `$${(session.estimatedCost ?? 0).toFixed(4)}`, 'Cost');
+  const duration = figure(isKnown(session.durationMs), `${((session.durationMs ?? 0) / 1000).toFixed(1)}s`, 'Duration');
 
   const panel = (value: TabValue, content: React.ReactNode) => (
     <TabPanel tabsId={TABS_ID} value={value} selected={activeTab === value} className="mt-4 space-y-4">
@@ -122,12 +123,7 @@ export const SessionDetailModal: React.FC<SessionDetailModalProps> = ({ session,
             <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
               <Stat size="sm" align="left" {...confidence} />
               <Stat size="sm" align="left" {...cost} />
-              <Stat
-                size="sm"
-                align="left"
-                label="Duration"
-                value={session.durationMs ? `${(session.durationMs / 1000).toFixed(1)}s` : '-'}
-              />
+              <Stat size="sm" align="left" {...duration} />
               <Stat
                 size="sm"
                 align="left"

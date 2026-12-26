@@ -8,7 +8,8 @@ import { DateRangeSelector } from './DateRangeSelector';
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(new Date('2026-11-19T12:00:00.000Z'));
+  // Local-time constructors here and below: the presets count calendar days in the viewer's time zone.
+  vi.setSystemTime(new Date(2026, 10, 19, 12));
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -25,8 +26,8 @@ describe('DateRangeSelector', () => {
     await user.click(screen.getByRole('button', { name: 'Last 90 Days' }));
     expect(onChange).toHaveBeenCalledOnce();
     expect(onChange).toHaveBeenCalledWith({
-      startDate: '2026-08-21T12:00:00.000Z',
-      endDate: '2026-11-19T12:00:00.000Z',
+      startDate: new Date(2026, 7, 21, 12).toISOString(),
+      endDate: new Date(2026, 10, 19, 12).toISOString(),
     });
     expect(screen.getByRole('button', { name: 'Last 90 Days' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Last 7 Days' })).toHaveAttribute('aria-pressed', 'false');
@@ -36,11 +37,9 @@ describe('DateRangeSelector', () => {
     const onChange = vi.fn();
     render(<DateRangeSelector onChange={onChange} />);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Today' }));
-    const midnight = new Date('2026-11-19T12:00:00.000Z');
-    midnight.setHours(0, 0, 0, 0);
     expect(onChange).toHaveBeenCalledWith({
-      startDate: midnight.toISOString(),
-      endDate: '2026-11-19T12:00:00.000Z',
+      startDate: new Date(2026, 10, 19).toISOString(),
+      endDate: new Date(2026, 10, 19, 12).toISOString(),
     });
   });
 

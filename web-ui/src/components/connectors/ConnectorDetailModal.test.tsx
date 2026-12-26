@@ -18,8 +18,9 @@ const CONNECTOR = {
   verified: true,
   latestVersion: '2.0.0',
   versions: [
-    { version: '2.0.0', releasedAt: '2026-08-01T00:00:00Z', downloadUrl: 'x', checksum: 'x', sizeBytes: 2097152, breakingChanges: true, changelog: 'Rewrote the sync engine' },
-    { version: '1.0.0', releasedAt: '2026-01-15T00:00:00Z', downloadUrl: 'x', checksum: 'x', sizeBytes: 1048576, breakingChanges: false, changelog: 'First release' },
+    // A release time is an instant, shown as the viewer's local date: build it from local parts.
+    { version: '2.0.0', releasedAt: new Date(2026, 7, 1).toISOString(), downloadUrl: 'x', checksum: 'x', sizeBytes: 2097152, breakingChanges: true, changelog: 'Rewrote the sync engine' },
+    { version: '1.0.0', releasedAt: new Date(2026, 0, 15).toISOString(), downloadUrl: 'x', checksum: 'x', sizeBytes: 1048576, breakingChanges: false, changelog: 'First release' },
   ],
   author: 'Happy Technologies',
   homepage: 'https://example.test/servicenow',

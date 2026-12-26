@@ -507,7 +507,7 @@ export class JobsController {
                     processedOn: job.processedOn,
                     finishedOn: job.finishedOn,
                     attemptsMade: job.attemptsMade,
-                    discoveredCIs: reportedCiCount(job, state, organizationId),
+                    discoveredCIs: reportedCiCount(job, organizationId),
                   };
                 } catch (err) {
                   logger.debug('Could not load discovery job');

@@ -16,6 +16,10 @@ import { StatusBreakdown } from './StatusBreakdown';
 import { EnvironmentStats } from './EnvironmentStats';
 import { formatHealthScore } from '@/lib/health-score';
 
+/** One decimal, except that a ratio above zero never reads as 0.0. */
+const formatRatio = (ratio: number): string =>
+  ratio > 0 && ratio.toFixed(1) === '0.0' ? '<0.1' : ratio.toFixed(1);
+
 export const InventoryStats: React.FC = () => {
   const {
     dashboardStats,
@@ -88,11 +92,6 @@ export const InventoryStats: React.FC = () => {
           title="Active CIs"
           value={activeCIs}
           subtitle={`${calculateActiveCIPercentage().toFixed(1)}% of total`}
-          trend={{
-            value: calculateActiveCIPercentage(),
-            direction: 'up',
-            isPositive: true,
-          }}
           loading={!dashboardStats}
         />
         <MetricCard
@@ -105,11 +104,6 @@ export const InventoryStats: React.FC = () => {
           title="Health Score"
           value={healthText ?? '–'}
           subtitle={healthText === null ? 'Not available yet' : 'Overall system health'}
-          trend={
-            healthScore === null
-              ? undefined
-              : { value: healthScore, direction: healthScore >= 80 ? 'up' : 'down' }
-          }
           loading={!dashboardStats}
         />
         <MetricCard
@@ -156,7 +150,7 @@ export const InventoryStats: React.FC = () => {
             {ciCountsByStatus && <Stat value={ciCountsByStatus.length} label="Status Types" />}
             {dashboardStats && dashboardStats.total_cis > 0 && (
               <Stat
-                value={(dashboardStats.critical_relationships / dashboardStats.total_cis).toFixed(1)}
+                value={formatRatio(dashboardStats.critical_relationships / dashboardStats.total_cis)}
                 label="Critical Relationships per CI"
               />
             )}

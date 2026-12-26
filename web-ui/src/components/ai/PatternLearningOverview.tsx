@@ -84,7 +84,7 @@ export const PatternLearningOverview: React.FC = () => {
     { name: 'Active', value: patterns.filter(p => p.status === 'active').length, color: brand.success },
     { name: 'Approved', value: patterns.filter(p => p.status === 'approved').length, color: brand.sky },
     { name: 'Review', value: patterns.filter(p => p.status === 'review').length, color: brand.warning },
-    { name: 'Draft', value: patterns.filter(p => p.status === 'draft').length, color: brand.inkSoft },
+    { name: 'Draft', value: patterns.filter(p => p.status === 'draft').length, color: 'var(--hh-chart-8)' },
   ];
 
   // Cost trend data
@@ -150,9 +150,9 @@ export const PatternLearningOverview: React.FC = () => {
                   <stop offset="95%" stopColor={brand.sky} stopOpacity={0}/>
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="currentColor" opacity={0.1} />
-              <XAxis dataKey="date" stroke="currentColor" opacity={0.5} fontSize={12} />
-              <YAxis stroke="currentColor" opacity={0.5} fontSize={12} />
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="date" fontSize={12} />
+              <YAxis fontSize={12} />
               <Tooltip contentStyle={TOOLTIP_STYLE} />
               <Area type="monotone" dataKey="cost" stroke={brand.sky} fillOpacity={1} fill="url(#costGradient)" />
             </AreaChart>

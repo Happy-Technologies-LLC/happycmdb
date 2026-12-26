@@ -69,12 +69,12 @@ export const TopConnectedCIs: React.FC = () => {
               layout="vertical"
               margin={{ top: 20, right: 30, left: 150, bottom: 5 }}
             >
-              <CartesianGrid strokeDasharray="3 3" stroke={brand.line} />
-              <XAxis type="number" tick={{ fill: brand.inkSoft, fontSize: 12 }} />
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis type="number" tick={{ fontSize: 12 }} />
               <YAxis
                 type="category"
                 dataKey="name"
-                tick={{ fill: brand.inkSoft, fontSize: 12 }}
+                tick={{ fontSize: 12 }}
                 width={140}
               />
               <Tooltip content={<CustomTooltip />} cursor={{ fill: brand.warmAlt }} />

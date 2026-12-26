@@ -118,6 +118,19 @@ describe('Jobs states', () => {
     expect(await screen.findByText('sync-assets')).toBeInTheDocument();
     expect(requests).toContain('get /jobs/etl-sync/failed');
   });
+
+  it('has one queue select, and it drives the Monitor table', async () => {
+    const user = userEvent.setup();
+    mount();
+    await screen.findByText('No jobs found');
+
+    const select = screen.getByRole('combobox', { name: /queue/i });
+    expect(within(select).getByRole('group', { name: 'Discovery Queues' })).toBeInTheDocument();
+    expect(within(select).getByRole('group', { name: 'ETL Queues' })).toBeInTheDocument();
+    await user.selectOptions(select, 'etl-sync');
+
+    await waitFor(() => expect(requests).toContain('get /jobs/etl-sync'));
+  });
 });
 
 describe('Jobs write controls by role', () => {

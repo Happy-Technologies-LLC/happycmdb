@@ -30,13 +30,13 @@ import { QueryState } from '../components/estate/SurfaceState';
 
 const STATUS_COLORS: Record<string, string> = {
   active: brand.success,
-  inactive: brand.inkSoft,
+  inactive: 'var(--hh-chart-8)',
   maintenance: brand.warning,
   decommissioned: brand.danger,
 };
 
 const ENVIRONMENT_COLORS: Record<string, string> = {
-  production: brand.navy,
+  production: 'var(--hh-chart-4)',
   staging: brand.sky,
   development: brand.skyText,
   test: brand.coral,
@@ -172,15 +172,15 @@ const DashboardBreakdown: React.FC = () => {
           <h3 className="mb-4 text-[1.15rem]">Top CI types</h3>
           <ResponsiveContainer width="100%" height={350}>
             <BarChart data={typeData}>
-              <CartesianGrid strokeDasharray="3 3" stroke={brand.line} />
+              <CartesianGrid strokeDasharray="3 3" />
               <XAxis
                 dataKey="name"
                 angle={-45}
                 textAnchor="end"
                 height={100}
-                tick={{ fill: brand.inkSoft, fontSize: 12 }}
+                tick={{ fontSize: 12 }}
               />
-              <YAxis tick={{ fill: brand.inkSoft, fontSize: 12 }} />
+              <YAxis tick={{ fontSize: 12 }} />
               <RechartsTooltip />
               <Legend />
               <Bar

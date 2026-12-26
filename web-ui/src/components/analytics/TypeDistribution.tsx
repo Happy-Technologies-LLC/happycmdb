@@ -11,9 +11,10 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from 'recha
 import { useCICountsByType } from '../../hooks/useAnalytics';
 import { ExportButton } from './ExportButton';
 import { AnalyticsPanel } from './MetricCard';
-import { brand, chartSeries } from '@/lib/brandColors';
+import { brand } from '@/lib/brandColors';
+import { CHART_COLORS } from '@happy-technologies/design-system';
 
-const COLORS = chartSeries;
+const COLORS = CHART_COLORS;
 
 export const TypeDistribution: React.FC = () => {
   const { data, loading, error, refetch } = useCICountsByType();

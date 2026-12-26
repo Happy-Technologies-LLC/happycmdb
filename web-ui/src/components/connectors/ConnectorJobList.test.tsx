@@ -94,11 +94,11 @@ describe('job list content', () => {
     const first = within(row('01'));
     expect(first.getByText('run-id-01')).toBeVisible();
     expect(first.getByText('My ServiceNow')).toBeVisible();
-    expect(first.getByText('servicenow')).toBeVisible();
+    expect(first.getByText('ServiceNow')).toBeVisible();
     expect(first.getByText('Completed')).toBeVisible();
     expect(first.getByText('41')).toBeVisible();
     expect(first.getByText(new Date('2026-10-20T10:00:00Z').toLocaleString())).toBeVisible();
-    expect(within(row('02')).getByText('bmc remedy')).toBeVisible();
+    expect(within(row('02')).getByText('BMC Remedy')).toBeVisible();
   });
 
   it('renders an unreported loaded count as the unavailable marker and a reported zero as 0', async () => {

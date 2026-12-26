@@ -39,7 +39,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const mount = () => render(<JobMonitor autoRefresh={false} />);
+const monitor = (queueName = 'discovery-aws') => <JobMonitor queueName={queueName} autoRefresh={false} />;
+const mount = () => render(monitor());
 
 describe('JobMonitor states', () => {
   it('shows a loading status before the first answer', () => {
@@ -79,27 +80,24 @@ describe('JobMonitor states', () => {
 });
 
 describe('JobMonitor queries', () => {
-  it('asks for the selected status and queue, from the first page', async () => {
+  it('asks for the selected status and the given queue, from the first page', async () => {
     getJobs.mockResolvedValue(page([]));
-    mount();
+    const { rerender } = mount();
     await screen.findByText('No jobs found');
     expect(getJobs).toHaveBeenLastCalledWith('discovery-aws', { status: 'active', limit: 25, offset: 0 });
 
     await userEvent.click(screen.getByRole('tab', { name: 'Waiting Jobs' }));
     expect(getJobs).toHaveBeenLastCalledWith('discovery-aws', { status: 'waiting', limit: 25, offset: 0 });
 
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Queue Filter' }), 'etl-sync');
+    rerender(monitor('etl-sync'));
     expect(getJobs).toHaveBeenLastCalledWith('etl-sync', { status: 'waiting', limit: 25, offset: 0 });
   });
 
-  it('groups the queues and labels each job status in words', async () => {
+  it('labels each job status in words', async () => {
     getJobs.mockResolvedValue(page([job()]));
     mount();
     await screen.findByText('scan-prod');
 
-    const select = screen.getByRole('combobox', { name: 'Queue Filter' });
-    expect(within(select).getByRole('group', { name: 'Discovery Queues' })).toBeInTheDocument();
-    expect(within(select).getByRole('group', { name: 'ETL Queues' })).toBeInTheDocument();
     expect(screen.getByText('active')).toBeInTheDocument();
   });
 });

@@ -21,6 +21,7 @@ import {
   Switch,
   type Column,
 } from '@happy-technologies/design-system';
+import { connectorTypeLabel } from '@/lib/connector-icons';
 import { ConnectorConfigModal } from './ConnectorConfigModal';
 import { toast } from 'sonner';
 import { RequirePermission } from '@/components/common/RequirePermission';
@@ -225,7 +226,7 @@ export const ConnectorDefinitionList: React.FC = () => {
     },
     {
       header: 'Type',
-      render: (connector) => <Badge variant="neutral" className="capitalize">{connector.type}</Badge>,
+      render: (connector) => <Badge variant="neutral" className="capitalize">{connectorTypeLabel(connector.type)}</Badge>,
     },
     {
       header: 'Status',

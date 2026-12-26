@@ -145,7 +145,7 @@ export const FinOpsDashboard: React.FC = () => {
   const onPremCost = onPremVsCloud.data?.onPremCost;
   const cloudCost = onPremVsCloud.data?.cloudCost;
   const onPremVsCloudData = [
-    { name: 'On-Premise', value: isKnown(onPremCost) ? onPremCost : 0, color: brand.navy },
+    { name: 'On-Premise', value: isKnown(onPremCost) ? onPremCost : 0, color: 'var(--hh-chart-4)' },
     { name: 'Cloud', value: isKnown(cloudCost) ? cloudCost : 0, color: brand.sky },
   ];
   const tcoComparison = onPremVsCloud.data?.tcoComparison ?? [];
@@ -287,12 +287,12 @@ export const FinOpsDashboard: React.FC = () => {
           ) : (
             <ResponsiveContainer width="100%" height={300}>
               <BarChart data={tcoComparison}>
-                <CartesianGrid strokeDasharray="3 3" stroke={brand.line} />
-                <XAxis dataKey="category" angle={-45} textAnchor="end" height={80} tick={{ fill: brand.inkSoft, fontSize: 12 }} />
-                <YAxis tickFormatter={formatCurrency} tick={{ fill: brand.inkSoft, fontSize: 12 }} />
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="category" angle={-45} textAnchor="end" height={80} tick={{ fontSize: 12 }} />
+                <YAxis tickFormatter={formatCurrency} tick={{ fontSize: 12 }} />
                 <Tooltip formatter={(value: number) => formatCurrency(value)} />
                 <Legend />
-                <Bar dataKey="onPrem" fill={brand.navy} name="On-Premise" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="onPrem" fill="var(--hh-chart-4)" name="On-Premise" radius={[8, 8, 0, 0]} />
                 <Bar dataKey="cloud" fill={brand.sky} name="Cloud" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -335,9 +335,9 @@ export const FinOpsDashboard: React.FC = () => {
         {hasBudget || hasSpend ? (
           <ResponsiveContainer width="100%" height={400}>
             <BarChart data={budgetVariance.data} layout="vertical">
-              <CartesianGrid strokeDasharray="3 3" stroke={brand.line} />
-              <XAxis type="number" tickFormatter={formatCurrency} tick={{ fill: brand.inkSoft, fontSize: 12 }} />
-              <YAxis dataKey="capability" type="category" width={150} tick={{ fill: brand.inkSoft, fontSize: 12 }} />
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis type="number" tickFormatter={formatCurrency} tick={{ fontSize: 12 }} />
+              <YAxis dataKey="capability" type="category" width={150} tick={{ fontSize: 12 }} />
               <Tooltip formatter={(value: number) => formatCurrency(value)} />
               <Legend />
               {hasBudget && (

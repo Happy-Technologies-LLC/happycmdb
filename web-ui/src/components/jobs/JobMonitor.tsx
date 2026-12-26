@@ -8,7 +8,7 @@
  */
 
 import React, { useState } from 'react';
-import { Banner, Card, NativeSelect, Tabs } from '@happy-technologies/design-system';
+import { Banner, Card, Tabs } from '@happy-technologies/design-system';
 import { QueryState } from '../estate/SurfaceState';
 import { useJobs } from '../../hooks/useJobs';
 import { Job, JobFilters } from '../../services/jobs.service';
@@ -16,31 +16,27 @@ import { JobList } from './JobList';
 import { JobDetail } from './JobDetail';
 
 interface JobMonitorProps {
+  /** The queue chosen in the page header. */
+  queueName: string;
   autoRefresh?: boolean;
   refreshInterval?: number;
 }
 
-const QUEUE_NAMES = [
-  'discovery-aws',
-  'discovery-azure',
-  'discovery-gcp',
-  'discovery-ssh',
-  'discovery-nmap',
-  'etl-sync',
-  'etl-change-detection',
-  'etl-reconciliation',
-  'etl-full-refresh',
-];
-
 export const JobMonitor: React.FC<JobMonitorProps> = ({
+  queueName,
   autoRefresh = true,
   refreshInterval = 5000,
 }) => {
   const [statusTab, setStatusTab] = useState<'active' | 'waiting' | 'delayed'>('active');
-  const [queueFilter, setQueueFilter] = useState<string>(QUEUE_NAMES[0]);
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(25);
+  // Another queue starts at its first page.
+  const [pagedQueue, setPagedQueue] = useState(queueName);
+  if (pagedQueue !== queueName) {
+    setPagedQueue(queueName);
+    setPage(0);
+  }
 
   // Prepare filters based on current selections
   const filters: JobFilters = {
@@ -59,7 +55,7 @@ export const JobMonitor: React.FC<JobMonitorProps> = ({
     retryJob,
     cancelJob,
   } = useJobs({
-    queueName: queueFilter,
+    queueName,
     filters,
     autoRefresh,
     refreshInterval,
@@ -106,49 +102,19 @@ export const JobMonitor: React.FC<JobMonitorProps> = ({
       </Banner>
       {/* Job Filters */}
       <Card inset="none" className="p-4">
-        <div className="flex items-center gap-4">
-          <div className="flex-grow">
-            <Tabs
-              aria-label="Job status"
-              value={statusTab}
-              onChange={(v) => {
-                setStatusTab(v);
-                setPage(0);
-              }}
-              options={[
-                { value: 'active', label: 'Active Jobs' },
-                { value: 'waiting', label: 'Waiting Jobs' },
-                { value: 'delayed', label: 'Delayed Jobs' },
-              ]}
-            />
-          </div>
-          <div className="w-64">
-            <NativeSelect
-              size="sm"
-              aria-label="Queue Filter"
-              value={queueFilter}
-              onChange={(e) => {
-                setQueueFilter(e.target.value);
-                setPage(0);
-              }}
-            >
-              <optgroup label="Discovery Queues">
-                {QUEUE_NAMES.filter((q) => q.startsWith('discovery-')).map((queue) => (
-                  <option key={queue} value={queue}>
-                    {queue}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="ETL Queues">
-                {QUEUE_NAMES.filter((q) => q.startsWith('etl-')).map((queue) => (
-                  <option key={queue} value={queue}>
-                    {queue}
-                  </option>
-                ))}
-              </optgroup>
-            </NativeSelect>
-          </div>
-        </div>
+        <Tabs
+          aria-label="Job status"
+          value={statusTab}
+          onChange={(v) => {
+            setStatusTab(v);
+            setPage(0);
+          }}
+          options={[
+            { value: 'active', label: 'Active Jobs' },
+            { value: 'waiting', label: 'Waiting Jobs' },
+            { value: 'delayed', label: 'Delayed Jobs' },
+          ]}
+        />
       </Card>
 
       {/* Job List */}

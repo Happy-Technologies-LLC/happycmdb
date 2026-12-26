@@ -224,7 +224,7 @@ export const CredentialSetList: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Credentials"
+        eyebrow="Discovery · Credentials"
         title="Credential Sets"
         lede="Manage groups of credentials for sequential or parallel authentication"
         actions={

@@ -18,8 +18,8 @@ import {
   Icon,
   MetricCard,
   PageHeader,
-  type BadgeVariant,
 } from '@happy-technologies/design-system';
+import { driftSeverityTone } from '../drift/driftTones';
 import { toast } from 'sonner';
 import { formatDistanceToNow } from 'date-fns';
 import { RequirePermission } from '@/components/common/RequirePermission';
@@ -59,20 +59,6 @@ export const AnomalyDetectionView: React.FC = () => {
     },
     onError: () => toast.error('Failed to update anomaly status'),
   });
-
-  const getSeverityColor = (severity: string): BadgeVariant => {
-    switch (severity) {
-      case 'critical':
-      case 'high':
-        return 'danger';
-      case 'medium':
-        return 'warning';
-      case 'low':
-        return 'info';
-      default:
-        return 'neutral';
-    }
-  };
 
   const getSeverityIcon = (severity: string) => {
     switch (severity) {
@@ -194,7 +180,7 @@ export const AnomalyDetectionView: React.FC = () => {
                     </div>
                   </div>
                 </div>
-                <Badge variant={getSeverityColor(anomaly.severity)}>
+                <Badge variant={driftSeverityTone(anomaly.severity)}>
                   {anomaly.severity.toUpperCase()}
                 </Badge>
               </div>

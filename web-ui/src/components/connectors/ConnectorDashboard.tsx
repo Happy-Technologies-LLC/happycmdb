@@ -12,6 +12,7 @@ import {
   Skeleton,
   type Column,
 } from '@happy-technologies/design-system';
+import { connectorTypeLabel } from '@/lib/connector-icons';
 import {
   allRunsQuery,
   connectorsApi,
@@ -167,7 +168,7 @@ export const ConnectorDashboard: React.FC = () => {
                   <div>
                     <h4 className="mb-1 font-semibold">{connector.name}</h4>
                     <p className="mb-2 text-xs capitalize text-[var(--hh-text-muted)]">
-                      {connector.type.replace('_', ' ')}
+                      {connectorTypeLabel(connector.type)}
                     </p>
                     <p className="text-xs text-[var(--hh-text-muted)]">
                       Updated: {new Date(connector.updated_at).toLocaleDateString()}

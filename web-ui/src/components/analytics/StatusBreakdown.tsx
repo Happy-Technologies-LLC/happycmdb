@@ -24,7 +24,7 @@ import { brand } from '@/lib/brandColors';
 
 const STATUS_COLORS: Record<string, string> = {
   active: brand.success,
-  inactive: brand.inkSoft,
+  inactive: 'var(--hh-chart-8)',
   maintenance: brand.warning,
   decommissioned: brand.danger,
 };
@@ -79,15 +79,15 @@ export const StatusBreakdown: React.FC = () => {
               data={chartData}
               margin={{ top: 20, right: 30, left: 20, bottom: 5 }}
             >
-              <CartesianGrid strokeDasharray="3 3" stroke={brand.line} />
+              <CartesianGrid strokeDasharray="3 3" />
               <XAxis
                 dataKey="status"
-                tick={{ fill: brand.inkSoft, fontSize: 12 }}
+                tick={{ fontSize: 12 }}
                 tickFormatter={(value) =>
                   value.charAt(0).toUpperCase() + value.slice(1)
                 }
               />
-              <YAxis tick={{ fill: brand.inkSoft, fontSize: 12 }} />
+              <YAxis tick={{ fontSize: 12 }} />
               <Tooltip content={<CustomTooltip />} cursor={{ fill: brand.warmAlt }} />
               <Bar dataKey="count" radius={[8, 8, 0, 0]}>
                 {chartData.map((entry, index) => (

@@ -198,7 +198,9 @@ export const Jobs: React.FC = () => {
         ]}
       />
 
-      {activeTab === 'monitor' && <JobMonitor autoRefresh={true} refreshInterval={5000} />}
+      {activeTab === 'monitor' && (
+        <JobMonitor queueName={queueFilter} autoRefresh={true} refreshInterval={5000} />
+      )}
 
       {activeTab === 'completed' &&
         (completedError || (completedLoading && completedJobs.length === 0) ? (

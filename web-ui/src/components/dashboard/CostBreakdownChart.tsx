@@ -11,7 +11,8 @@ import {
   Cell,
 } from 'recharts';
 import { LiquidGlass } from '@/components/ui/liquid-glass';
-import { brand, chartSeries } from '@/lib/brandColors';
+import { brand } from '@/lib/brandColors';
+import { CHART_COLORS } from '@happy-technologies/design-system';
 
 export interface CostBreakdownItem {
   name: string;
@@ -28,7 +29,7 @@ interface CostBreakdownChartProps {
   onItemClick?: (item: CostBreakdownItem) => void;
 }
 
-const COLORS = chartSeries;
+const COLORS = CHART_COLORS;
 
 export const CostBreakdownChart: React.FC<CostBreakdownChartProps> = ({
   data,

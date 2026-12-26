@@ -14,6 +14,7 @@ import {
   NativeSelect,
   type Column,
 } from '@happy-technologies/design-system';
+import { connectorTypeLabel } from '@/lib/connector-icons';
 import {
   allRunsQuery,
   connectorsApi,
@@ -87,7 +88,7 @@ export const ConnectorJobList: React.FC = () => {
       header: 'Type',
       render: (run) => (
         <Badge variant="neutral" className="capitalize">
-          {run.connectorType.replace('_', ' ')}
+          {connectorTypeLabel(run.connectorType)}
         </Badge>
       ),
     },

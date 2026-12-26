@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Banner, Button, Card, EmptyState, Icon, MetricCard, SectionHeading, Select } from '@happy-technologies/design-system';
+import { Banner, Button, Card, CHART_COLORS, EmptyState, Icon, MetricCard, SectionHeading, Select } from '@happy-technologies/design-system';
 import { useDiscoverySessions } from '@/hooks/useDiscoverySessions';
 import { QueryState } from '@/components/estate/SurfaceState';
 import { EMPTY_VALUE, NOT_AVAILABLE, formatCount, formatPercent, isKnown } from '@/lib/dashboardValue';
@@ -10,7 +10,7 @@ import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
-import { brand, chartSeries } from '@/lib/brandColors';
+import { brand } from '@/lib/brandColors';
 import { readFailure, useReadRefusal } from './readState';
 
 const RANGE_OPTIONS = [
@@ -78,7 +78,7 @@ export const CostAnalyticsDashboard: React.FC = () => {
     sessions: day.sessions,
   })) || [];
 
-  const COLORS = chartSeries;
+  const COLORS = CHART_COLORS;
 
   // One colour per model, assigned over every model so the pie slice and the list dot of a model always agree.
   const modelData = costAnalytics.costByModel?.map((model, index) => ({
@@ -185,9 +185,9 @@ export const CostAnalyticsDashboard: React.FC = () => {
                   <stop offset="95%" stopColor={brand.sky} stopOpacity={0}/>
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="currentColor" opacity={0.1} />
-              <XAxis dataKey="date" stroke="currentColor" opacity={0.5} fontSize={12} />
-              <YAxis stroke="currentColor" opacity={0.5} fontSize={12} tickFormatter={(value) => `$${value}`} />
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="date" fontSize={12} />
+              <YAxis fontSize={12} tickFormatter={(value) => `$${value}`} />
               <Tooltip
                 contentStyle={TOOLTIP_STYLE}
                 formatter={(value: number) => [money(value, 4) ?? EMPTY_VALUE, 'Cost']}
@@ -202,11 +202,11 @@ export const CostAnalyticsDashboard: React.FC = () => {
           <SectionHeading level={3}>Session Volume</SectionHeading>
           <ResponsiveContainer width="100%" height={300}>
             <BarChart data={costTrendData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="currentColor" opacity={0.1} />
-              <XAxis dataKey="date" stroke="currentColor" opacity={0.5} fontSize={12} />
-              <YAxis stroke="currentColor" opacity={0.5} fontSize={12} />
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="date" fontSize={12} />
+              <YAxis fontSize={12} />
               <Tooltip contentStyle={TOOLTIP_STYLE} />
-              <Bar dataKey="sessions" fill={brand.navy} radius={[8, 8, 0, 0]} />
+              <Bar dataKey="sessions" fill="var(--hh-chart-4)" radius={[8, 8, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </Card>

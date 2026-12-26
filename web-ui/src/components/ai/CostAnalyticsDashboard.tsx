@@ -38,7 +38,8 @@ const money = (value: number | null | undefined, digits: number): string | null 
   isKnown(value) ? `$${value.toFixed(digits)}` : null;
 
 export const CostAnalyticsDashboard: React.FC = () => {
-  const { costAnalytics, costBounds, costLoading, costError, loadCostAnalytics, loading } = useDiscoverySessions();
+  const { costAnalytics, costBounds, costLoading, costPending, costError, loadCostAnalytics, loading } =
+    useDiscoverySessions();
   const refusal = useReadRefusal();
   const [dateRange, setDateRange] = useState<string>('30');
 
@@ -94,13 +95,14 @@ export const CostAnalyticsDashboard: React.FC = () => {
   const avgCost = money(costAnalytics.avgCostPerSession, 4);
   const totalSaved = money(savings?.totalSaved, 2);
   const unavailable = { value: EMPTY_VALUE, valueClass: 'text-[var(--hh-text-muted)]', sub: NOT_AVAILABLE };
-  // After a failed range change the figures still belong to the earlier range: name it.
+  // Until the selected range answers, and if it fails, the figures still belong to an earlier range: name it.
   const shownDays =
-    costError && costBounds?.dateFrom && costBounds.dateTo
+    costBounds?.dateFrom && costBounds.dateTo
       ? String(Math.round((Date.parse(costBounds.dateTo) - Date.parse(costBounds.dateFrom)) / (24 * 60 * 60 * 1000)))
       : null;
   const earlierRange =
     shownDays === dateRange ? undefined : RANGE_OPTIONS.find((option) => option.value === shownDays)?.label;
+  const selectedRange = RANGE_OPTIONS.find((option) => option.value === dateRange)?.label;
 
   return (
     <div className="space-y-6">
@@ -121,11 +123,16 @@ export const CostAnalyticsDashboard: React.FC = () => {
         Cost Analytics
       </SectionHeading>
 
-      {earlierRange && (
-        <Banner tone="warning" icon="warning-circle">
-          Showing figures for the {earlierRange.toLowerCase()}. A newer range could not be loaded: {costError}
-        </Banner>
-      )}
+      {earlierRange &&
+        (costError && !costPending ? (
+          <Banner tone="warning" icon="warning-circle">
+            Showing figures for the {earlierRange.toLowerCase()}. The selected range could not be loaded: {costError}
+          </Banner>
+        ) : (
+          <p role="status" className="text-sm text-[var(--hh-text-muted)]">
+            Showing figures for the {earlierRange.toLowerCase()}. Loading the {selectedRange?.toLowerCase()}…
+          </p>
+        ))}
 
       {/* Key Metrics */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4">

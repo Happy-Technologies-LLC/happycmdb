@@ -3,6 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { aiPatternService, type AIPattern, type CostAnalytics } from '@/services/ai-pattern.service';
 import { ToastProvider } from '@/contexts/ToastContext';
 import { EMPTY_VALUE } from '@/lib/dashboardValue';
@@ -12,9 +13,13 @@ vi.mock('@/hooks/useWebSocket', () => ({ useWebSocket: () => ({}) }));
 // recharts needs a layout engine jsdom does not have; the figures under test are not drawn by it.
 vi.mock('recharts', () => {
   const Empty = () => null;
+  const Passthrough = ({ children }: { children?: ReactNode }) => <>{children}</>;
   return {
-    ResponsiveContainer: Empty,
-    AreaChart: Empty,
+    ResponsiveContainer: Passthrough,
+    // Only the trend's points are inspected: their costs, in order.
+    AreaChart: ({ data }: { data: Array<{ cost: number | null }> }) => (
+      <i data-testid="cost-trend" data-costs={data.map((point) => point.cost).join(',')} />
+    ),
     Area: Empty,
     XAxis: Empty,
     YAxis: Empty,
@@ -106,6 +111,24 @@ describe('PatternLearningOverview cost savings', () => {
     withSavings({ totalSaved: 0, percentSaved: 0, patternHits: 0, aiDiscoveries: 0 });
     await mount();
     expect(screen.getByText('$0.00 saved')).toBeInTheDocument();
+  });
+});
+
+describe('PatternLearningOverview cost trend', () => {
+  it('asks once for all-time cost, with no date bounds', async () => {
+    await mount();
+    expect(vi.mocked(aiPatternService.getCostAnalytics).mock.calls).toEqual([[undefined, undefined]]);
+  });
+
+  it('draws only the last 30 days of it, as the chart title says', async () => {
+    const day = (daysAgo: number, cost: number) => ({
+      date: new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+      cost,
+      sessions: 1,
+    });
+    serve({ costAnalytics: { costByDay: [day(80, 4), day(31, 3), day(29, 2), day(1, 1)] } });
+    await mount();
+    expect(screen.getByTestId('cost-trend')).toHaveAttribute('data-costs', '2,1');
   });
 });
 

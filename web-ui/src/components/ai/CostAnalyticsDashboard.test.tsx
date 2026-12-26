@@ -6,6 +6,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { aiPatternService, type CostAnalytics } from '@/services/ai-pattern.service';
+import { toast } from 'sonner';
 import { ToastProvider } from '@/contexts/ToastContext';
 import { EMPTY_VALUE } from '@/lib/dashboardValue';
 import { CostAnalyticsDashboard } from './CostAnalyticsDashboard';
@@ -149,11 +150,41 @@ describe('CostAnalyticsDashboard states', () => {
     failCostReads();
 
     await selectRange('Last 7 days');
-    expect(screen.getByText(/Showing figures for the last 30 days/)).toHaveTextContent('upstream down');
+    expect(screen.getByText(/Showing figures for the last 30 days/)).toHaveTextContent(
+      'The selected range could not be loaded: upstream down',
+    );
 
     serve(analytics());
     await selectRange('Last 90 days');
     expect(screen.queryByText(/Showing figures for/)).toBeNull();
+  });
+
+  it('keeps naming the range of the figures while the read for another range is unanswered', async () => {
+    await mount();
+    const read = vi.mocked(aiPatternService.getCostAnalytics);
+    const slow = Promise.withResolvers<CostAnalytics>();
+    read.mockReturnValueOnce(slow.promise);
+
+    await selectRange('Last 7 days');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Showing figures for the last 30 days. Loading the last 7 days',
+    );
+    expect(screen.getByText('$12.35')).toBeInTheDocument();
+
+    await act(async () => slow.resolve(analytics({ totalCost: 7 })));
+    expect(screen.getByText('$7.00')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('does not blame an earlier failure on the range that is still being read', async () => {
+    await mount();
+    failCostReads();
+    await selectRange('Last 7 days');
+    vi.mocked(aiPatternService.getCostAnalytics).mockReturnValue(new Promise(() => {}));
+
+    await selectRange('Last 90 days');
+    expect(screen.getByRole('status')).toHaveTextContent('Loading the last 90 days');
+    expect(screen.queryByText(/upstream down|could not be loaded/)).toBeNull();
   });
 
   it('reads cost only for the selected range, so an all-time answer cannot hide its failure', async () => {
@@ -161,6 +192,7 @@ describe('CostAnalyticsDashboard states', () => {
       from ? Promise.reject(new Error('upstream down')) : Promise.resolve(analytics()),
     );
     await mount();
+    expect(aiPatternService.getCostAnalytics).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Could not load cost analytics')).toBeInTheDocument();
     expect(screen.queryByText('Total Cost')).toBeNull();
   });
@@ -173,6 +205,7 @@ describe('CostAnalyticsDashboard states', () => {
   });
 
   it('ignores the answer for an older range that arrives after a newer one', async () => {
+    const errorToast = vi.spyOn(toast, 'error');
     await mount();
     const read = vi.mocked(aiPatternService.getCostAnalytics);
     const slowSuccess = Promise.withResolvers<CostAnalytics>();
@@ -190,6 +223,7 @@ describe('CostAnalyticsDashboard states', () => {
     expect(screen.getByText('$30.00')).toBeInTheDocument();
     expect(screen.queryByText('$7.00')).toBeNull();
     expect(screen.queryByText(/upstream down/)).toBeNull();
+    expect(errorToast).not.toHaveBeenCalled();
   });
 });
 

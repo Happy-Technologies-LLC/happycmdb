@@ -25,6 +25,10 @@ describe('unit test shards', () => {
     for (const step of limited) expect(shards.map((shard) => `matrix.shard == ${shard}`)).toContain(step.if);
   });
 
+  it('lets no failed shard report success', () => {
+    expect(job).not.toHaveProperty('continue-on-error');
+  });
+
   it('uploads each shard\'s results under its own name', () => {
     const uploads = job.steps.filter((step) => step.uses?.startsWith('actions/upload-artifact'));
     expect(uploads.map((step) => step.with!.name)).toEqual(['unit-test-results-${{ matrix.shard }}']);

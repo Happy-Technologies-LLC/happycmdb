@@ -841,6 +841,242 @@ paths:
                 success: false
                 error: Service Unavailable
                 message: CI list temporarily unavailable
+    post:
+      tags: [Configuration Items]
+      summary: Import a CycloneDX 1.7 ML-BOM into the organization's AI models and datasets
+      description: >-
+        Requires the `write` permission; the organization comes only from the
+        token, and any query parameter is 400. The body is one CycloneDX 1.7
+        JSON document of at most 1 MiB, with no array or object of more than
+        1000 members and nesting no deeper than 32. Only top-level
+        `components[]` are read. A `machine-learning-model` is an `ai-model` CI:
+        `name` is its `model_id` and the property `happycmdb:profile` is
+        required; `version`, a SHA-256 hash (`weights_hash`) and the properties
+        `happycmdb:framework`, `happycmdb:inference_runtime` and
+        `happycmdb:lifecycle` are optional. A `data` component is an
+        `ai-dataset` CI: the property `happycmdb:dataset_id` and `version` are
+        required, `name` is the CI name and `happycmdb:lifecycle` is optional.
+        `metadata.timestamp` is stored as `ml_bom_as_of`. Components of other
+        types are skipped; `bom-ref`, `happycmdb:authoritative_source`, other
+        hash algorithms and other properties are ignored. An absent or blank
+        value is not stored and none is invented (a CI created without
+        `happycmdb:lifecycle` has no lifecycle); a re-import that omits a field
+        keeps the stored value.
+
+        All or nothing: every component is checked, ownership included, before
+        the first write, so a rejected component or a CI another source holds
+        refuses the whole file with no write. Only a source that takes a CI
+        while the import is writing, or a failure to write (409, 503), can leave
+        part of the file imported; posting the same file again is idempotent.
+      operationId: importMlBom
+      requestBody:
+        required: true
+        content:
+          application/vnd.cyclonedx+json:
+            schema:
+              type: object
+              description: A CycloneDX 1.7 BOM (http://cyclonedx.org/schema/bom-1.7.schema.json)
+              required: [bomFormat, specVersion]
+              properties:
+                bomFormat:
+                  type: string
+                  enum: [CycloneDX]
+                specVersion:
+                  type: string
+                  enum: ['1.7']
+      responses:
+        '200':
+          description: Imported; one entry per top-level component, in file order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, components]
+                properties:
+                  success:
+                    type: boolean
+                  components:
+                    type: array
+                    items:
+                      type: object
+                      required: [index, action]
+                      properties:
+                        index:
+                          type: integer
+                          description: Position in the file's `components[]`
+                        ci_id:
+                          type: string
+                          description: Absent for a skipped component
+                        action:
+                          type: string
+                          enum: [created, updated, unchanged, skipped]
+                        reason:
+                          type: string
+                          enum: [unsupported_component_type]
+        '400':
+          description: >-
+            Nothing is written. `code` is `unexpected_query`, `invalid_json`,
+            `document_too_complex` (checked before the schema),
+            `unsupported_spec_version` (anything but "1.7") or `schema_invalid`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Bad Request
+                code: schema_invalid
+                message: The body is not a valid CycloneDX 1.7 BOM
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: >-
+            `code: source_conflict`: another source holds a named model or
+            dataset (`conflicts`; `source` is absent for a CI that states none).
+            Found before the first write, nothing is written; found while
+            writing, that CI is not written and `written` lists what this
+            request already created or updated. Without `code`: a named CI has
+            an unfinished operation or could not be reconciled.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, error, message]
+                properties:
+                  success:
+                    type: boolean
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum: [source_conflict]
+                  message:
+                    type: string
+                  conflicts:
+                    type: array
+                    items:
+                      type: object
+                      required: [index, ci_id]
+                      properties:
+                        index:
+                          type: integer
+                        ci_id:
+                          type: string
+                        source:
+                          type: string
+                  written:
+                    type: array
+                    items:
+                      type: object
+                      required: [index, ci_id, action]
+                      properties:
+                        index:
+                          type: integer
+                        ci_id:
+                          type: string
+                        action:
+                          type: string
+                          enum: [created, updated]
+              example:
+                success: false
+                error: Conflict
+                code: source_conflict
+                message: Another source holds a named CI
+                conflicts:
+                  - index: 0
+                    ci_id: ai_0123456789abcdef0123456789abcdef
+                    source: happylab-c4
+        '413':
+          description: The body is over 1 MiB; nothing is written
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MiddlewareError'
+              example:
+                _error: Payload Too Large
+                _message: Request body too large
+        '415':
+          description: >-
+            The body is not `application/vnd.cyclonedx+json`
+            (`code: cyclonedx_json_required`) or uses an unsupported charset;
+            nothing is written
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Unsupported Media Type
+                code: cyclonedx_json_required
+                message: Send application/vnd.cyclonedx+json
+        '422':
+          description: >-
+            `code: rejected_components`: nothing is written. Each rejected
+            component is listed by index with one reason:
+            `missing_natural_key`, `unstorable_value`, `duplicate_property`,
+            `invalid_sha256`, `conflicting_sha256`, `duplicate_natural_key`
+            (every component naming the same CI) or `refused_by_writer` (a value
+            the CI writer does not accept: `version`, framework or inference
+            runtime over 256 characters, any value over 4096, a CI name that is
+            blank or over 500, or a lifecycle other than `live` or `retired`).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, error, code, message, rejected]
+                properties:
+                  success:
+                    type: boolean
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum: [rejected_components]
+                  message:
+                    type: string
+                  rejected:
+                    type: array
+                    items:
+                      type: object
+                      required: [index, reason]
+                      properties:
+                        index:
+                          type: integer
+                        reason:
+                          type: string
+                          enum: [missing_natural_key, unstorable_value, duplicate_property, invalid_sha256, conflicting_sha256, duplicate_natural_key, refused_by_writer]
+              example:
+                success: false
+                error: Unprocessable Entity
+                code: rejected_components
+                message: Nothing was imported
+                rejected:
+                  - index: 1
+                    reason: missing_natural_key
+        '503':
+          description: >-
+            CI writes are unavailable (the audit chain or the journal is not
+            ready); post the file again later
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Service Unavailable
+                message: CI write temporarily unavailable
+        '500':
+          description: Import failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Failed to import ML-BOM
+                message: Internal error
 
   # =============================================================================
   # CONFIGURATION ITEMS (CIs)

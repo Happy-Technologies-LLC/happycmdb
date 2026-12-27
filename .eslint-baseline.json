@@ -1413,6 +1413,14 @@
   "@typescript-eslint/prefer-nullish-coalescing": 1,
   "@typescript-eslint/strict-boolean-expressions": 1
  },
+ "packages/api-server/src/services/ml-bom-import.ts": {
+  "@typescript-eslint/prefer-nullish-coalescing": 1,
+  "@typescript-eslint/strict-boolean-expressions": 1
+ },
+ "packages/api-server/src/services/ml-bom-schema.ts": {
+  "@typescript-eslint/prefer-nullish-coalescing": 1,
+  "@typescript-eslint/strict-boolean-expressions": 1
+ },
  "packages/api-server/src/services/portfolio-import.ts": {
   "@typescript-eslint/no-unnecessary-type-assertion": 2,
   "@typescript-eslint/prefer-nullish-coalescing": 1,

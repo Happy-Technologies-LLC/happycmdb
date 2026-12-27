@@ -4,7 +4,7 @@
 /**
  * HAP-3637: GET /api/v1/ai/ml-bom through the real RestAPIServer (its mounts and authentication), router, admission
  * gate, journal-gap fence and controller; only the stores are faked. The fake graph applies a predicate only when the statement contains it, so a
- * dropped predicate shows. Every BOM is validated against the published CycloneDX 1.7 schema (fixtures/cyclonedx-1.7).
+ * dropped predicate shows. Every BOM is validated against the published CycloneDX 1.7 schema (src/schemas/cyclonedx-1.7).
  */
 import { randomBytes } from 'crypto';
 import { readFileSync } from 'fs';
@@ -102,7 +102,7 @@ import { JWTService } from '../../../auth/jwt.service';
 import { RestAPIServer } from '../../server';
 
 const schema = (name: string): object =>
-  JSON.parse(readFileSync(join(__dirname, 'fixtures/cyclonedx-1.7', `${name}.schema.json`), 'utf8')) as object;
+  JSON.parse(readFileSync(join(__dirname, '../../../schemas/cyclonedx-1.7', `${name}.schema.json`), 'utf8')) as object;
 // strict: false, because the published schema carries annotation keywords (meta:enum, deprecated) Ajv does not know.
 const ajv = new Ajv({ strict: false, allErrors: true });
 addFormats(ajv);

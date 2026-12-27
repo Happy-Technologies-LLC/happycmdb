@@ -8,7 +8,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const ASSETS = ['openapi/openapi.yaml'];
+// HAP-3637: services/ml-bom-schema.ts reads the CycloneDX schemas the same way (dist/services -> dist/schemas).
+const ASSETS = [
+  'openapi/openapi.yaml',
+  ...['bom-1.7', 'spdx', 'jsf-0.82', 'cryptography-defs'].map(name => `schemas/cyclonedx-1.7/${name}.schema.json`),
+];
 
 function copyAssets(packageRoot) {
   for (const asset of ASSETS) {

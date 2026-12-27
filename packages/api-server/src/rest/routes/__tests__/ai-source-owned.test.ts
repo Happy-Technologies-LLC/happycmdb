@@ -219,8 +219,11 @@ describe('HAP-3637: the sync writer creates the AI-agent, MCP-server and AI-data
     const first = await writer.upsert(A, stream, { class: cls, name: `${cls} one`, attributes });
     const second = await writer.upsert(A, stream, { class: cls, name: `${cls} one`, attributes: { ...attributes, note: 'changed' } });
     expect([first.action, second.action, second.ciId]).toEqual(['created', 'updated', first.ciId]);
-    expect([...mockGraph.nodes.values()].filter(node => node[keyField] === attributes[keyField])).toEqual([expect.objectContaining({
-      id: first.ciId, organization_id: A, type: cls, authoritative_source: source, lifecycle: 'live', note: 'changed' })]);
+    const nodes = [...mockGraph.nodes.values()].filter(node => node[keyField] === attributes[keyField]);
+    expect(nodes).toEqual([expect.objectContaining({
+      id: first.ciId, organization_id: A, type: cls, authoritative_source: source, note: 'changed' })]);
+    // An uploaded file states its lifecycle or has none (founder ruling 2026-12-26); a source sync's create is live.
+    expect(nodes[0]!['lifecycle']).toBe(stream === 'ml_bom' ? undefined : 'live');
     expect(await rows(`SELECT operation, state, actor FROM ci_reconciliation_operations WHERE ci_id = $1 ORDER BY created_at`, [first.ciId]))
       .toEqual([{ operation: 'direct_write', state: 'committed', actor: `sync:${stream}` },
         { operation: 'direct_write', state: 'committed', actor: `sync:${stream}` }]);

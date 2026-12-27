@@ -759,6 +759,10 @@ describe('uniqueItems of the ML-BOM validator', () => {
       expect(unique([['x'], text])).toBe(true);
       expect(unique([{ x: 'y' }, text])).toBe(true);
     }
+    // Nor may a key stand for two members: these spell the first object's members by the ids of its values.
+    for (const key of ['a:0,b', 'a:1,b', 'a:2,b']) {
+      expect(unique([{ a: 1, b: 2 }, { [key]: 2 }])).toBe(true);
+    }
   });
 
   it('allows repeated members under uniqueItems false', () => {

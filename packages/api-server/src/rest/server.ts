@@ -12,6 +12,7 @@ import { ciRoutes } from './routes/ci.routes';
 import { discoveryRoutes } from './routes/discovery.routes';
 import { discoveryDefinitionRoutes } from './routes/discovery-definition.routes';
 import { discoveryAgentRoutes } from './routes/discovery-agent.routes';
+import { mlBomRoutes } from './routes/ml-bom.routes';
 import { relationshipRoutes } from './routes/relationship.routes';
 import healthRoutes from '../health/health.routes';
 import { searchRoutes } from './routes/search.routes';
@@ -189,6 +190,7 @@ export class RestAPIServer {
     this.app.use('/api/v1/drift', driftRoutes);
     this.app.use('/api/v1/impact', impactRoutes);
     this.app.use('/api/v1/ask', askRoutes);
+    this.app.use('/api/v1/ai/ml-bom', mlBomRoutes);
     this.app.use('/api/v1/ai', aiPatternRoutes);
     // Prometheus metrics (root /metrics): METRICS_SCRAPE_TOKEN bearer only; 404 when unset/short
     this.app.use('/', createMetricsRoutes(process.env['METRICS_SCRAPE_TOKEN']));

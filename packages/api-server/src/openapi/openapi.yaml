@@ -727,6 +727,122 @@ paths:
                 message: Internal error
 
   # =============================================================================
+  # AI INVENTORY
+  # =============================================================================
+  /ai/ml-bom:
+    get:
+      tags: [Configuration Items]
+      summary: Export the organization's AI models and datasets as a CycloneDX 1.7 ML-BOM
+      description: >-
+        Every `ai-model` and `ai-dataset` CI of the caller's organization, retired
+        ones included, as one CycloneDX 1.7 BOM. The organization comes only from
+        the token; no parameter or body selects it. A field a CI does not store
+        (or stores in a form CycloneDX cannot carry) is omitted, and `components`
+        is omitted when there is nothing to export. The BOM is never partial: the
+        request is refused while any of these CIs has a pending or failed
+        operation (503) or when there are more than 10000 of them (422).
+      operationId: exportMlBom
+      responses:
+        '200':
+          description: The ML-BOM
+          content:
+            application/vnd.cyclonedx+json; version=1.7:
+              schema:
+                type: object
+                description: A CycloneDX 1.7 BOM (http://cyclonedx.org/schema/bom-1.7.schema.json)
+                required: [bomFormat, specVersion, serialNumber, version, metadata]
+                properties:
+                  bomFormat:
+                    type: string
+                    enum: [CycloneDX]
+                  specVersion:
+                    type: string
+                    enum: ['1.7']
+                  serialNumber:
+                    type: string
+                    description: '`urn:uuid:` and a new random UUID per export'
+                  version:
+                    type: integer
+                    enum: [1]
+                  metadata:
+                    type: object
+                    required: [timestamp]
+                    properties:
+                      timestamp:
+                        type: string
+                        format: date-time
+                        description: Time of the export
+                  components:
+                    type: array
+                    description: Ordered by CI type, then CI id
+                    items:
+                      type: object
+                      required: [type, name]
+                      properties:
+                        type:
+                          type: string
+                          enum: [machine-learning-model, data]
+                        bom-ref:
+                          type: string
+                          description: CI id
+                        name:
+                          type: string
+                          description: '`model_id` of a model; the CI name of a dataset'
+                        version:
+                          type: string
+                          description: '`model_version` or `dataset_version`'
+                        hashes:
+                          type: array
+                          description: From a model's `weights_hash`
+                          items:
+                            type: object
+                            properties:
+                              alg:
+                                type: string
+                                enum: [SHA-256]
+                              content:
+                                type: string
+                        properties:
+                          type: array
+                          description: >-
+                            `happycmdb:` `profile`, `framework`, `inference_runtime`,
+                            `dataset_id`, `lifecycle`, `authoritative_source`
+                          items:
+                            type: object
+                            properties:
+                              name:
+                                type: string
+                              value:
+                                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: More than 10000 AI models and datasets; no BOM is sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Unprocessable Entity
+                message: The organization has more than 10000 AI models and datasets; a partial ML-BOM is not exported
+        '503':
+          description: >-
+            An AI model or dataset of the organization has a pending or failed
+            operation, or the list cannot be read consistently or in time; no BOM
+            is sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                success: false
+                error: Service Unavailable
+                message: CI list temporarily unavailable
+
+  # =============================================================================
   # CONFIGURATION ITEMS (CIs)
   # =============================================================================
   /cis:

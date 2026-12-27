@@ -10,6 +10,7 @@ import { fork } from 'child_process';
 import { randomBytes, randomUUID } from 'crypto';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { Ajv } from 'ajv';
 import request from 'supertest';
 
 // Placeholder config so loadConfig() validates; no Neo4j, Redis or PostgreSQL server is contacted. AUDIT_CHAIN_KEY is
@@ -121,13 +122,6 @@ jest.mock('../../../middleware/rate-limit.middleware', () => {
 });
 // bcrypt's native binding is only used for password login, which token verification never calls.
 jest.mock('bcrypt', () => ({}));
-// The real validator, counted (the jest config resets jest.fn): a document over the shape limits must never reach it.
-let mockValidations = 0;
-jest.mock('../../../services/ml-bom-schema', () => {
-  const { isCycloneDx17 } = jest.requireActual('../../../services/ml-bom-schema');
-  return { isCycloneDx17: (bom: unknown) => { mockValidations += 1; return isCycloneDx17(bom); } };
-});
-
 type Role = 'operator' | 'viewer';
 interface User { _id: string; _username: string; _role: Role; _enabled: boolean; _organizationId?: string }
 const mockUsers = new Map<string, User>();
@@ -143,7 +137,7 @@ jest.mock('../../../auth/neo4j-auth.repository', () => ({
 import { loadConfig, logger } from '@cmdb/common';
 import { AISyncWriter, getNeo4jClient } from '@cmdb/database';
 import { JWTService } from '../../../auth/jwt.service';
-import { withinMlBomShape } from '../../../services/ml-bom-import';
+import { compileBomSchema } from '../../../services/ml-bom-schema';
 import { RestAPIServer } from '../../server';
 import { APP_GRANTS_SQL, ENTER_APP_LOGIN_SQL, assertAppLogin, createLoginRolesSql, journalReadAclSql } from './fixtures/app-login';
 
@@ -597,47 +591,23 @@ describe('with the audit chain ready', () => {
     });
 
     const list = <T>(count: number, member: (i: number) => T): T[] => Array.from({ length: count }, (_, i) => member(i));
-    // Base 36 keeps the two attack documents within 1 MiB.
-    const affects = (count: number) => list(count, i => ({ ref: i.toString(36) }));
-    const libraries = (count: number) => list(count, i => ({ type: 'library', name: `${i}` }));
 
-    it.each([
-      ['80 vulnerabilities of 1000 affects each', { vulnerabilities: list(80, v => ({ id: `${v}`, affects: affects(1000) })) }],
-      ['74 services of 999 nested services each',
-        { services: list(74, s => ({ name: `${s}`, services: list(999, i => ({ name: i.toString(36) })) })) }],
-    ])('refuses %s, every array legal by itself, without calling the schema validator', async (_label, parts) => {
-      const body = JSON.stringify(bom([model()], parts));
-      expect(Buffer.byteLength(body)).toBeLessThanOrEqual(1_048_576);
-      const validations = mockValidations;
-      await refused(body, 400, 'document_too_complex');
-      expect(mockValidations).toBe(validations);
-    }, 120_000);
+    it('refuses two members equal but for the order of their keys with 400 and writes nothing', async () => {
+      await refused(bom([model()], { vulnerabilities: [
+        { id: 'a', proofOfConcept: { reproductionSteps: 'b', environment: 'c' } },
+        { proofOfConcept: { environment: 'c', reproductionSteps: 'b' }, id: 'a' }] }), 400, 'schema_invalid');
+    });
 
-    it('accepts exactly 2,000,000 pairs of array members and refuses one more without calling the schema validator', async () => {
-      // 4 x 499500 (1000 affects) + 1953 (63) + 10 (5 vulnerabilities) + 36 (9 components) + 1 (2 services) = 2,000,000
-      const atBudget = {
-        vulnerabilities: [1000, 1000, 1000, 1000, 63].map((count, v) => ({ id: `${v}`, affects: affects(count) })),
-        services: [{ name: 'a' }, { name: 'b' }],
-      };
-      const accepted = await post(tenant().as, bom(libraries(9), atBudget));
-      expect([accepted.status, accepted.body.components?.length]).toEqual([200, 9]);
-
-      const validations = mockValidations;
-      // Two more members of another array: one pair more.
-      await refused(bom(libraries(9), { ...atBudget, dependencies: [{ ref: 'a' }, { ref: 'b' }] }), 400, 'document_too_complex');
-      expect(mockValidations).toBe(validations);
+    it('accepts 80 vulnerabilities of 1000 affects each, every array within its limit', async () => {
+      // Base 36 keeps the document within 1 MiB.
+      const vulnerabilities = list(80, v => ({ id: `${v}`, affects: list(1000, i => ({ ref: i.toString(36) })) }));
+      const res = await post(tenant().as, bom([model()], { vulnerabilities }));
+      expect([res.status, res.body.components?.length]).toEqual([200, 1]);
     }, 120_000);
 
     it('accepts one full array of 1000 components', async () => {
-      const res = await post(tenant().as, bom(libraries(1000)));
+      const res = await post(tenant().as, bom(list(1000, i => ({ type: 'library', name: `${i}` }))));
       expect([res.status, res.body.components?.length]).toEqual([200, 1000]);
-    });
-
-    it('stops walking a document once its pair budget is spent', () => {
-      let visits = 0;
-      const after = { get member() { visits += 1; return 0; } };
-      expect(withinMlBomShape([...list(5, () => list(1000, () => 0)), after])).toBe(false);
-      expect(visits).toBe(0);
     });
   });
 
@@ -725,5 +695,135 @@ describe('with the audit chain ready', () => {
       expect([again.status, again.body.code]).toEqual([409, undefined]);
       expect(ciNodes(org)).toEqual([]);
     });
+  });
+});
+
+/** HAP-3637: the `uniqueItems` that replaces Ajv's, which compared every pair of members deeply. */
+describe('uniqueItems of the ML-BOM validator', () => {
+  /** Arrays at any depth must hold distinct members, as the CycloneDX arrays do through their `$ref`s. */
+  const EVERY_ARRAY = { uniqueItems: true, items: { $ref: '#' }, additionalProperties: { $ref: '#' } };
+  const unique = compileBomSchema<unknown>(EVERY_ARRAY);
+  const stock = new Ajv({ strict: false }).compile(EVERY_ARRAY);
+
+  // JSON text, so that 1.0, -0, `__proto__` and lone surrogates reach the validator as an upload's do.
+  it.each([
+    ['objects with the same keys in another order', '{"a":1,"b":[{"c":2,"d":3}]}', '{"b":[{"d":3,"c":2}],"a":1}'],
+    ['1 and 1.0', '1', '1.0'],
+    ['1e2 and 100', '1e2', '100'],
+    ['0 and -0', '0', '-0'],
+    ['equal strings', '"a"', '"a"'],
+    ['equal arrays', '[1,[2]]', '[1,[2]]'],
+    ['equal objects under a __proto__ key', '{"__proto__":1}', '{"__proto__":1}'],
+    ['the same lone surrogate', '"\\ud800"', '"\\ud800"'],
+  ])('refuses %s, as stock Ajv does', (_label, a, b) => {
+    const document = JSON.parse(`[${a},${b}]`);
+    expect([unique(document), stock(document)]).toEqual([false, false]);
+  });
+
+  it.each([
+    ['1 and "1"', '1', '"1"'],
+    ['null and false', 'null', 'false'],
+    ['null and 0', 'null', '0'],
+    ['null and ""', 'null', '""'],
+    ['false and 0', 'false', '0'],
+    ['false and ""', 'false', '""'],
+    ['0 and ""', '0', '""'],
+    ['null and "null"', 'null', '"null"'],
+    ['true and "true"', 'true', '"true"'],
+    ['[1,2] and [2,1]', '[1,2]', '[2,1]'],
+    ['[1] and {"0":1}', '[1]', '{"0":1}'],
+    ['[] and {}', '[]', '{}'],
+    ['[1,1] spelled as a string', '[1]', '"[1]"'],
+    ['two lone surrogates', '"\\ud800"', '"\\udc00"'],
+    ['a lone surrogate and the replacement character', '"\\ud800"', '"\\ufffd"'],
+    ['a string holding a separator and two strings', '["a,b"]', '["a","b"]'],
+    ['a key holding separators and two keys', '{"a:1,b":2}', '{"a":1,"b":2}'],
+    ['different values under a __proto__ key', '{"__proto__":1}', '{"__proto__":2}'],
+    ['a __proto__ key and no key', '{"__proto__":{}}', '{}'],
+  ])('accepts %s, as stock Ajv does', (_label, a, b) => {
+    const document = JSON.parse(`[${a},${b}]`);
+    expect([unique(document), stock(document)]).toEqual([true, true]);
+  });
+
+  // Stock Ajv reads `constructor` as the object's class, so it calls the first pair unequal; JSON Schema does not.
+  it('treats a constructor key as any other key', () => {
+    expect(unique(JSON.parse('[{"constructor":{}},{"constructor":{}}]'))).toBe(false);
+    expect(unique(JSON.parse('[{"constructor":1},{"constructor":2}]'))).toBe(true);
+    expect(unique(JSON.parse('[{"constructor":1},{}]'))).toBe(true);
+    expect(unique(JSON.parse('[{"toString":1},{"toString":1}]'))).toBe(false);
+  });
+
+  it('tells a string from the array and the object its text could stand for', () => {
+    // Every value before the string takes an id, so one of these spells the inner array or object by its members' ids.
+    for (const text of ['[0', '{0:1', '[', '{', '0', '1']) {
+      expect(unique([['x'], text])).toBe(true);
+      expect(unique([{ x: 'y' }, text])).toBe(true);
+    }
+  });
+
+  it('allows repeated members under uniqueItems false', () => {
+    expect(compileBomSchema<unknown>({ uniqueItems: false })([1, 1, {}, {}])).toBe(true);
+  });
+
+  it('gives stock Ajv\'s answer for generated documents', () => {
+    let seed = 3637;
+    const random = (below: number) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % below;
+    };
+    const leaves = [null, false, true, 0, -0, 1, 2.5, '', '0', '1', 'a', 'null', '[0', '\ud800', '__proto__'];
+    const keys = ['a', 'b', '0', '__proto__', ''];
+    const value = (depth: number): unknown => {
+      const kind = depth < 3 ? random(4) : 0;
+      if (kind === 2) return Array.from({ length: random(4) }, () => value(depth + 1));
+      if (kind === 3) return Object.fromEntries(Array.from({ length: random(3) }, () => [keys[random(keys.length)], value(depth + 1)]));
+      return leaves[random(leaves.length)];
+    };
+    const answers = { accepted: 0, refused: 0 };
+    for (let i = 0; i < 4000; i++) {
+      const document = JSON.parse(JSON.stringify(Array.from({ length: random(6) }, () => value(1))));
+      const expected = stock(document);
+      expect([document, unique(document)]).toEqual([document, expected]);
+      answers[expected ? 'accepted' : 'refused'] += 1;
+    }
+    expect(Math.min(answers.accepted, answers.refused)).toBeGreaterThan(500);
+  });
+
+  it('keeps nothing from one validation for the next, of the same document included', () => {
+    const document = [[1], [2]];
+    expect(unique(document)).toBe(true);
+    document[1]![0] = 1;
+    expect(unique(document)).toBe(false);
+    document[1]![0] = 2;
+    expect(unique(document)).toBe(true);
+  });
+
+  describe('work, counted as values visited', () => {
+    const cycloneDx = JSON.parse(readFileSync(join(__dirname, '../../../schemas/cyclonedx-1.7/bom-1.7.schema.json'), 'utf8'));
+    let visits = 0;
+    const isCycloneDx = compileBomSchema<unknown>(cycloneDx, () => { visits += 1; });
+    const values = (value: unknown): number =>
+      (value !== null && typeof value === 'object' ? Object.values(value).reduce<number>((sum, member) => sum + values(member), 1) : 1);
+    const list = (count: number, member: (i: number) => unknown) => Array.from({ length: count }, (_, i) => member(i));
+    const library = (name: string, components?: unknown[]) => ({ type: 'library', name, ...(components && { components }) });
+    const chain = (depth: number, name: string): unknown => library(name, depth > 1 ? [chain(depth - 1, name)] : undefined);
+    const proofOfConcept = Object.fromEntries(list(130, i => [i.toString(36), {}]) as Array<[string, object]>);
+
+    it.each([
+      ['1000 vulnerabilities with a large proofOfConcept', 'vulnerabilities',
+        list(1000, i => ({ id: `v${i}`, proofOfConcept }))],
+      // 15 `components` arrays, one inside the other: the deepest nesting of checked arrays within the depth limit.
+      ['200 chains of components 15 deep', 'components', list(200, i => chain(15, `${i}`))],
+      ['60 arrays of 1000 affects', 'vulnerabilities',
+        list(60, v => ({ id: `${v}`, affects: list(1000, i => ({ ref: i.toString(36) })) }))],
+    ])('visits each value of %s once', (_label, field, members) => {
+      // As an upload: parsed, so that no two places hold one object.
+      const document = JSON.parse(JSON.stringify({ bomFormat: 'CycloneDX', specVersion: '1.7', [field]: members }));
+      visits = 0;
+      expect(isCycloneDx(document)).toBe(true);
+      // Every value in the one checked array, itself included; the document object and its two strings are in none.
+      expect(visits).toBe(values(document[field]));
+      expect(visits).toBeLessThanOrEqual(values(document));
+    }, 120_000);
   });
 });

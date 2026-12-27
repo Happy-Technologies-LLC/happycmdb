@@ -95,8 +95,7 @@ export class MlBomController {
       return;
     }
     if (!withinMlBomShape(bom)) {
-      badRequest(res, 'document_too_complex',
-        'An array or object has over 1000 members, arrays hold over 2000000 member pairs, or nesting is deeper than 32');
+      badRequest(res, 'document_too_complex', 'An array or object has over 1000 members, or nesting is deeper than 32');
       return;
     }
     if ((bom as { specVersion?: unknown } | null)?.specVersion !== '1.7') {

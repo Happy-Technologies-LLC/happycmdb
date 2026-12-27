@@ -12,8 +12,6 @@ import { isStorableString, type AICIWrite } from '@cmdb/database';
 /** Largest array or object, and deepest nesting, an upload may hold. */
 const MAX_MEMBERS = 1000;
 const MAX_DEPTH = 32;
-/** Most pairs of array members, n(n-1)/2 summed over every array of an upload. */
-const MAX_ARRAY_PAIRS = 2_000_000;
 
 const PROPERTY_PREFIX = 'happycmdb:';
 /** The `happycmdb:` properties read per class; every other property is ignored. */
@@ -46,27 +44,16 @@ export interface MlBomImportPlan {
   skipped: number[];
 }
 
-/**
- * False for an array or object with more than 1000 members, nesting deeper than 32, or arrays holding more than
- * 2,000,000 pairs of members together. Checked before the schema, whose `uniqueItems` compares an array's members
- * pairwise on the request thread; the walk stops at the first excess.
- */
-export function withinMlBomShape(document: unknown): boolean {
-  let pairs = 0;
-  const within = (value: unknown, depth: number): boolean => {
-    if (depth > MAX_DEPTH) {
-      return false;
-    }
-    if (value === null || typeof value !== 'object') {
-      return true;
-    }
-    const members: unknown[] = Array.isArray(value) ? value : Object.values(value);
-    if (Array.isArray(value)) {
-      pairs += (value.length * (value.length - 1)) / 2;
-    }
-    return members.length <= MAX_MEMBERS && pairs <= MAX_ARRAY_PAIRS && members.every(member => within(member, depth + 1));
-  };
-  return within(document, 0);
+/** False for an array or object with more than 1000 members, or nesting deeper than 32. Checked before the schema. */
+export function withinMlBomShape(value: unknown, depth = 0): boolean {
+  if (depth > MAX_DEPTH) {
+    return false;
+  }
+  if (value === null || typeof value !== 'object') {
+    return true;
+  }
+  const members: unknown[] = Array.isArray(value) ? value : Object.values(value);
+  return members.length <= MAX_MEMBERS && members.every(member => withinMlBomShape(member, depth + 1));
 }
 
 const stated = (value: string | undefined): string | undefined =>

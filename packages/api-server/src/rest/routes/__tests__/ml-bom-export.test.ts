@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * HAP-3637: GET /api/v1/ai/ml-bom through the real router, authentication, admission gate, journal-gap fence and
- * controller; only the stores are faked. The fake graph applies a predicate only when the statement contains it, so a
+ * HAP-3637: GET /api/v1/ai/ml-bom through the real RestAPIServer (its mounts and authentication), router, admission
+ * gate, journal-gap fence and controller; only the stores are faked. The fake graph applies a predicate only when the statement contains it, so a
  * dropped predicate shows. Every BOM is validated against the published CycloneDX 1.7 schema (fixtures/cyclonedx-1.7).
  */
 import { randomBytes } from 'crypto';
@@ -68,7 +68,18 @@ jest.mock('@cmdb/database', () => ({
       }),
     },
   }),
+  // Stores other routers of the server ask for when they load; no request here reaches them.
+  getAuditService: () => ({}),
+  getUnifiedCredentialService: () => ({}),
+  getCredentialSetService: () => ({}),
+  getRedisClient: () => ({ getConnection: () => ({}) }),
 }));
+// The job queue routes and the rate limiter need Redis at load.
+jest.mock('../jobs.routes', () => ({ __esModule: true, default: jest.requireActual('express').Router() }));
+jest.mock('../../../middleware/rate-limit.middleware', () => {
+  const pass = (_req: unknown, _res: unknown, next: () => void) => next();
+  return { RateLimitMiddleware: function RateLimitMiddleware() { return new Proxy({}, { get: () => () => pass }); } };
+});
 
 // bcrypt's native binding is only used for password login, which token verification never calls.
 jest.mock('bcrypt', () => ({}));
@@ -88,8 +99,7 @@ jest.mock('../../../auth/neo4j-auth.repository', () => ({
 // Imported after mocks are registered (jest hoists jest.mock).
 import { loadConfig } from '@cmdb/common';
 import { JWTService } from '../../../auth/jwt.service';
-import { getAuthMiddleware } from '../../../auth/auth-bootstrap';
-import { mlBomRoutes } from '../ml-bom.routes';
+import { RestAPIServer } from '../../server';
 
 const schema = (name: string): object =>
   JSON.parse(readFileSync(join(__dirname, 'fixtures/cyclonedx-1.7', `${name}.schema.json`), 'utf8')) as object;
@@ -110,12 +120,9 @@ const bearer = (userId: string, organizationId?: string) => ({
 const AS_A = bearer('user-a', ORG_A);
 
 let arrivals = 0;
-// Mirrors server.ts: authenticate once on /api/v1, then the router.
 const app = express();
-app.use(express.json());
-app.use('/api/v1', (_req, _res, next) => { arrivals++; next(); });
-app.use('/api/v1', getAuthMiddleware().authenticate());
-app.use('/api/v1/ai/ml-bom', mlBomRoutes);
+app.use((_req, _res, next) => { arrivals++; next(); });
+app.use(new RestAPIServer().getApp());
 const exportBom = (headers: Record<string, string> = AS_A, query = '') =>
   request(app).get(`/api/v1/ai/ml-bom${query}`).set(headers);
 

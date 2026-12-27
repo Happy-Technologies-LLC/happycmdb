@@ -704,6 +704,12 @@ describe('uniqueItems of the ML-BOM validator', () => {
   const EVERY_ARRAY = { uniqueItems: true, items: { $ref: '#' }, additionalProperties: { $ref: '#' } };
   const unique = compileBomSchema<unknown>(EVERY_ARRAY);
   const stock = new Ajv({ strict: false }).compile(EVERY_ARRAY);
+  /** Only the outermost array is checked: the arrays it holds are told apart without being checked themselves. */
+  const OUTER_ARRAY = { uniqueItems: true };
+  const uniqueOuter = compileBomSchema<unknown>(OUTER_ARRAY);
+  const stockOuter = new Ajv({ strict: false }).compile(OUTER_ARRAY);
+  const answersOf = (document: unknown): boolean[] =>
+    [unique(document), stock(document), uniqueOuter(document), stockOuter(document)];
 
   // JSON text, so that 1.0, -0, `__proto__` and lone surrogates reach the validator as an upload's do.
   it.each([
@@ -713,11 +719,11 @@ describe('uniqueItems of the ML-BOM validator', () => {
     ['0 and -0', '0', '-0'],
     ['equal strings', '"a"', '"a"'],
     ['equal arrays', '[1,[2]]', '[1,[2]]'],
+    ['equal one-member arrays', '[[1]]', '[[1]]'],
     ['equal objects under a __proto__ key', '{"__proto__":1}', '{"__proto__":1}'],
     ['the same lone surrogate', '"\\ud800"', '"\\ud800"'],
   ])('refuses %s, as stock Ajv does', (_label, a, b) => {
-    const document = JSON.parse(`[${a},${b}]`);
-    expect([unique(document), stock(document)]).toEqual([false, false]);
+    expect(answersOf(JSON.parse(`[${a},${b}]`))).toEqual([false, false, false, false]);
   });
 
   it.each([
@@ -732,6 +738,9 @@ describe('uniqueItems of the ML-BOM validator', () => {
     ['true and "true"', 'true', '"true"'],
     ['[1,2] and [2,1]', '[1,2]', '[2,1]'],
     ['[1] and {"0":1}', '[1]', '{"0":1}'],
+    ['a one-member array and its member', '[1]', '1'],
+    ['one-member arrays of different members', '[1]', '[2]'],
+    ['a one-member array nested once and twice', '[1]', '[[1]]'],
     ['[] and {}', '[]', '{}'],
     ['[1,1] spelled as a string', '[1]', '"[1]"'],
     ['two lone surrogates', '"\\ud800"', '"\\udc00"'],
@@ -741,8 +750,15 @@ describe('uniqueItems of the ML-BOM validator', () => {
     ['different values under a __proto__ key', '{"__proto__":1}', '{"__proto__":2}'],
     ['a __proto__ key and no key', '{"__proto__":{}}', '{}'],
   ])('accepts %s, as stock Ajv does', (_label, a, b) => {
-    const document = JSON.parse(`[${a},${b}]`);
-    expect([unique(document), stock(document)]).toEqual([true, true]);
+    expect(answersOf(JSON.parse(`[${a},${b}]`))).toEqual([true, true, true, true]);
+  });
+
+  it('gives equal arrays one id, whether the schema checks them or not', () => {
+    // The first member is checked, and remembered; the second is only walked.
+    const firstChecked = compileBomSchema<unknown>({ uniqueItems: true, items: [{ uniqueItems: true }] });
+    expect(firstChecked([[1, 2], [1, 2]])).toBe(false);
+    expect(firstChecked([[7], [7]])).toBe(false);
+    expect(firstChecked([[7], [8]])).toBe(true);
   });
 
   // Stock Ajv reads `constructor` as the object's class, so it calls the first pair unequal; JSON Schema does not.
@@ -783,14 +799,14 @@ describe('uniqueItems of the ML-BOM validator', () => {
       if (kind === 3) return Object.fromEntries(Array.from({ length: random(3) }, () => [keys[random(keys.length)], value(depth + 1)]));
       return leaves[random(leaves.length)];
     };
-    const answers = { accepted: 0, refused: 0 };
-    for (let i = 0; i < 4000; i++) {
+    const answers = [{ accepted: 0, refused: 0 }, { accepted: 0, refused: 0 }];
+    for (let i = 0; i < 6000; i++) {
       const document = JSON.parse(JSON.stringify(Array.from({ length: random(6) }, () => value(1))));
-      const expected = stock(document);
-      expect([document, unique(document)]).toEqual([document, expected]);
-      answers[expected ? 'accepted' : 'refused'] += 1;
+      const expected = [stock(document), stockOuter(document)];
+      expect([document, unique(document), uniqueOuter(document)]).toEqual([document, ...expected]);
+      expected.forEach((accepted, schema) => { answers[schema]![accepted ? 'accepted' : 'refused'] += 1; });
     }
-    expect(Math.min(answers.accepted, answers.refused)).toBeGreaterThan(500);
+    expect(Math.min(...answers.flatMap(answer => [answer.accepted, answer.refused]))).toBeGreaterThan(500);
   });
 
   it('keeps nothing from one validation for the next, of the same document included', () => {
@@ -829,5 +845,33 @@ describe('uniqueItems of the ML-BOM validator', () => {
       expect(visits).toBe(values(document[field]));
       expect(visits).toBeLessThanOrEqual(values(document));
     }, 120_000);
+
+    // A 1 MiB upload can be little else than arrays, and a table entry or two for each held the thread past 300 ms.
+    it('keeps no table entry for each of the arrays in a part of the document the schema does not check', () => {
+      const nested = (depth: number, leaf: number): unknown => (depth > 0 ? [nested(depth - 1, leaf)] : leaf);
+      const document = JSON.parse(JSON.stringify({ bomFormat: 'CycloneDX', specVersion: '1.7',
+        vulnerabilities: [{ id: 'v', proofOfConcept: { k: list(500, i => nested(20, i)) } }] }));
+      const { set: mapSet } = Map.prototype;
+      const { set: weakMapSet } = WeakMap.prototype;
+      let entries = 0;
+      let accepted = false;
+      Map.prototype.set = function (this: Map<unknown, unknown>, key: unknown, value: unknown) {
+        entries += 1;
+        return mapSet.call(this, key, value) as Map<unknown, unknown>;
+      };
+      WeakMap.prototype.set = function (this: WeakMap<object, unknown>, key: object, value: unknown) {
+        entries += 1;
+        return weakMapSet.call(this, key, value) as WeakMap<object, unknown>;
+      };
+      try {
+        accepted = isCycloneDx(document);
+      } finally {
+        Map.prototype.set = mapSet;
+        WeakMap.prototype.set = weakMapSet;
+      }
+      expect(accepted).toBe(true);
+      // 500 distinct leaves and a few other values; the 10,000 arrays would be ten times this bound.
+      expect(entries).toBeLessThan(1000);
+    });
   });
 });

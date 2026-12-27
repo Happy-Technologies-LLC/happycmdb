@@ -95,7 +95,8 @@ export class MlBomController {
       return;
     }
     if (!withinMlBomShape(bom)) {
-      badRequest(res, 'document_too_complex', 'An array or object has over 1000 members, or nesting is deeper than 32');
+      badRequest(res, 'document_too_complex',
+        'An array or object has over 1000 members, arrays hold over 2000000 member pairs, or nesting is deeper than 32');
       return;
     }
     if ((bom as { specVersion?: unknown } | null)?.specVersion !== '1.7') {
@@ -138,22 +139,29 @@ export class MlBomController {
         return;
       }
       const written: Array<{ index: number; ci_id: string; action: 'created' | 'updated' | 'unchanged' }> = [];
-      for (const { index, write } of writes) {
-        try {
-          const { ciId, action } = await writer.upsert(organizationId, 'ml_bom', write);
-          written.push({ index, ci_id: ciId, action });
-        } catch (error) {
-          if (!(error instanceof AISyncSourceConflict)) {
-            throw error;
+      let completed = false;
+      try {
+        for (const { index, write } of writes) {
+          try {
+            const { ciId, action } = await writer.upsert(organizationId, 'ml_bom', write);
+            written.push({ index, ci_id: ciId, action });
+          } catch (error) {
+            if (!(error instanceof AISyncSourceConflict)) {
+              throw error;
+            }
+            res.status(409).json({ ...SOURCE_CONFLICT, conflicts: [conflictEntry(index, error)],
+              written: written.filter(component => component.action !== 'unchanged') });
+            return;
           }
-          res.status(409).json({ ...SOURCE_CONFLICT, conflicts: [conflictEntry(index, error)],
-            written: written.filter(component => component.action !== 'unchanged') });
-          return;
         }
+        completed = true;
+      } finally {
+        // The audit rows name `sync:ml_bom`: this line ties the writes to the uploader, however the import ends.
+        const count = (action: string): number => written.filter(component => component.action === action).length;
+        logger.info(completed ? 'ML-BOM imported' : 'ML-BOM import stopped', { organization_id: organizationId,
+          user_id: requestActor(req), created: count('created'), updated: count('updated'), unchanged: count('unchanged'),
+          skipped: skipped.length });
       }
-      const count = (action: string): number => written.filter(component => component.action === action).length;
-      logger.info('ML-BOM imported', { organization_id: organizationId, user_id: requestActor(req),
-        created: count('created'), updated: count('updated'), unchanged: count('unchanged'), skipped: skipped.length });
       const components = [...written,
         ...skipped.map(index => ({ index, action: 'skipped', reason: 'unsupported_component_type' }))];
       res.status(200).json({ success: true, components: components.sort((a, b) => a.index - b.index) });

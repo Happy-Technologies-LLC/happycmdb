@@ -848,7 +848,11 @@ paths:
         Requires the `write` permission; the organization comes only from the
         token, and any query parameter is 400. The body is one CycloneDX 1.7
         JSON document of at most 1 MiB, with no array or object of more than
-        1000 members and nesting no deeper than 32. Only top-level
+        1000 members and nesting no deeper than 32. The pairs of array members
+        of the whole document, n(n-1)/2 summed over every array of n members,
+        may not exceed 2,000,000 (one array of 1000 members is 499,500); a
+        document over any of these three limits is 400
+        `document_too_complex`. Only top-level
         `components[]` are read. A `machine-learning-model` is an `ai-model` CI:
         `name` is its `model_id` and the property `happycmdb:profile` is
         required; `version`, a SHA-256 hash (`weights_hash`) and the properties

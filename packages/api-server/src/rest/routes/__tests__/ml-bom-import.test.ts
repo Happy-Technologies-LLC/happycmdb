@@ -121,6 +121,12 @@ jest.mock('../../../middleware/rate-limit.middleware', () => {
 });
 // bcrypt's native binding is only used for password login, which token verification never calls.
 jest.mock('bcrypt', () => ({}));
+// The real validator, counted (the jest config resets jest.fn): a document over the shape limits must never reach it.
+let mockValidations = 0;
+jest.mock('../../../services/ml-bom-schema', () => {
+  const { isCycloneDx17 } = jest.requireActual('../../../services/ml-bom-schema');
+  return { isCycloneDx17: (bom: unknown) => { mockValidations += 1; return isCycloneDx17(bom); } };
+});
 
 type Role = 'operator' | 'viewer';
 interface User { _id: string; _username: string; _role: Role; _enabled: boolean; _organizationId?: string }
@@ -134,9 +140,10 @@ jest.mock('../../../auth/neo4j-auth.repository', () => ({
 }));
 
 // Imported after mocks are registered (jest hoists jest.mock).
-import { loadConfig } from '@cmdb/common';
+import { loadConfig, logger } from '@cmdb/common';
 import { AISyncWriter, getNeo4jClient } from '@cmdb/database';
 import { JWTService } from '../../../auth/jwt.service';
+import { withinMlBomShape } from '../../../services/ml-bom-import';
 import { RestAPIServer } from '../../server';
 import { APP_GRANTS_SQL, ENTER_APP_LOGIN_SQL, assertAppLogin, createLoginRolesSql, journalReadAclSql } from './fixtures/app-login';
 
@@ -157,7 +164,8 @@ function user(organizationId?: string, role: Role = 'operator') {
 /** A new organization and its operator, so no test sees another's CIs. */
 function tenant() {
   const org = randomUUID();
-  return { org, as: user(org) };
+  const as = user(org);
+  return { org, as, userId: [...mockUsers.keys()].at(-1)! };
 }
 const post = (as: Record<string, string>, body: unknown, type = MEDIA) =>
   request(app).post(PATH).set(as).set('Content-Type', type).send(typeof body === 'string' ? body : JSON.stringify(body));
@@ -587,6 +595,50 @@ describe('with the audit chain ready', () => {
       await refused(bom([model()], { extra: nested(32) }), 400, 'schema_invalid');
       await refused(bom([model()], { extra: nested(33) }), 400, 'document_too_complex');
     });
+
+    const list = <T>(count: number, member: (i: number) => T): T[] => Array.from({ length: count }, (_, i) => member(i));
+    // Base 36 keeps the two attack documents within 1 MiB.
+    const affects = (count: number) => list(count, i => ({ ref: i.toString(36) }));
+    const libraries = (count: number) => list(count, i => ({ type: 'library', name: `${i}` }));
+
+    it.each([
+      ['80 vulnerabilities of 1000 affects each', { vulnerabilities: list(80, v => ({ id: `${v}`, affects: affects(1000) })) }],
+      ['74 services of 999 nested services each',
+        { services: list(74, s => ({ name: `${s}`, services: list(999, i => ({ name: i.toString(36) })) })) }],
+    ])('refuses %s, every array legal by itself, without calling the schema validator', async (_label, parts) => {
+      const body = JSON.stringify(bom([model()], parts));
+      expect(Buffer.byteLength(body)).toBeLessThanOrEqual(1_048_576);
+      const validations = mockValidations;
+      await refused(body, 400, 'document_too_complex');
+      expect(mockValidations).toBe(validations);
+    }, 120_000);
+
+    it('accepts exactly 2,000,000 pairs of array members and refuses one more without calling the schema validator', async () => {
+      // 4 x 499500 (1000 affects) + 1953 (63) + 10 (5 vulnerabilities) + 36 (9 components) + 1 (2 services) = 2,000,000
+      const atBudget = {
+        vulnerabilities: [1000, 1000, 1000, 1000, 63].map((count, v) => ({ id: `${v}`, affects: affects(count) })),
+        services: [{ name: 'a' }, { name: 'b' }],
+      };
+      const accepted = await post(tenant().as, bom(libraries(9), atBudget));
+      expect([accepted.status, accepted.body.components?.length]).toEqual([200, 9]);
+
+      const validations = mockValidations;
+      // Two more members of another array: one pair more.
+      await refused(bom(libraries(9), { ...atBudget, dependencies: [{ ref: 'a' }, { ref: 'b' }] }), 400, 'document_too_complex');
+      expect(mockValidations).toBe(validations);
+    }, 120_000);
+
+    it('accepts one full array of 1000 components', async () => {
+      const res = await post(tenant().as, bom(libraries(1000)));
+      expect([res.status, res.body.components?.length]).toEqual([200, 1000]);
+    });
+
+    it('stops walking a document once its pair budget is spent', () => {
+      let visits = 0;
+      const after = { get member() { visits += 1; return 0; } };
+      expect(withinMlBomShape([...list(5, () => list(1000, () => 0)), after])).toBe(false);
+      expect(visits).toBe(0);
+    });
   });
 
   describe('who may import', () => {
@@ -609,6 +661,45 @@ describe('with the audit chain ready', () => {
         expect([res.status, res.body.code]).toEqual([400, 'unexpected_query']);
       }
       expect(await snapshot()).toEqual(before);
+    });
+  });
+
+  describe('who imported, in the log', () => {
+    const file = () => bom([dataset(), other(), model(), { type: 'library', name: 'torch' }]);
+    let info: jest.SpyInstance;
+    beforeEach(() => { info = jest.spyOn(logger, 'info'); });
+    afterEach(() => { info.mockRestore(); });
+    const importLines = () => info.mock.calls.filter(([message]) => String(message).startsWith('ML-BOM'));
+
+    it.each([
+      ['409, another source taking a CI while the import writes', 409, (org: string, id: string) =>
+        intrude(isPropertiesRead(id), () => mockGraph.nodes.set(id, held(org, id, 'happylab-c4')), 2)],
+      ['503, a journal error', 503, (_org: string, id: string) =>
+        intrude(isCreate(id), () => { throw new Error('connection lost'); })],
+      ['500, the graph failing to answer', 500, (_org: string, id: string) =>
+        intrude(isPropertiesRead(id), () => { throw new Error('test-marker-value'); }, 2)],
+    ])('names the uploader, the organization and the counts so far, and no submitted value, on a partial import ending in %s',
+      async (_label, status, fail) => {
+        const { org, as, userId } = tenant();
+        await post(as, bom([dataset()]));
+        fail(org, await modelId(org));
+        info.mockClear();
+
+        const res = await post(as, file());
+
+        expect(res.status).toBe(status);
+        expect(ciNode(org, 'model_id', 'org/other-model')).toBeDefined(); // the write the line accounts for
+        expect(importLines()).toEqual([['ML-BOM import stopped',
+          { organization_id: org, user_id: userId, created: 1, updated: 0, unchanged: 1, skipped: 1 }]]);
+      });
+
+    it('names the uploader, the organization and the counts on a completed import', async () => {
+      const { org, as, userId } = tenant();
+      await post(as, bom([dataset()]));
+      info.mockClear();
+      expect((await post(as, file())).status).toBe(200);
+      expect(importLines()).toEqual([['ML-BOM imported',
+        { organization_id: org, user_id: userId, created: 2, updated: 0, unchanged: 1, skipped: 1 }]]);
     });
   });
 

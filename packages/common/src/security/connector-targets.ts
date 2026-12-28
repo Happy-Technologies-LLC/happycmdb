@@ -23,6 +23,9 @@ export class ConnectorTargetError extends Error {
 /** A request cannot fan out more DNS lookups than this. */
 const MAX_CONNECTOR_TARGET_HOSTS = 32;
 
+/** All lookups of one request share this; a name that has not resolved by then is refused. */
+const TARGET_CHECK_DEADLINE_MS = 5000;
+
 /** `connection` fields that name a target, bare or as a URL, in the connector manifests. */
 const ADDRESS_FIELDS: ReadonlySet<string> = new Set([
   'controller_url', 'tenant_url', 'server_url', 'base_url', 'site', 'management_url', 'host',
@@ -113,9 +116,17 @@ export async function assertConnectorTargets(
   if (hosts.size > MAX_CONNECTOR_TARGET_HOSTS) {
     throw new ConnectorTargetError();
   }
+  let timer: NodeJS.Timeout | undefined;
   try {
-    await Promise.all(Array.from(hosts, host => resolveDiscoveryHost(host)));
+    await Promise.race([
+      Promise.all(Array.from(hosts, host => resolveDiscoveryHost(host))),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(reject, TARGET_CHECK_DEADLINE_MS);
+      }),
+    ]);
   } catch {
     throw new ConnectorTargetError();
+  } finally {
+    clearTimeout(timer);
   }
 }

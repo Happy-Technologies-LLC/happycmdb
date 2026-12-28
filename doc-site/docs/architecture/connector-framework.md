@@ -714,12 +714,13 @@ Connectors reach public addresses only. A target is refused both when the config
 - Redirects are not followed. Configure the final URL; an API that answers with a redirect fails the request.
 - `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are ignored, and a response larger than 32 MiB is rejected.
 - SCCM takes a host name or address in `server`; the `host\instance` form is refused.
+- All name lookups of one save share a 5 second deadline; a name that has not resolved by then is refused. A run in which a target is refused is recorded as `failed`.
 - Saving a refused target answers `400` (GraphQL: `BAD_USER_INPUT`) with the message `Connector target refused`.
 - New connectors must send all traffic through `createConnectorHttpClient` (HTTP) or `createCheckedSocketConnector` (other TCP clients) from `@cmdb/integration-framework`.
 
 ### TLS certificate verification
 
-The infoblox, rubrik, tenable and veeam connectors verify the appliance certificate and host name by default (`verify_ssl` defaults to `true`). Appliances signed by a private CA are supported without disabling verification through the per-connector `ca_bundle` connection option:
+The infoblox, rubrik, sccm, tenable and veeam connectors verify the server certificate and host name by default (`verify_ssl` defaults to `true`). Appliances signed by a private CA are supported without disabling verification through the per-connector `ca_bundle` connection option:
 
 ```json
 { "grid_master_url": "https://ipam.example.com", "ca_bundle": "/etc/cmdb/corp-root-ca.pem" }
@@ -727,6 +728,7 @@ The infoblox, rubrik, tenable and veeam connectors verify the appliance certific
 
 - `ca_bundle` is PEM text or a path to a PEM file. It replaces Node's built-in trust store for that connector, so include every CA in the chain you need. A missing file, a path that is not a regular file (device, FIFO, directory), a file over 1 MiB, or text with no PEM certificate fails connector creation rather than falling back.
 - `verify_ssl: false` remains as an explicit opt-out and logs a warning each time the connector is created. The `ca_bundle` is still validated first, so an invalid `ca_bundle` fails connector creation even when `verify_ssl` is `false`; with a valid one, the opt-out ignores it and nothing is verified.
+- SCCM connects over TDS, not HTTPS, with the same two options. **A SCCM SQL Server with a self-signed certificate now needs `ca_bundle` or an explicit `verify_ssl: false`.** An IP address in `server` must appear in the certificate as an IP subject alternative name, and a server that does not agree to encrypt is refused even with `verify_ssl: false`.
 - The shared implementation is `buildConnectorHttpsAgent` in `@cmdb/integration-framework`; new HTTPS connectors should call it instead of constructing an `https.Agent`.
 
 ### Connector trust boundary

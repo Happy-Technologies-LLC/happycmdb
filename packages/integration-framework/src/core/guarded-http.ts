@@ -7,6 +7,7 @@
  * configuration was saved cannot later be pointed inside.
  */
 
+import { AsyncLocalStorage } from 'async_hooks';
 import http from 'http';
 import https from 'https';
 import net from 'net';
@@ -22,13 +23,31 @@ const MAX_CONNECTOR_RESPONSE_BYTES = 32 * 1024 * 1024;
 const CONNECT_TIMEOUT_MS = 15000;
 
 /**
+ * Set for the duration of a connector run. A refusal is recorded here, at the socket boundary, because
+ * connectors replace the errors they catch and the run must still be recorded as failed.
+ */
+export const targetRefusals = new AsyncLocalStorage<{ refused: boolean }>();
+
+function noteRefusal(error: Error): never {
+  const run = targetRefusals.getStore();
+  if (run !== undefined) {
+    run.refused = true;
+  }
+  throw error;
+}
+
+/**
  * The address a connection to `host` may use. `connectDiscoveryHost` gets the address twice on
  * purpose: given the name, it would require a second DNS answer to match the first, which rotating
  * SaaS DNS fails.
  */
 async function checkedAddress(host: string): Promise<string> {
-  const address = await resolveDiscoveryHost(host);
-  return connectDiscoveryHost(address, address);
+  try {
+    const address = await resolveDiscoveryHost(host);
+    return await connectDiscoveryHost(address, address);
+  } catch (error) {
+    return noteRefusal(error as Error);
+  }
 }
 
 /** `net.connect` resolves through this, so the address it dials is the address that was checked. */
@@ -60,7 +79,7 @@ function checkLiteralHosts<T extends http.Agent>(agent: T): T {
     if (host === undefined || host === null || net.isIP(host) === 0) {
       return connect(options);
     }
-    connectDiscoveryHost(host, host).then(
+    connectDiscoveryHost(host, host).catch(noteRefusal).then(
       () => callback?.(null, connect(options)),
       (error: Error) => callback?.(error)
     );

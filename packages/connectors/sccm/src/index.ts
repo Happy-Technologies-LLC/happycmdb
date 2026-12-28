@@ -11,6 +11,7 @@ import sql from 'mssql';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
+  buildConnectorHttpsAgent,
   createCheckedSocketConnector,
   ConnectorConfiguration,
   ConnectorMetadata,
@@ -21,6 +22,7 @@ import {
   IdentificationAttributes,
 } from '@cmdb/integration-framework';
 import * as connectorMetadata from '../connector.json';
+import { requireTdsEncryption } from './require-encryption';
 
 export default class SCCMConnector extends BaseIntegrationConnector {
   private connectionConfig: sql.config;
@@ -32,13 +34,17 @@ export default class SCCMConnector extends BaseIntegrationConnector {
 
     this.siteCode = config.connection['site_code'];
 
+    // Same `verify_ssl` / `ca_bundle` options as the HTTPS connectors: verification is on by default.
+    const tls = buildConnectorHttpsAgent(config.connection, 'sccm').options;
+
     // Build SQL Server connection configuration
     this.connectionConfig = {
       server: config.connection['server'],
       database: config.connection['database'],
       options: {
         encrypt: true,
-        trustServerCertificate: true,
+        trustServerCertificate: tls.rejectUnauthorized === false,
+        ...(tls.ca !== undefined ? { cryptoCredentialsDetails: { ca: tls.ca } } : {}),
         enableArithAbort: true,
       },
       pool: {
@@ -72,12 +78,13 @@ export default class SCCMConnector extends BaseIntegrationConnector {
     const { server, options } = this.connectionConfig;
     const { address, connect } = await createCheckedSocketConnector(server, 1433);
 
-    // Create connection pool: it dials only the checked address, and verifies TLS against the name.
+    // Create connection pool: it dials only the checked address. The certificate is verified against the
+    // configured `server` (an IP SAN when that is a literal address), not against the dialled address.
     this.connectionPool = new sql.ConnectionPool({
       ...this.connectionConfig,
       server: address,
       port: 1433,
-      options: { ...options, serverName: server, connector: connect },
+      options: { ...options, serverName: server, connector: async () => requireTdsEncryption(await connect()) },
     });
     await this.connectionPool.connect();
 

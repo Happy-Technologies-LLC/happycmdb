@@ -10,6 +10,7 @@ const mockLookups: string[] = [];
 jest.mock('dns/promises', () => ({
   lookup: async (name: string) => {
     mockLookups.push(name);
+    if (name.includes('unanswered')) return new Promise(() => undefined);
     return [{ address: name.includes('inside') ? '10.0.0.5' : '93.184.216.34', family: 4 }];
   },
 }));
@@ -133,4 +134,20 @@ it('knows every host field the connector manifests declare', async () => {
     await assertConnectorTargets({ [field]: value }, {}, {}).then(() => unchecked.push(field), () => undefined);
   }
   expect(unchecked).toEqual([]);
+});
+
+it('refuses after 5 seconds in total when a name does not resolve', async () => {
+  jest.useFakeTimers();
+  try {
+    let settled = false;
+    const check = refused({ host: 'public.example' }, { a: 'https://unanswered.example' })
+      .then(() => { settled = true; });
+    await jest.advanceTimersByTimeAsync(4999);
+    expect(settled).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(settled).toBe(true);
+    await check;
+  } finally {
+    jest.useRealTimers();
+  }
 });

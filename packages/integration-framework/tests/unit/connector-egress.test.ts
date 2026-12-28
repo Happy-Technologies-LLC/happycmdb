@@ -177,21 +177,34 @@ describe('a name that was public when saved and is private when connecting', () 
     await expect(getIntegrationManager().testConnector(CONFIG, ORG)).resolves.toEqual({ success: true });
     await getIntegrationManager().runConnector(CONFIG, ORG);
     expect(target.requests.length).toBeGreaterThan(1);
+    expect(mockRunStatuses).toEqual(['completed']);
   });
 
-  it('refuses Test, Run and a scheduled run and opens no connection', async () => {
+  it('still records a run as completed when resources fail for an ordinary reason', async () => {
+    const broken = await web((_request, response) => {
+      response.writeHead(500);
+      response.end();
+    });
+    mockStored = { ...mockStored, connection: { environment_url: `http://rebind.example:${broken.port}`, api_token: 'test-token' } };
+
+    await getIntegrationManager().runConnector(CONFIG, ORG);
+    expect(broken.requests.length).toBeGreaterThan(0);
+    expect(mockRunStatuses).toEqual(['completed']);
+  });
+
+  it('refuses Test, Run and a scheduled run, records both runs as failed and opens no connection', async () => {
     answers['rebind.example'] = [['127.0.0.1']];
 
     await expect(getIntegrationManager().testConnector(CONFIG, ORG)).resolves.toEqual({ success: false });
     expect(lookups).toEqual(['rebind.example']);
 
-    await getIntegrationManager().runConnector(CONFIG, ORG).catch(() => undefined);
+    await expect(getIntegrationManager().runConnector(CONFIG, ORG)).rejects.toThrow('CONNECTOR_RUN_FAILED');
     const afterRun = lookups.length;
     expect(afterRun).toBeGreaterThan(1);
 
     await scheduledRun();
     expect(lookups.length).toBeGreaterThan(afterRun);
-    expect(mockRunStatuses).toHaveLength(2);
+    expect(mockRunStatuses).toEqual(['failed', 'failed']);
     expect(target.connections).toBe(0);
   });
 });

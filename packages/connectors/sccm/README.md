@@ -107,6 +107,20 @@ The connector automatically infers 3 relationship types:
 | `site_code` | Yes | `PS1` | SCCM site code |
 | `devices.active_only` | No | `true` | Only extract active clients |
 | `devices.last_scan_days` | No | `30` | Only devices scanned in last N days |
+| `ca_bundle` | No | - | PEM text, or path to a PEM file, of the CA that signed the SQL Server certificate |
+| `verify_ssl` | No | `true` | `false` disables certificate verification |
+
+### TLS Certificate Verification
+
+The connection is always encrypted, and the SQL login is sent only after the server's certificate has been verified: its chain must lead to a trusted CA and it must name the host in `server`. A `server` given as an IP address needs that address in the certificate as an IP subject alternative name.
+
+**SCCM SQL Servers with a self-signed certificate (including the one SQL Server generates for itself) are now refused.** Do one of the following:
+
+- Install a certificate on the SQL Server that names the host in `server`, signed by a CA you trust.
+- Set `ca_bundle` to the CA that signed the certificate (for a self-signed certificate, the certificate itself). It must still name the host in `server`, so the certificate SQL Server generates for itself usually does not qualify. `ca_bundle` replaces Node's built-in trust store for this connector.
+- Set `"verify_ssl": false`. This is an explicit opt-out: anyone on the network path can then impersonate the server and receive the SQL login.
+
+A server that does not agree to encrypt the connection is refused, whatever `verify_ssl` says.
 
 ### Resource-Specific Configuration
 
@@ -257,6 +271,10 @@ GRANT SELECT ON v_Update_ComplianceSummary TO cmdb_reader;
 - Verify SQL username and password are correct
 - Check if user has SELECT permissions on SCCM views
 - Ensure SQL Server allows SQL authentication (if not using Windows auth)
+
+**Error:** `self-signed certificate`, `unable to verify the first certificate` or `does not match certificate's altnames`
+
+- See [TLS Certificate Verification](#tls-certificate-verification)
 
 ### No Data Returned
 

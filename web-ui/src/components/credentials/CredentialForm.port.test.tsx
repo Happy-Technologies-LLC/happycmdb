@@ -61,14 +61,21 @@ it.each([
   await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
   expect(onSubmit.mock.calls[0][0].credentials[field]).toBe(label === 'HTTPS' ? 'https' : label);
 });
-it('the protocol is locked while editing, and the scope select submits the chosen scope', async () => {
+it('the protocol and scope are locked while editing', () => {
+  cleanup();
+  render(<CredentialForm credential={{ id: 'c1', name: 'n', protocol: 'ssh_password', scope: 'universal', credentials: { username: 'svc' }, tags: [] } as never} onSubmit={vi.fn()} onCancel={vi.fn()} />);
+  for (const id of ['protocol', 'scope']) {
+    const select = document.getElementById(id)!;
+    expect(select).toBeDisabled();
+    fireEvent.click(select);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  }
+});
+it('the scope select submits the chosen scope on create', async () => {
   const onSubmit = vi.fn();
   cleanup();
-  render(<CredentialForm credential={{ id: 'c1', name: 'n', protocol: 'ssh_password', scope: 'universal', credentials: { username: 'svc' }, tags: [] } as never} onSubmit={onSubmit} onCancel={vi.fn()} />);
-  const protocol = document.getElementById('protocol')!;
-  expect(protocol).toBeDisabled();
-  fireEvent.click(protocol);
-  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  render(<CredentialForm onSubmit={onSubmit} onCancel={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText(/^name/i), { target: { value: 'n' } });
   fireEvent.click(document.getElementById('scope')!);
   fireEvent.click(within(screen.getByRole('listbox')).getAllByRole('option').find((o) => o.getAttribute('aria-selected') !== 'true')!);
   save();

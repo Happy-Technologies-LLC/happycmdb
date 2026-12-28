@@ -82,7 +82,7 @@ const duplicateNameMessage = (req: Request): string => {
  * Handles REST API requests for managing protocol-based credentials
  */
 export class UnifiedCredentialController {
-  private credentialService;
+  private credentialService: ReturnType<typeof getUnifiedCredentialService>;
 
   constructor() {
     this.credentialService = getUnifiedCredentialService(getPostgresClient().pool);

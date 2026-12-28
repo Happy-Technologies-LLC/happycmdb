@@ -500,12 +500,12 @@ export class CredentialCRUDService {
         params.push(filters.protocol);
       }
 
-      if (filters?.category) {
+      if (filters?.category !== undefined) {
         conditions.push(`protocol = ANY($${paramIndex++}::text[])`);
         params.push(CATEGORY_PROTOCOLS[filters.category]);
       }
 
-      if (filters?.search) {
+      if (filters?.search !== undefined && filters.search !== '') {
         // Parenthesised so the OR stays inside the owner and organization predicates. Backslash is ILIKE's default escape.
         conditions.push(`(name ILIKE $${paramIndex} OR description ILIKE $${paramIndex})`);
         paramIndex++;
@@ -527,7 +527,10 @@ export class CredentialCRUDService {
       }
 
       const whereClause = `WHERE ${conditions.join(' AND ')}`;
-      const counted = await client.query(`SELECT COUNT(*) AS total FROM credential_summaries ${whereClause}`, params);
+      const counted = await client.query<{ total: string }>(
+        `SELECT COUNT(*) AS total FROM credential_summaries ${whereClause}`,
+        params
+      );
 
       const limit = filters?.limit || 100;
       const offset = filters?.offset || 0;
@@ -564,7 +567,7 @@ export class CredentialCRUDService {
         usage_count: parseInt(row.usage_count, 10),
         connector_usage_count: parseInt(row.connector_usage_count, 10),
       }));
-      return { data, total: parseInt(counted.rows[0].total, 10) };
+      return { data, total: Number(counted.rows[0]?.total) };
     } finally {
       client.release();
     }

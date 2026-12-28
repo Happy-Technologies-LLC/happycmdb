@@ -61,18 +61,22 @@ export function assertDiscoveryHostname(host: string): void {
   }
 }
 
-/** DNS is checked twice; callers must connect to the returned *numeric* IP, never the hostname. */
+/**
+ * DNS is checked twice; callers must connect to the returned *numeric* IP, never the hostname.
+ * A refusal because the lookup itself failed carries the lookup error as `cause`; a policy refusal has none.
+ */
 export async function resolveDiscoveryHost(host: string): Promise<string> {
   assertDiscoveryHostname(host);
   if (isIP(host)) return host;
+  let results;
   try {
-    const results = await lookup(host, { all: true, verbatim: true });
-    if (!results.length) throw new Error(DISCOVERY_TARGET_REFUSED);
-    for (const result of results) assertDiscoveryAddress(result.address);
-    return results[0]!.address;
-  } catch {
-    throw new Error(DISCOVERY_TARGET_REFUSED);
+    results = await lookup(host, { all: true, verbatim: true });
+  } catch (error) {
+    throw new Error(DISCOVERY_TARGET_REFUSED, { cause: error });
   }
+  if (!results.length) throw new Error(DISCOVERY_TARGET_REFUSED);
+  for (const result of results) assertDiscoveryAddress(result.address);
+  return results[0]!.address;
 }
 
 /** Recheck DNS immediately at the socket boundary, then pin the original IP. */

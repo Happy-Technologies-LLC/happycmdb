@@ -714,7 +714,7 @@ Connectors reach public addresses only. A target is refused both when the config
 - Redirects are not followed. Configure the final URL; an API that answers with a redirect fails the request.
 - `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are ignored, and a response larger than 32 MiB is rejected.
 - SCCM takes a host name or address in `server`; the `host\instance` form is refused.
-- All name lookups of one save share a 5 second deadline; a name that has not resolved by then is refused. A run in which a target is refused is recorded as `failed`.
+- All name lookups of one save share a 5 second deadline; a name that has not resolved by then is refused. A run in which a target is refused is recorded as `failed`; a DNS lookup that itself fails also opens no connection but counts as an ordinary resource error.
 - Saving a refused target answers `400` (GraphQL: `BAD_USER_INPUT`) with the message `Connector target refused`.
 - New connectors must send all traffic through `createConnectorHttpClient` (HTTP) or `createCheckedSocketConnector` (other TCP clients) from `@cmdb/integration-framework`.
 

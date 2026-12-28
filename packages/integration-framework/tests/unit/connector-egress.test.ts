@@ -192,6 +192,42 @@ describe('a name that was public when saved and is private when connecting', () 
     expect(mockRunStatuses).toEqual(['completed']);
   });
 
+  /** One entity for every request: each of the four default resources extracts one record. */
+  const entities = () => web((_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'application/json' });
+    response.end(JSON.stringify({ entities: [{ entityId: 'HOST-1', displayName: 'host-1', type: 'HOST' }] }));
+  });
+
+  /** Stores a connection to `target`; the second lookup of the run does `second`, the others succeed. */
+  const failSecondLookup = (target: Listener, second: () => Promise<unknown>) => {
+    mockStored = { ...mockStored, connection: { environment_url: `http://rebind.example:${target.port}`, api_token: 'test-token' } };
+    const lookup = resolve as unknown as jest.Mock;
+    const answer = lookup.getMockImplementation()!;
+    lookup.mockImplementationOnce(answer).mockImplementationOnce(second);
+  };
+
+  it('records a run as completed, with its counters, when one DNS lookup fails', async () => {
+    const target = await entities();
+    failSecondLookup(target, async () => {
+      throw Object.assign(new Error('getaddrinfo EAI_AGAIN rebind.example'), { code: 'EAI_AGAIN' });
+    });
+
+    await expect(getIntegrationManager().runConnector(CONFIG, ORG)).resolves.toMatchObject({
+      status: 'completed', records_extracted: 3, records_transformed: 3, records_failed: 0,
+    });
+    expect(target.requests).toHaveLength(3);
+    expect(mockRunStatuses).toEqual(['completed']);
+  });
+
+  it('records the same run as failed when that lookup answers with a refused address', async () => {
+    const target = await entities();
+    failSecondLookup(target, async () => [{ address: '10.0.0.5', family: 4 }]);
+
+    await expect(getIntegrationManager().runConnector(CONFIG, ORG)).rejects.toThrow('CONNECTOR_RUN_FAILED');
+    expect(target.requests).toHaveLength(3);
+    expect(mockRunStatuses).toEqual(['failed']);
+  });
+
   it('refuses Test, Run and a scheduled run, records both runs as failed and opens no connection', async () => {
     answers['rebind.example'] = [['127.0.0.1']];
 

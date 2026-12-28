@@ -23,14 +23,15 @@ const MAX_CONNECTOR_RESPONSE_BYTES = 32 * 1024 * 1024;
 const CONNECT_TIMEOUT_MS = 15000;
 
 /**
- * Set for the duration of a connector run. A refusal is recorded here, at the socket boundary, because
- * connectors replace the errors they catch and the run must still be recorded as failed.
+ * Set for the duration of a connector run. A policy refusal is recorded here, at the socket boundary,
+ * because connectors replace the errors they catch and the run must still be recorded as failed.
  */
 export const targetRefusals = new AsyncLocalStorage<{ refused: boolean }>();
 
+/** A lookup that itself failed (`cause`) opens no connection either, but is an ordinary error. */
 function noteRefusal(error: Error): never {
   const run = targetRefusals.getStore();
-  if (run !== undefined) {
+  if (run !== undefined && error.cause === undefined) {
     run.refused = true;
   }
   throw error;

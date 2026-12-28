@@ -11,6 +11,9 @@ jest.mock('dns/promises', () => ({
   lookup: async (name: string) => {
     mockLookups.push(name);
     if (name.includes('unanswered')) return new Promise(() => undefined);
+    if (name.includes('slow')) {
+      return new Promise(done => setTimeout(done, 6000, [{ address: '93.184.216.34', family: 4 }]));
+    }
     return [{ address: name.includes('inside') ? '10.0.0.5' : '93.184.216.34', family: 4 }];
   },
 }));
@@ -147,6 +150,19 @@ it('refuses after 5 seconds in total when a name does not resolve', async () => 
     await jest.advanceTimersByTimeAsync(1);
     expect(settled).toBe(true);
     await check;
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('runs two lookups at a time and starts none after the deadline', async () => {
+  jest.useFakeTimers();
+  try {
+    const names = [1, 2, 3, 4, 5].map(n => `https://slow${n}.example`);
+    const check = refused({}, { names });
+    await jest.advanceTimersByTimeAsync(20000);
+    await check;
+    expect(mockLookups).toHaveLength(2);
   } finally {
     jest.useRealTimers();
   }

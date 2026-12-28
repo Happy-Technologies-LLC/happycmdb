@@ -22,6 +22,11 @@ export const settingsRoutes = Router();
 const controller = new SettingsController();
 const authMiddleware = getAuthMiddleware();
 
+// GET /settings - the caller's own general preferences (no `write` needed)
+settingsRoutes.get('/', (req, res) => {
+  void controller.getGeneralSettings(req, res);
+});
+
 // PUT /settings - general application preferences (authenticated user scope)
 settingsRoutes.put(
   '/',
@@ -42,6 +47,11 @@ settingsRoutes.get(
   authMiddleware.requireRole('admin'),
   controller.getDatabaseStatus.bind(controller)
 );
+
+// GET /settings/discovery/:provider - the caller's own non-secret provider fields
+settingsRoutes.get('/discovery/:provider', (req, res) => {
+  void controller.getDiscoveryProviderSettings(req, res);
+});
 
 // PUT /settings/discovery/:provider
 settingsRoutes.put(

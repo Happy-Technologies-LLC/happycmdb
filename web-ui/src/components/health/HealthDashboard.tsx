@@ -15,6 +15,7 @@ import {
 import { apiClient } from '../../lib/api-client';
 import type { HealthStatus } from '../../types';
 import { QueryState } from '../estate/SurfaceState';
+import { useDateFormatter } from '../../lib/format-date';
 
 /** Tone and text for each status: the label carries the meaning, the tone only reinforces it. */
 const STATUS_BADGE: Record<HealthStatus['status'], { variant: BadgeVariant; label: string }> = {
@@ -25,6 +26,7 @@ const STATUS_BADGE: Record<HealthStatus['status'], { variant: BadgeVariant; labe
 };
 
 export const HealthDashboard: React.FC = () => {
+  const dates = useDateFormatter();
   const {
     data: services,
     isLoading,
@@ -67,7 +69,7 @@ export const HealthDashboard: React.FC = () => {
                 <Badge variant={badge.variant} dot>
                   {badge.label}
                 </Badge>
-                <div className="text-sm text-[var(--hh-text-muted)]">{new Date(service.last_check).toLocaleTimeString()}</div>
+                <div className="text-sm text-[var(--hh-text-muted)]">{dates.time(service.last_check)}</div>
               </div>
             </Card>
           );

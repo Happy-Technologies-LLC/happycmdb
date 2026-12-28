@@ -18,6 +18,7 @@ import {
   type Column,
 } from '@happy-technologies/design-system';
 import { QueryState } from '@/components/estate/SurfaceState';
+import { useDateFormatter } from '../../lib/format-date';
 
 const STATUS_CONFIG: Record<JobStatus, { variant: BadgeVariant; label: string }> = {
   pending: { variant: 'neutral', label: 'Pending' },
@@ -31,6 +32,7 @@ const PROVIDERS: DiscoveryProvider[] = ['nmap', 'ssh', 'active-directory', 'snmp
 const STATUSES: JobStatus[] = ['pending', 'running', 'completed', 'failed', 'cancelled'];
 
 export const DiscoveryJobList: React.FC = () => {
+  const dates = useDateFormatter();
   const {
     jobs,
     page,
@@ -109,7 +111,7 @@ export const DiscoveryJobList: React.FC = () => {
     {
       header: 'Created',
       render: (job) => (
-        <span className="text-sm text-[var(--hh-text-muted)]">{new Date(job.createdAt).toLocaleString()}</span>
+        <span className="text-sm text-[var(--hh-text-muted)]">{dates.dateTime(job.createdAt)}</span>
       ),
     },
   ];

@@ -15,6 +15,7 @@ import {
   Separator,
   type BadgeVariant,
 } from '@happy-technologies/design-system';
+import { useDateFormatter } from '../../lib/format-date';
 
 interface DiscoveryJobStatusProps {
   job: DiscoveryJob;
@@ -28,11 +29,6 @@ const STATUS_CONFIG: Record<JobStatus, { variant: BadgeVariant; label: string }>
   completed: { variant: 'success', label: 'Completed' },
   failed: { variant: 'danger', label: 'Failed' },
   cancelled: { variant: 'neutral', label: 'Cancelled' },
-};
-
-const formatDateTime = (dateString?: string): string => {
-  if (!dateString) return 'N/A';
-  return new Date(dateString).toLocaleString();
 };
 
 const formatDuration = (start?: string, end?: string): string => {
@@ -94,7 +90,9 @@ export const DiscoveryJobStatus: React.FC<DiscoveryJobStatusProps> = ({
   onRetry,
   onCancel,
 }) => {
+  const dates = useDateFormatter();
   const [logsExpanded, setLogsExpanded] = useState(false);
+  const formatDateTime = (dateString?: string): string => (dateString ? dates.dateTime(dateString) : 'N/A');
   const statusConfig = STATUS_CONFIG[job.status];
   const statusBadge = (
     <Badge variant={statusConfig.variant} dot>

@@ -124,9 +124,15 @@ const renderSession = () => render(
   </QueryClientProvider>,
 );
 
-it('#193-F1: the token re-issued by a password change reaches AuthContext, where useWebSocket reads it', async () => {
+/** A restored session that has also sent its preferences read (HAP-4196), so it cannot land in a later assertion. */
+const restoreSession = async () => {
   renderSession();
   await waitFor(() => expect(screen.getByTestId('session').textContent).toBe(accepted));
+  await waitFor(() => expect(wire).toContain('/settings'));
+};
+
+it('#193-F1: the token re-issued by a password change reaches AuthContext, where useWebSocket reads it', async () => {
+  await restoreSession();
   const before = accepted;
 
   await act(() => api.changePassword({ currentPassword: crypto.randomUUID(), newPassword: crypto.randomUUID() }));
@@ -136,8 +142,7 @@ it('#193-F1: the token re-issued by a password change reaches AuthContext, where
 });
 
 it('logout while a renewal is in flight: the renewal is answered before the logout is sent, and its token is never published', async () => {
-  renderSession();
-  await waitFor(() => expect(screen.getByTestId('session').textContent).toBe(accepted));
+  await restoreSession();
   wire = [];
 
   const renewal = api.refresh(); // the renewal timer firing just before the user clicks logout
@@ -156,8 +161,7 @@ describe('HAP-1688: sign-out races', () => {
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   it('(a) a logout from another tab discards a renewal already in flight: its token is never published', async () => {
-    renderSession();
-    await waitFor(() => expect(screen.getByTestId('session').textContent).toBe(accepted));
+    await restoreSession();
     const published: Array<string | null> = [];
     const unsubscribe = subscribeToken((token) => published.push(token));
     const gate = Promise.withResolvers<void>();

@@ -16,6 +16,7 @@ import {
 } from '@happy-technologies/design-system';
 import { AIPattern } from '@/services/ai-pattern.service';
 import { EMPTY_VALUE, isKnown } from '@/lib/dashboardValue';
+import { useDateFormatter } from '../../lib/format-date';
 
 interface PatternDetailModalProps {
   pattern: AIPattern;
@@ -40,6 +41,7 @@ const CodeBlock: React.FC<{ code: string }> = ({ code }) => (
 );
 
 export const PatternDetailModal: React.FC<PatternDetailModalProps> = ({ pattern, open, onClose }) => {
+  const dates = useDateFormatter();
   const [activeTab, setActiveTab] = useState<TabValue>('info');
 
   // Unknown (a pattern that was never used), not 0%
@@ -116,7 +118,7 @@ export const PatternDetailModal: React.FC<PatternDetailModalProps> = ({ pattern,
                 [
                   'Created',
                   <>
-                    {new Date(pattern.createdAt).toLocaleDateString()}
+                    {dates.date(pattern.createdAt)}
                     <span className="block text-xs text-[var(--hh-text-muted)]">{pattern.author}</span>
                   </>,
                 ],
@@ -124,7 +126,7 @@ export const PatternDetailModal: React.FC<PatternDetailModalProps> = ({ pattern,
                   'Approved',
                   pattern.approvedAt ? (
                     <>
-                      {new Date(pattern.approvedAt).toLocaleDateString()}
+                      {dates.date(pattern.approvedAt)}
                       {pattern.approvedBy && (
                         <span className="block text-xs text-[var(--hh-text-muted)]">{pattern.approvedBy}</span>
                       )}

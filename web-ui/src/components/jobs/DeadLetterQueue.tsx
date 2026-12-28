@@ -18,15 +18,16 @@ import {
   Eyebrow,
   Icon,
 } from '@happy-technologies/design-system';
-import { format } from 'date-fns';
 import { QueryState } from '../estate/SurfaceState';
 import { Job, jobsService } from '../../services/jobs.service';
+import { useDateFormatter } from '../../lib/format-date';
 
 interface DeadLetterQueueProps {
   queueName: string;
 }
 
 export const DeadLetterQueue: React.FC<DeadLetterQueueProps> = ({ queueName }) => {
+  const dates = useDateFormatter();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -49,7 +50,7 @@ export const DeadLetterQueue: React.FC<DeadLetterQueueProps> = ({ queueName }) =
   }, [queueName]);
 
   const formatTimestamp = (timestamp: number): string => {
-    return format(new Date(timestamp), 'yyyy-MM-dd HH:mm:ss');
+    return dates.pattern(timestamp, 'yyyy-MM-dd HH:mm:ss');
   };
 
   if (loading || error) {

@@ -8,7 +8,6 @@
  */
 
 import React from 'react';
-import { format } from 'date-fns';
 import {
   Badge,
   Banner,
@@ -23,6 +22,7 @@ import { Job } from '../../services/jobs.service';
 import { JobProgress, jobStatusVariant } from './JobProgress';
 import { JobRetryButton } from './JobRetryButton';
 import { JobCancelButton } from './JobCancelButton';
+import { useDateFormatter } from '../../lib/format-date';
 
 interface JobDetailProps {
   job: Job | null;
@@ -39,10 +39,11 @@ export const JobDetail: React.FC<JobDetailProps> = ({
   onRetry,
   onCancel,
 }) => {
+  const dates = useDateFormatter();
   if (!job) return null;
 
   const formatTimestamp = (timestamp: number): string => {
-    return format(new Date(timestamp), 'yyyy-MM-dd HH:mm:ss');
+    return dates.pattern(timestamp, 'yyyy-MM-dd HH:mm:ss');
   };
 
   const formatDuration = (start: number, end?: number): string => {

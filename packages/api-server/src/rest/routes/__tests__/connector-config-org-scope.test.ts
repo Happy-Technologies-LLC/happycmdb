@@ -1379,6 +1379,41 @@ it('saves a public target, and answers another organization\'s configuration as 
   expect(await everyRow()).toEqual(before);
 });
 
+it('opens only the ranges the server operator listed: no request can add to the list or read it', async () => {
+  const env = 'CMDB_CONNECTOR_INTERNAL_ALLOWLIST';
+  const original = process.env[env];
+  process.env[env] = '10.99.0.0/16';
+  try {
+    // A caller's own list, under every name the server's list could go by.
+    const own = { [env]: '10.0.0.5', connector_internal_allowlist: ['10.0.0.5'], internal_allowlist: '10.0.0.5' };
+    const inside = { ...own, options: own, connection: { base_url: 'http://10.0.0.5', auth: { token: SECRET } } };
+    const before = await everyRow();
+    for (const response of [
+      await request(app).post(url).set(bearer('a')).send({ name: 'own-list', connector_type: 'test', ...inside }),
+      await request(app).put(`${url}/${A}`).set(bearer('a')).send(inside),
+    ]) {
+      expect([response.status, response.body.message]).toEqual([400, REFUSED]);
+      expect(JSON.stringify(response.body)).not.toContain('10.99.0.0/16');
+    }
+    expect(await everyRow()).toEqual(before);
+
+    const created = await request(app).post(url).set(bearer('a'))
+      .send({ name: 'listed', connector_type: 'test', connection: { base_url: 'http://10.99.3.4' } });
+    const updated = await request(app).put(`${url}/${A}`).set(bearer('a'))
+      .send({ connection: { base_url: 'http://10.99.200.1', auth: { token: SECRET } } });
+    const listed = await request(app).get(url).set(bearer('a'));
+    const read = await request(app).get(`${url}/${A}`).set(bearer('a'));
+    expect([created, updated, listed, read].map(response => response.status)).toEqual([201, 200, 200, 200]);
+    expect((await documents(A)).connection.base_url).toBe('http://10.99.200.1');
+    for (const response of [created, updated, listed, read]) {
+      expect(JSON.stringify(response.body)).not.toContain('10.99.0.0/16');
+    }
+  } finally {
+    if (original === undefined) delete process.env[env];
+    else process.env[env] = original;
+  }
+});
+
 const SECRETS_REQUIRED = 'Changing where this connector connects requires its saved secrets to be supplied again';
 const hubAlpha = '/api/v1/hub/connectors/alpha';
 const graphqlUpdate = (input: Record<string, unknown>) => graphqlWrite(updateDocument, { id: A, input });

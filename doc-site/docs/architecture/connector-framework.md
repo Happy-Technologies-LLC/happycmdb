@@ -708,16 +708,46 @@ async extract(): Promise<ExtractedData[]> {
 
 ### Outbound network targets
 
-Connectors reach public addresses only. A target is refused both when the configuration is saved (REST, GraphQL and integration hub) and again each time the connector connects, so a name that later resolves to an internal address is refused too. There is no configuration switch to allow one.
+Connectors reach public addresses, plus the internal addresses the server operator has listed (none by default). A target is refused both when the configuration is saved (REST, GraphQL and integration hub) and again each time the connector connects, on the address the name resolves to at that moment, so a name that later resolves to an unlisted internal address is refused too.
 
-- Refused: private, loopback, link-local, cloud-metadata and other reserved addresses; names ending in `.internal`, `.local`, `.localhost` or `.svc`; and names with a platform service label such as `localhost`, `metadata`, `db`, `database`, `redis`, `postgres` or `neo4j` (for example `db.example.com`). A name is refused if any of its DNS answers is refused.
-- An on-premises appliance on a private network cannot be connected, with or without `ca_bundle`.
+- Refused unless listed: private and shared (`100.64.0.0/10`) IPv4 addresses and `fc00::/7` IPv6 addresses.
+- Refused even when the address is listed: names ending in `.internal`, `.local`, `.localhost` or `.svc`, and names with a platform service label such as `localhost`, `metadata`, `db`, `database`, `redis`, `postgres` or `neo4j` (for example `db.example.com`).
+- Every DNS answer must pass: a name is refused if any of its answers is refused.
+- An on-premises appliance on a private network can be connected only after the server operator lists its address. `ca_bundle` alone does not open it.
 - Redirects are not followed. Configure the final URL; an API that answers with a redirect fails the request.
 - `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are ignored, and a response larger than 32 MiB is rejected.
 - SCCM takes a host name or address in `server`; the `host\instance` form is refused.
 - All name lookups of one save share a 5 second deadline; a name that has not resolved by then is refused. A run in which a target is refused is recorded as `failed`; a DNS lookup that itself fails also opens no connection but counts as an ordinary resource error.
 - Saving a refused target answers `400` (GraphQL: `BAD_USER_INPUT`) with the message `Connector target refused`.
 - New connectors must send all traffic through `createConnectorHttpClient` (HTTP) or `createCheckedSocketConnector` (other TCP clients) from `@cmdb/integration-framework`.
+
+#### Internal address allowlist
+
+The server operator sets `CMDB_CONNECTOR_INTERNAL_ALLOWLIST`. It is read from the server's environment only: no API call, organization or screen can change or read it. It applies to the whole server, so **every organization** can point a connector at a listed address. The compose files pass it to `api-server`; recreate the container after changing it.
+
+- Format: comma-separated IP addresses and CIDRs, for example `10.20.0.0/16,192.168.5.10,fd12:3456::/48`. A prefix covers its whole network. Blank items are ignored. Unset or blank means empty, which is the default.
+- Any other item that does not parse (a host name, a bad address or prefix, a zone id) empties the whole list, and the server logs one line that names no value.
+- An entry opens addresses only inside `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` (IPv4) and `fc00::/7` (IPv6). Write IPv4 addresses in IPv4 form: an IPv6 entry, including `::/0` or an IPv4-mapped spelling, never opens an IPv4 address.
+
+Never allowed, listed or not:
+
+- loopback: `127.0.0.0/8`, `::1`
+- unspecified: `0.0.0.0/8`, `::`
+- link-local: `169.254.0.0/16`, `fe80::/10`
+- IPv4-mapped IPv6 addresses (`::ffff:0:0/96`)
+- multicast and reserved ranges: `192.0.0.0/24`, `192.0.2.0/24`, `198.18.0.0/15`, `198.51.100.0/24`, `203.0.113.0/24`, `224.0.0.0/3`, `ff00::/8`, `2001::/32`, `2001:db8::/32`, `2002::/16` and other IPv6 space that is neither global unicast nor `fc00::/7`
+- any address with a zone id
+- `168.63.129.16` (Azure platform)
+- `100.100.100.200` (Alibaba Cloud metadata)
+- `fd00:ec2::254` (AWS instance metadata)
+- `fd00:ec2::23` (AWS EKS pod credentials)
+- `fd20:ce::254` (Google Cloud metadata)
+- `fd00:c1::a9fe:a9fe` (Oracle Cloud metadata)
+- `fd00:42::42` (Scaleway metadata)
+
+Addresses are compared by value, so another spelling of a refused IPv6 address is refused too.
+
+**Warning:** listing a range that holds the platform's own databases (PostgreSQL, Neo4j, Redis) lets connectors reach them.
 
 ### TLS certificate verification
 

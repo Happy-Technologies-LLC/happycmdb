@@ -4,7 +4,7 @@
 /**
  * Jobs Page
  *
- * Main jobs page with tabs for Active, Completed, Failed jobs, Schedules, and Worker Status.
+ * Main jobs page with tabs for Active, Completed, Failed jobs, and Schedules and workers.
  */
 
 import React, { useState } from 'react';
@@ -24,7 +24,7 @@ import { JobList } from '../components/jobs/JobList';
 import { JobDetail } from '../components/jobs/JobDetail';
 import { DeadLetterQueue } from '../components/jobs/DeadLetterQueue';
 
-type TabValue = 'monitor' | 'completed' | 'failed' | 'schedules' | 'workers' | 'dead-letter';
+type TabValue = 'monitor' | 'completed' | 'failed' | 'schedules' | 'dead-letter';
 
 const QUEUE_NAMES = [
   'discovery-aws',
@@ -195,8 +195,7 @@ export const Jobs: React.FC = () => {
           { value: 'monitor', label: 'Monitor' },
           { value: 'completed', label: 'Completed' },
           { value: 'failed', label: 'Failed' },
-          { value: 'schedules', label: 'Schedules' },
-          { value: 'workers', label: 'Worker Status' },
+          { value: 'schedules', label: 'Schedules and workers' },
           { value: 'dead-letter', label: 'Dead Letter' },
         ]}
       />
@@ -251,7 +250,7 @@ export const Jobs: React.FC = () => {
           />
         ))}
 
-      {(activeTab === 'schedules' || activeTab === 'workers') && (
+      {activeTab === 'schedules' && (
         <Banner tone="neutral">
           Global queue and schedule controls are unavailable (platform operations only).
         </Banner>

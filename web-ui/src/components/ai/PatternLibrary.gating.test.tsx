@@ -3,6 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { renderWithQueryClient } from '@/tests/utils/test-utils';
 import * as useAIPatternsHook from '@/hooks/useAIPatterns';
 import type { AIPattern } from '@/types/ai-patterns';
@@ -33,33 +34,20 @@ afterEach(() => {
 
 const row = (id: string) => screen.getByText(`${id} pattern`).closest('tr') as HTMLElement;
 
-// Server: approve and activate are admin-only; deactivate and delete need write. Every role may view details.
-describe('PatternLibrary lifecycle actions by role', () => {
-  it('a viewer gets view-details only', () => {
-    auth.role = 'viewer';
+// The library is shared: the server refuses submit, approve, reject, activate, deactivate, compile and delete for
+// every role (ai-pattern.routes.ts). Every role may view details.
+describe.each(['viewer', 'operator', 'admin'])('PatternLibrary as %s', (role) => {
+  it('gives View Details only, on every row and in the dialog', async () => {
+    auth.role = role;
     renderWithQueryClient(<PatternLibrary />);
-    for (const title of ['Approve', 'Activate', 'Deactivate', 'Delete']) {
-      expect(screen.queryByTitle(title)).toBeNull();
+    for (const id of ['review', 'approved', 'live', 'draft']) {
+      const buttons = within(row(id)).getAllByRole('button');
+      expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['View Details']);
     }
-    expect(within(row('review')).getByTitle('View Details')).toBeInTheDocument();
-  });
 
-  it('an operator can deactivate and delete but not approve or activate', () => {
-    auth.role = 'operator';
-    renderWithQueryClient(<PatternLibrary />);
-    expect(within(row('live')).getByTitle('Deactivate')).toBeInTheDocument();
-    expect(within(row('draft')).getByTitle('Delete')).toBeInTheDocument();
-    expect(within(row('review')).queryByTitle('Approve')).toBeNull();
-    expect(within(row('approved')).queryByTitle('Activate')).toBeNull();
-  });
-
-  it('an admin sees every action at its matching status', () => {
-    auth.role = 'admin';
-    renderWithQueryClient(<PatternLibrary />);
-    expect(within(row('review')).getByTitle('Approve')).toBeInTheDocument();
-    expect(within(row('approved')).getByTitle('Activate')).toBeInTheDocument();
-    expect(within(row('live')).getByTitle('Deactivate')).toBeInTheDocument();
-    expect(within(row('draft')).getByTitle('Delete')).toBeInTheDocument();
+    await userEvent.click(within(row('review')).getByRole('button', { name: 'View Details' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).queryByRole('button', { name: /approve|activate|delete|compile|submit|reject/i })).toBeNull();
   });
 });
 

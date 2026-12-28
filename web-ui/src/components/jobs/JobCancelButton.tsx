@@ -4,7 +4,7 @@
 /**
  * JobCancelButton Component
  *
- * Button to cancel a running or waiting job with confirmation dialog.
+ * Button to cancel a waiting or delayed job with confirmation dialog.
  */
 
 import React, { useState } from 'react';
@@ -50,7 +50,8 @@ export const JobCancelButton: React.FC<JobCancelButtonProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!canWrite) return null;
+  // The server cannot remove a job a worker holds (409), so an active job is offered no control.
+  if (!canWrite || job.status === 'active') return null;
 
   const handleOpen = () => {
     setOpen(true);
@@ -75,7 +76,7 @@ export const JobCancelButton: React.FC<JobCancelButtonProps> = ({
     }
   };
 
-  const canCancel = job.status === 'active' || job.status === 'waiting' || job.status === 'delayed';
+  const canCancel = job.status === 'waiting' || job.status === 'delayed';
 
   return (
     <>

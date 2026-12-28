@@ -14,14 +14,14 @@ import { winningDeclaration } from '../../tests/utils/tailwindCascade';
 const auth = vi.hoisted(() => ({ role: 'operator' as string | undefined }));
 vi.mock('@contexts/AuthContext', () => ({ useAuth: () => ({ user: auth.role ? { role: auth.role } : null }) }));
 
-const activeJob: Job = {
+const waitingJob: Job = {
   id: 'job-3',
   name: 'scan-prod',
   queueName: 'discovery-ssh',
   progress: 0,
   attempts: 1,
   maxAttempts: 3,
-  status: 'active',
+  status: 'waiting',
   timestamp: 1_700_000_000_000,
 };
 
@@ -30,14 +30,14 @@ afterEach(cleanup);
 describe('JobCancelButton', () => {
   it.each(['viewer', undefined])('is not rendered for role %s', (role) => {
     auth.role = role;
-    render(<JobCancelButton job={activeJob} onCancel={vi.fn()} />);
+    render(<JobCancelButton job={waitingJob} onCancel={vi.fn()} />);
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it.each(['operator', 'admin'])('asks for confirmation as %s, then cancels the job by id', async (role) => {
     auth.role = role;
     const onCancel = vi.fn().mockResolvedValue(undefined);
-    render(<JobCancelButton job={activeJob} onCancel={onCancel} />);
+    render(<JobCancelButton job={waitingJob} onCancel={onCancel} />);
 
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onCancel).not.toHaveBeenCalled();
@@ -53,7 +53,7 @@ describe('JobCancelButton', () => {
   it('keeps the dialog open and shows the failure when the cancel is refused', async () => {
     auth.role = 'operator';
     const onCancel = vi.fn().mockRejectedValue(new Error('Queue mutation unavailable'));
-    render(<JobCancelButton job={activeJob} onCancel={onCancel} />);
+    render(<JobCancelButton job={waitingJob} onCancel={onCancel} />);
 
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await userEvent.click(screen.getByRole('button', { name: 'Yes, Cancel Job' }));
@@ -65,7 +65,7 @@ describe('JobCancelButton', () => {
   it('keeps the job when the dialog is dismissed', async () => {
     auth.role = 'operator';
     const onCancel = vi.fn();
-    render(<JobCancelButton job={activeJob} onCancel={onCancel} />);
+    render(<JobCancelButton job={waitingJob} onCancel={onCancel} />);
 
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await userEvent.click(screen.getByRole('button', { name: 'No, Keep Job' }));
@@ -74,15 +74,21 @@ describe('JobCancelButton', () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 
+  it.each(['operator', 'admin'])('offers %s no control for an active job, which the server cannot remove', (role) => {
+    auth.role = role;
+    render(<JobCancelButton job={{ ...waitingJob, status: 'active' }} onCancel={vi.fn()} />);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
   it('is disabled for a job that has already finished', () => {
     auth.role = 'operator';
-    render(<JobCancelButton job={{ ...activeJob, status: 'completed' }} onCancel={vi.fn()} />);
+    render(<JobCancelButton job={{ ...waitingJob, status: 'completed' }} onCancel={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
   });
 
   it('closes the heading gap of the confirm dialog title', async () => {
     auth.role = 'operator';
-    render(<JobCancelButton job={activeJob} onCancel={vi.fn()} />);
+    render(<JobCancelButton job={waitingJob} onCancel={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     const heading = screen.getByRole('heading', { name: 'Cancel Job' });
     expect(await winningDeclaration(heading.parentElement!.className, 'margin-bottom')).toBe('calc(0.25rem * 0)');

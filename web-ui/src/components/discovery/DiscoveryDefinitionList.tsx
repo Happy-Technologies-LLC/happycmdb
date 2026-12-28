@@ -19,7 +19,6 @@ import {
   Input,
   SectionHeading,
   Select,
-  Switch,
   type Column,
 } from '@happy-technologies/design-system';
 import { RequirePermission } from '@/components/common/RequirePermission';
@@ -37,8 +36,6 @@ interface DiscoveryDefinitionListProps {
   onCreateDefinition: (data: DiscoveryDefinitionInput) => Promise<void>;
   onUpdateDefinition: (id: string, data: Partial<DiscoveryDefinitionInput>) => Promise<void>;
   onDeleteDefinition: (id: string) => Promise<void>;
-  onRunDefinition: (id: string) => Promise<void>;
-  onToggleSchedule: (id: string, enabled: boolean) => Promise<void>;
 }
 
 const PROVIDERS: DiscoveryProvider[] = [
@@ -71,9 +68,7 @@ const formatDate = (dateString?: string) => {
   });
 };
 
-const getCronDescription = (cronExpression?: string): string => {
-  if (!cronExpression) return 'Not scheduled';
-
+const getCronDescription = (cronExpression: string): string => {
   const parts = cronExpression.split(' ');
   if (parts.length !== 5) return cronExpression;
 
@@ -133,8 +128,6 @@ export const DiscoveryDefinitionList: React.FC<DiscoveryDefinitionListProps> = (
   onCreateDefinition,
   onUpdateDefinition,
   onDeleteDefinition,
-  onRunDefinition,
-  onToggleSchedule,
 }) => {
   const canWrite = usePermission('write');
   const [search, setSearch] = useState('');
@@ -211,23 +204,17 @@ export const DiscoveryDefinitionList: React.FC<DiscoveryDefinitionListProps> = (
     },
     {
       header: 'Schedule',
-      render: (definition) => (
-        <div className="flex items-center gap-2">
-          {/* POST .../schedule/enable|disable need 'write' (discovery-definition.routes.ts); a viewer sees the state, not a toggle. */}
-          {canWrite ? (
-            <Switch
-              aria-label={`Schedule for ${definition.name}`}
-              checked={definition.schedule?.enabled || false}
-              onChange={(checked) => onToggleSchedule(definition.id, checked)}
-            />
-          ) : (
-            <Badge variant={definition.schedule?.enabled ? 'success' : 'neutral'}>
-              {definition.schedule?.enabled ? 'Scheduled' : 'Not running'}
-            </Badge>
-          )}
-          <span className="text-sm">{getCronDescription(definition.schedule?.cronExpression)}</span>
-        </div>
-      ),
+      // The server runs no definition and refuses both schedule routes (discovery-definition.routes.ts), so a stored
+      // cron expression is only ever shown, whatever the role.
+      render: (definition) =>
+        definition.schedule?.cronExpression ? (
+          <div>
+            <span className="text-sm">{getCronDescription(definition.schedule.cronExpression)}</span>
+            <p className="mt-0.5 text-xs text-[var(--hh-text-muted)]">Saved, not running</p>
+          </div>
+        ) : (
+          <span className="text-sm">Not scheduled</span>
+        ),
     },
     {
       header: 'Last Run',
@@ -252,13 +239,6 @@ export const DiscoveryDefinitionList: React.FC<DiscoveryDefinitionListProps> = (
       className: 'text-right',
       render: (definition) => (
         <div className="flex justify-end gap-1">
-          <IconButton
-            icon="play"
-            variant="ghost"
-            size="sm"
-            aria-label={`Run ${definition.name}`}
-            onClick={() => onRunDefinition(definition.id)}
-          />
           <IconButton
             icon="pencil-simple"
             variant="ghost"

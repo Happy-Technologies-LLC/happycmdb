@@ -117,7 +117,7 @@ describe('JobMonitor queries', () => {
 describe('JobMonitor write controls by role', () => {
   it('lets a viewer read the jobs and open details, with no Cancel', async () => {
     auth.role = 'viewer';
-    getJobs.mockResolvedValue(page([job()]));
+    getJobs.mockResolvedValue(page([job({ status: 'waiting' })]));
     mount();
 
     expect(await screen.findByText('scan-prod')).toBeInTheDocument();
@@ -125,8 +125,19 @@ describe('JobMonitor write controls by role', () => {
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
   });
 
-  it('lets an operator cancel an active job: the service gets the queue and job id', async () => {
+  it('offers an operator no Cancel on an active job, in the table or its details', async () => {
     getJobs.mockResolvedValue(page([job()]));
+    mount();
+    await screen.findByText('scan-prod');
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'View Details' }));
+    expect(screen.getByRole('dialog', { name: 'Job Details' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+  });
+
+  it('lets an operator cancel a waiting job: the service gets the queue and job id', async () => {
+    getJobs.mockResolvedValue(page([job({ status: 'waiting' })]));
     mount();
     await screen.findByText('scan-prod');
 

@@ -110,20 +110,58 @@ describe('DiscoveryJobList rows', () => {
     expect(within(table).getByText('Completed')).toBeVisible();
     expect(within(table).getByText('Failed')).toBeVisible();
     expect(within(table).getByText('Running')).toBeVisible();
-    expect(within(table).getByRole('progressbar', { name: 'Progress of job job-live' })).toBeVisible();
   });
 
-  it('expands a failed job to retry it, and a running job to cancel it, with the same service calls', async () => {
+  it('shows no progress bar or percentage, in a row, an expanded running job or its logs', async () => {
     renderList();
     await screen.findByRole('table', { name: 'Discovery jobs' });
 
-    fireEvent.click(screen.getByText('job-bad'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/jobs/discovery-ssh/job-bad/retry'));
-
     fireEvent.click(screen.getByText('job-live'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show Logs' }));
+
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.queryByText('Progress')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('%');
+  });
+
+  it.each([
+    ['job-bad', 'a failed job'],
+    ['job-live', 'a running job'],
+  ])('expands %s, %s, with no Retry and no Cancel', async (id) => {
+    renderList();
+    await screen.findByRole('table', { name: 'Discovery jobs' });
+
+    fireEvent.click(screen.getByText(id));
+    expect(await screen.findByRole('heading', { name: new RegExp(`Job ID: ${id}`) })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^(Retry|Cancel)$/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['nmap', 'waiting'],
+    ['ssh', 'delayed'],
+  ])('cancels a %s job that is %s through the same request', async (provider, state) => {
+    vi.mocked(apiClient.get).mockResolvedValue(answer([queued('job-queued', state, provider)]));
+    renderList();
+    await screen.findByRole('table', { name: 'Discovery jobs' });
+
+    fireEvent.click(screen.getByText('job-queued'));
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(apiClient.delete).toHaveBeenCalledWith('/discovery/jobs/job-live'));
+    await waitFor(() => expect(apiClient.delete).toHaveBeenCalledWith('/discovery/jobs/job-queued'));
+  });
+
+  it('lists the running jobs when the Running filter is chosen', async () => {
+    // The server knows a running job as `active` and matches nothing for a status it does not know.
+    vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
+      if (url.includes('status=active')) return answer([queued('job-live', 'active')]);
+      return answer(url.includes('status=') ? [] : [queued('job-done', 'completed')]);
+    });
+    renderList();
+    await screen.findByText('job-done');
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter by status' }), { target: { value: 'running' } });
+
+    const table = await screen.findByRole('table', { name: 'Discovery jobs' });
+    expect(await within(table).findByText('job-live')).toBeVisible();
   });
 
   it('filters re-query with the chosen provider and status', async () => {

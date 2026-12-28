@@ -20,29 +20,32 @@ const job = (over: Partial<DiscoveryJob> = {}): DiscoveryJob => ({
 });
 
 describe('DiscoveryJobStatus', () => {
-  it('shows the status as a text label and a labelled progress bar only while running', () => {
-    const { rerender } = render(<DiscoveryJobStatus job={job({ status: 'running', progress: 40 })} />);
+  it('shows the status as a text label, and no progress bar or percentage even while running', () => {
+    render(<DiscoveryJobStatus job={job({ status: 'running', progress: 40 })} />);
     expect(screen.getByText('Running')).toBeVisible();
-    expect(screen.getByRole('progressbar', { name: 'Progress of job job-1' })).toBeVisible();
-
-    rerender(<DiscoveryJobStatus job={job({ status: 'failed' })} />);
-    expect(screen.getByText('Failed')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Show Logs' }));
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.queryByText('Progress')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('%');
   });
 
-  it('offers Retry only on a failed job and Cancel only on a running one, and calls back with the job', () => {
-    const onRetry = vi.fn();
-    const onCancel = vi.fn();
-    const { rerender } = render(<DiscoveryJobStatus job={job({ status: 'failed' })} onRetry={onRetry} onCancel={onCancel} />);
-    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(onRetry).toHaveBeenCalledWith('job-1', 'ssh');
-
-    rerender(<DiscoveryJobStatus job={job({ status: 'running', progress: 10 })} onRetry={onRetry} onCancel={onCancel} />);
-    expect(screen.getByRole('progressbar', { name: 'Progress of job job-1' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(onCancel).toHaveBeenCalledWith('job-1');
+  it('offers Cancel, by id, only on a waiting NMAP or SSH job, and never Retry', () => {
+    const offered: string[] = [];
+    for (const status of ['pending', 'running', 'completed', 'failed'] as const) {
+      for (const provider of ['nmap', 'ssh', 'active-directory', 'snmp'] as const) {
+        const onCancel = vi.fn();
+        const view = render(<DiscoveryJobStatus job={job({ status, provider })} onCancel={onCancel} />);
+        expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+        const cancel = screen.queryByRole('button', { name: 'Cancel' });
+        if (cancel) {
+          fireEvent.click(cancel);
+          expect(onCancel).toHaveBeenCalledExactlyOnceWith('job-1');
+          offered.push(`${status} ${provider}`);
+        }
+        view.unmount();
+      }
+    }
+    expect(offered).toEqual(['pending nmap', 'pending ssh']);
   });
 
   it('shows a job error as an alert, and a count the server did not send as nothing rather than 0', () => {

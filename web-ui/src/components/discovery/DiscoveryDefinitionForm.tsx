@@ -33,8 +33,6 @@ interface DiscoveryDefinitionFormProps {
   definition?: DiscoveryDefinition;
   onSubmit: (data: DiscoveryDefinitionInput) => void;
   onCancel: () => void;
-  showAdHocAction?: boolean;
-  onAdHocRun?: (data: DiscoveryDefinitionInput) => void;
 }
 
 // Only TRUE network discovery protocols
@@ -61,8 +59,6 @@ export const DiscoveryDefinitionForm: React.FC<DiscoveryDefinitionFormProps> = (
   definition,
   onSubmit,
   onCancel,
-  showAdHocAction = false,
-  onAdHocRun,
 }) => {
   const isEditMode = !!definition;
   const { credentials } = useCredentials();
@@ -191,17 +187,6 @@ export const DiscoveryDefinitionForm: React.FC<DiscoveryDefinitionFormProps> = (
       ...buildFormData(),
       credentialId: provider === 'ssh' && finalCredentialId !== 'none' ? finalCredentialId : undefined,
     });
-  };
-
-  const handleAdHocRun = () => {
-    // HAP-774 L2: an ad-hoc run cannot carry a new credential; it must be saved first.
-    if (createSshCredential || !validateForm()) {
-      return;
-    }
-
-    if (onAdHocRun) {
-      onAdHocRun(buildFormData());
-    }
   };
 
   const handleCronChange = (newCron: string) => {
@@ -411,7 +396,7 @@ export const DiscoveryDefinitionForm: React.FC<DiscoveryDefinitionFormProps> = (
             checked={scheduleEnabled}
             onChange={setScheduleEnabled}
           />
-          {sectionHint('Run discovery automatically on a schedule')}
+          {sectionHint('Saved, not running')}
         </div>
 
         {scheduleEnabled && (
@@ -429,25 +414,10 @@ export const DiscoveryDefinitionForm: React.FC<DiscoveryDefinitionFormProps> = (
         <Button type="button" variant="outline" size="md" onClick={onCancel}>
           Cancel
         </Button>
-        {showAdHocAction && onAdHocRun && (
-          <Button
-            type="button"
-            variant="secondary"
-            size="md"
-            icon="play-circle"
-            onClick={handleAdHocRun}
-            disabled={createSshCredential}
-          >
-            Run Once
-          </Button>
-        )}
-        {showAdHocAction && onAdHocRun && createSshCredential && (
-          <p className="self-center text-xs text-[var(--hh-text-muted)]">Save the credential first to run once</p>
-        )}
-        {/* POST/PUT /discovery/definitions need write; Run Once (platform-admin /jobs) stays visible */}
+        {/* POST/PUT /discovery/definitions need write */}
         <RequirePermission permission="write">
-          <Button type="submit" size="md" icon={showAdHocAction ? 'floppy-disk' : undefined}>
-            {showAdHocAction ? 'Save & Run' : isEditMode ? 'Update Definition' : 'Create Definition'}
+          <Button type="submit" size="md">
+            {isEditMode ? 'Update Definition' : 'Create Definition'}
           </Button>
         </RequirePermission>
       </div>

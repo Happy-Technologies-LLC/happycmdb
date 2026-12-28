@@ -64,8 +64,8 @@ const posted = (path: string): Posted | undefined =>
   (request.post.mock.calls as [string, Posted][]).find(([p]) => p === path)?.[1];
 
 // The password goes in first so that on base, the inline config field logs it before the new fields are missing.
-function renderSsh(password?: string, adHoc?: (data: DiscoveryDefinitionInput) => void): void {
-  render(<DiscoveryDefinitionForm onSubmit={submitToService} onCancel={vi.fn()} showAdHocAction={!!adHoc} onAdHocRun={adHoc} />);
+function renderSsh(password?: string): void {
+  render(<DiscoveryDefinitionForm onSubmit={submitToService} onCancel={vi.fn()} />);
   pick(/^provider/i, 'SSH');
   type(/^name/i, 'web hosts');
   type(/target hosts/i, 'host1.example.com\n192.0.2.10');
@@ -167,28 +167,6 @@ describe('HAP-774 S7 SSH discovery form', () => {
     for (const file of ['components/discovery/DiscoveryConfigForm.tsx', 'components/discovery/DiscoveryDefinitionForm.tsx', 'services/discovery.service.ts']) {
       expect(readFileSync(`${root}${file}`, 'utf8'), file).not.toMatch(/console\.\w+\(/);
     }
-  });
-
-  it('(g) Run Once is disabled while creating a new SSH credential and sends nothing', () => {
-    const onAdHocRun = vi.fn();
-    renderSsh(`${MARKER}-pw`, onAdHocRun);
-    const runOnce = screen.getByRole('button', { name: /run once/i });
-    expect(runOnce).toBeDisabled();
-    expect(screen.getByText('Save the credential first to run once')).toBeInTheDocument();
-    fireEvent.click(runOnce);
-    expect(onAdHocRun).not.toHaveBeenCalled();
-    expect(request.post).not.toHaveBeenCalled();
-    expect(document.body.textContent).not.toContain(MARKER);
-  });
-
-  it('(h) Run Once stays enabled with an existing SSH credential', () => {
-    saved.push({ id: 'cred-9', name: 'ops', protocol: 'ssh_key' });
-    const onAdHocRun = vi.fn();
-    renderSsh(undefined, onAdHocRun);
-    pick(/^ssh credential/i, 'ops');
-    fireEvent.click(screen.getByRole('button', { name: /run once/i }));
-    expect(onAdHocRun).toHaveBeenCalledWith(expect.objectContaining({ credentialId: 'cred-9' }));
-    expect(screen.queryByText('Save the credential first to run once')).toBeNull();
   });
 
   it.each([['0', false], ['1', true], ['65535', true], ['65536', false]])('(i) port %s accepted: %s', async (port, ok) => {

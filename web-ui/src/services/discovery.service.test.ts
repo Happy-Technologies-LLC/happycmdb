@@ -40,6 +40,19 @@ describe('discoveryService', () => {
     expect(request.get).toHaveBeenCalledWith('/jobs/discovery?provider=nmap', { sideRead: true });
   });
 
+  it.each([
+    ['running', 'active'],
+    ['pending', 'pending'],
+    ['completed', 'completed'],
+    ['failed', 'failed'],
+  ] as const)('asks the server for %s jobs as status=%s', async (status, sent) => {
+    request.get.mockResolvedValue({ data: { data: [], pagination: { total: 0, page: 1, limit: 10, totalPages: 0 } } });
+
+    await discoveryService.getJobs({ status });
+
+    expect(request.get).toHaveBeenCalledWith(`/jobs/discovery?status=${sent}`, { sideRead: true });
+  });
+
   it('keeps the CI count each listed job reports, a 0 included, and leaves a null one unknown', async () => {
     const job = { provider: 'nmap', status: 'completed', createdAt: 1000 };
     request.get.mockResolvedValue({

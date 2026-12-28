@@ -103,16 +103,22 @@ describe('JobDetail', () => {
     expect(onRetry).toHaveBeenCalledExactlyOnceWith('job-42');
   });
 
-  it('lets an operator cancel an active job, and a viewer not', async () => {
-    const active = { ...failedJob, status: 'active' as const, failedReason: undefined };
+  it.each(['active', 'completed', 'failed'] as const)('offers an operator no Cancel on a %s job', (status) => {
+    auth.role = 'operator';
+    renderDetail({ ...failedJob, status });
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+  });
+
+  it('lets an operator cancel a waiting job, and a viewer not', async () => {
+    const waiting = { ...failedJob, status: 'waiting' as const, failedReason: undefined };
     auth.role = 'viewer';
-    const first = renderDetail(active);
+    const first = renderDetail(waiting);
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     first.unmount();
 
     auth.role = 'operator';
     const onCancel = vi.fn().mockResolvedValue(undefined);
-    renderDetail(active, { onCancel });
+    renderDetail(waiting, { onCancel });
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await userEvent.click(screen.getByRole('button', { name: 'Yes, Cancel Job' }));
     expect(onCancel).toHaveBeenCalledExactlyOnceWith('job-42');

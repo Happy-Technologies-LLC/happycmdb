@@ -30,12 +30,14 @@ import {
 import { useToast } from '@/contexts/ToastContext';
 import { formatProtocol } from '@/lib/credential-display';
 import { logClientError } from '@/utils/logger';
+import { useDateFormatter } from '../lib/format-date';
 
 // The DS Dialog is a narrow panel (max-w-md); the credential form and detail need the wide one. Its body scrolls, the panel does not.
 const DIALOG_WIDE = 'max-w-3xl!';
 const DIALOG_BODY = 'max-h-[85vh] overflow-y-auto p-6';
 
 export const Credentials: React.FC = () => {
+  const dates = useDateFormatter();
   const { showToast } = useToast();
   const [credentials, setCredentials] = useState<UnifiedCredentialSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -216,7 +218,7 @@ export const Credentials: React.FC = () => {
   const formatDate = (date?: string | Date) => {
     const dateObj = date ? new Date(date) : null;
     if (!dateObj || Number.isNaN(dateObj.getTime())) return '-';
-    return dateObj.toLocaleDateString('en-US', {
+    return dates.date(dateObj, 'en-US', {
       year: 'numeric',
       month: 'short',
       day: 'numeric',

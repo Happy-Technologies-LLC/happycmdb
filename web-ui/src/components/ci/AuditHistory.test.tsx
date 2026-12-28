@@ -3,9 +3,10 @@
 // HAP-1918 (UX-4b S4b): the CI audit history on the design system, against a played server (real service and hook).
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AxiosError, type InternalAxiosRequestConfig } from 'axios';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { usePreferencesStore } from '../../stores/usePreferencesStore';
 
 type Reply = { status: number; body: unknown } | 'pending' | (() => { status: number; body: unknown });
 const world: { audit: Reply } = { audit: { status: 200, body: { success: true, data: [] } } };
@@ -66,7 +67,10 @@ const actions = () =>
   articles().map((a) => within(a).getByText(/^(Created|Updated|Deleted|Relationship (Added|Removed)|Discovery Update)$/).textContent);
 
 beforeEach(() => serve([]));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  usePreferencesStore.getState().clear();
+});
 
 describe('AuditHistory', () => {
   it('says it is loading while the read is pending', async () => {
@@ -190,5 +194,15 @@ describe('AuditHistory', () => {
     expect(value).toHaveClass('truncate');
     await user.click(screen.getByRole('button', { name: 'Expand' }));
     expect(value).not.toHaveClass('truncate');
+  });
+
+  it('writes an entry\'s time in the stored zone and date format, also when they arrive after the row', async () => {
+    serve([entry('a1', { timestamp: '2026-03-01T23:30:00Z' })]);
+    mount();
+    const row = await screen.findByRole('article');
+
+    act(() => usePreferencesStore.getState().load({ timezone: 'Europe/Paris', dateFormat: 'YYYY-MM-DD' }));
+
+    expect(within(row).getByText('2026-03-02 00:30:00')).toBeInTheDocument();
   });
 });

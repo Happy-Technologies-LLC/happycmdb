@@ -6,6 +6,7 @@ import { join, relative } from 'node:path';
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 
 // Built at runtime from neutral parts so no fixture looks like a real value.
 const MARK = ['hap', String(1210), 'mark'].join('-');
@@ -28,6 +29,7 @@ const FIELDS = [/secret access key/i, /client secret/i, /service account credent
 const spies: MockInstance[] = [];
 beforeEach(() => {
   vi.clearAllMocks();
+  request.get.mockResolvedValue({ data: { success: true, data: { config: {}, has_credentials: false } } });
   request.post.mockResolvedValue({ data: {} });
   request.put.mockResolvedValue({ data: {} });
   for (const level of ['log', 'info', 'debug', 'warn', 'error'] as const) {
@@ -46,25 +48,29 @@ afterEach(() => {
 });
 
 // Closed Radix content is unmounted, so every section is opened before its fields are typed into.
-function renderFilled(): void {
-  render(<DiscoverySettings />);
+async function renderFilled(): Promise<void> {
+  render(<MemoryRouter><DiscoverySettings /></MemoryRouter>);
   for (const name of SECTIONS) {
     fireEvent.click(screen.getByRole('button', { name }));
   }
+  // The fields open once each provider's stored settings have been read.
+  await waitFor(() => {
+    for (const label of FIELDS) expect(screen.getByLabelText(label)).toBeEnabled();
+  });
   for (const [i, label] of FIELDS.entries()) {
     fireEvent.change(screen.getByLabelText(label), { target: { value: MARKS[i] } });
   }
 }
 
 describe('DiscoverySettings secret send (HAP-1210 S1)', () => {
-  it('(a) offers no connection test once every provider secret is typed', () => {
-    renderFilled();
+  it('(a) offers no connection test once every provider secret is typed', async () => {
+    await renderFilled();
     expect(screen.queryAllByRole('button', { name: /test connection/i })).toEqual([]);
     expect(screen.queryAllByText(/test connection/i)).toEqual([]);
   });
 
   it('(b) no button posts to the test-connection route; Save still sends its PUT', async () => {
-    renderFilled();
+    await renderFilled();
     // Section triggers carry aria-expanded; clicking them would unmount the content, so skip them.
     const actions = screen.getAllByRole('button').filter((button) => !button.hasAttribute('aria-expanded'));
     for (const button of actions) {
@@ -72,7 +78,8 @@ describe('DiscoverySettings secret send (HAP-1210 S1)', () => {
     }
     await waitFor(() => expect(request.put).toHaveBeenCalledTimes(4));
     const others = { get: request.get.mock.calls, post: request.post.mock.calls, delete: request.delete.mock.calls };
-    expect(others).toEqual({ get: [], post: [], delete: [] });
+    const reads = ['aws', 'azure', 'gcp', 'ssh'].map((provider) => [`/settings/discovery/${provider}`]);
+    expect(others).toEqual({ get: reads, post: [], delete: [] });
     expect(actions.map((button) => button.textContent?.trim())).toEqual(['Save', 'Save', 'Save', 'Save']);
     const puts = request.put.mock.calls as [string, unknown][];
     expect(puts.map(([path]) => path)).toEqual(

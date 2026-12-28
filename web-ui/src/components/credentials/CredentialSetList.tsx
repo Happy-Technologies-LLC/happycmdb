@@ -25,8 +25,10 @@ import {
 import { useToast } from '@/contexts/ToastContext';
 import { formatProtocol, formatScope, formatLabel } from '@/lib/credential-display';
 import { logClientError } from '@/utils/logger';
+import { useDateFormatter } from '../../lib/format-date';
 
 export const CredentialSetList: React.FC = () => {
+  const dates = useDateFormatter();
   const { showToast } = useToast();
   const [sets, setSets] = useState<CredentialSetSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -117,7 +119,7 @@ export const CredentialSetList: React.FC = () => {
 
   const formatDate = (dateString: Date) => {
     const date = new Date(dateString);
-    return date.toLocaleDateString('en-US', {
+    return dates.date(date, 'en-US', {
       year: 'numeric',
       month: 'short',
       day: 'numeric',

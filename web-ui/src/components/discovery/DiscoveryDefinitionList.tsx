@@ -24,6 +24,7 @@ import {
 import { RequirePermission } from '@/components/common/RequirePermission';
 import { usePermission } from '@/hooks/usePermission';
 import DiscoveryDefinitionForm from './DiscoveryDefinitionForm';
+import { useDateFormatter } from '../../lib/format-date';
 
 interface DiscoveryDefinitionListProps {
   definitions: DiscoveryDefinition[];
@@ -55,18 +56,6 @@ const STATUS_FILTER_OPTIONS = [
   { value: 'active', label: 'Active' },
   { value: 'inactive', label: 'Inactive' },
 ];
-
-const formatDate = (dateString?: string) => {
-  if (!dateString) return 'Never';
-  const date = new Date(dateString);
-  return date.toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-};
 
 const getCronDescription = (cronExpression: string): string => {
   const parts = cronExpression.split(' ');
@@ -129,6 +118,17 @@ export const DiscoveryDefinitionList: React.FC<DiscoveryDefinitionListProps> = (
   onUpdateDefinition,
   onDeleteDefinition,
 }) => {
+  const dates = useDateFormatter();
+  const formatDate = (dateString?: string) =>
+    dateString
+      ? dates.date(dateString, 'en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+      : 'Never';
   const canWrite = usePermission('write');
   const [search, setSearch] = useState('');
   const [filterProvider, setFilterProvider] = useState<DiscoveryProvider | 'all'>('all');

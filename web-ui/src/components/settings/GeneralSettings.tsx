@@ -6,17 +6,15 @@
  * Language, timezone, and date format preferences
  */
 
-import React, { useState } from 'react';
-import { useForm, Controller } from 'react-hook-form';
+import React, { useEffect, useState } from 'react';
 import { Banner, Button, SectionHeading, Select } from '@happy-technologies/design-system';
 import { apiClient } from '../../services/api';
+import { DEFAULT_PAGES, parsePreferences, usePreferencesStore, type GeneralPreferences } from '../../stores/usePreferencesStore';
 
-interface GeneralSettingsData {
-  language: string;
-  timezone: string;
-  dateFormat: string;
-  defaultPage: string;
-}
+type Field = 'timezone' | 'dateFormat' | 'defaultPage';
+
+/** Shown when no zone or format is stored; never sent to the server. */
+const BROWSER_DEFAULT = 'browser-default';
 
 const timezones = [
   'America/New_York',
@@ -33,48 +31,80 @@ const timezones = [
   'Australia/Sydney',
   'UTC',
 ];
-const timezoneOptions = timezones.map((value) => ({ value, label: value }));
+const dateFormats = ['MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD', 'DD.MM.YYYY'];
 
-const languageOptions = [
-  { value: 'en', label: 'English' },
-  { value: 'es', label: 'Spanish' },
-  { value: 'fr', label: 'French' },
-  { value: 'de', label: 'German' },
-  { value: 'ja', label: 'Japanese' },
-  { value: 'zh', label: 'Chinese' },
-];
-const dateFormatOptions = ['MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD', 'DD.MM.YYYY'].map((value) => ({
-  value,
-  label: value,
-}));
+// English is the only translation the app ships, so a stored es/fr/de/ja/zh shows as English.
+const languageOptions = [{ value: 'en', label: 'English' }];
 const defaultPageOptions = [
-  { value: '/dashboard', label: 'Dashboard' },
+  { value: '/', label: 'Dashboard' },
   { value: '/cis', label: 'Configuration Items' },
   { value: '/?view=graph', label: 'Estate graph' },
   { value: '/discovery', label: 'Discovery' },
   { value: '/jobs', label: 'Jobs' },
 ];
 
+const storedText = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined);
+
+/** Browser default, the listed values, and a stored value that is not listed, so it shows and survives a save. */
+const optionalOptions = (listed: string[], stored: unknown) => {
+  const current = storedText(stored);
+  const values = current && !listed.includes(current) ? [...listed, current] : listed;
+  return [{ value: BROWSER_DEFAULT, label: 'Browser default' }, ...values.map((value) => ({ value, label: value }))];
+};
+
 export const GeneralSettings: React.FC = () => {
+  // null until the read succeeds: saving before then would overwrite settings this form never showed.
+  const [stored, setStored] = useState<GeneralPreferences | null>(null);
+  // Only what the user changed; everything else is shown, and sent back, as stored.
+  const [edits, setEdits] = useState<Partial<Record<Field, string>>>({});
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const { control, handleSubmit } = useForm<GeneralSettingsData>({
-    defaultValues: {
-      language: 'en',
-      timezone: 'UTC',
-      dateFormat: 'MM/DD/YYYY',
-      defaultPage: '/dashboard',
-    },
-  });
+  useEffect(() => {
+    let active = true;
+    const read = async () => {
+      try {
+        const response = await apiClient.get('/settings');
+        const settings = parsePreferences(response.data?.data);
+        if (active) setStored(settings);
+      } catch (error: any) {
+        if (active) setLoadError(error.response?.data?.message || 'Failed to load settings');
+      }
+    };
+    read();
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  const onSubmit = async (data: GeneralSettingsData) => {
+  const storedPage = storedText(stored?.defaultPage);
+  const shown = {
+    timezone: edits.timezone ?? storedText(stored?.timezone) ?? BROWSER_DEFAULT,
+    dateFormat: edits.dateFormat ?? storedText(stored?.dateFormat) ?? BROWSER_DEFAULT,
+    defaultPage: edits.defaultPage ?? (storedPage && DEFAULT_PAGES.includes(storedPage) ? storedPage : '/'),
+  };
+  const edit = (field: Field) => (value: string) => setEdits((current) => ({ ...current, [field]: value }));
+  const disabled = stored === null || isLoading;
+
+  const onSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (stored === null) return;
     setIsLoading(true);
     setErrorMessage(null);
 
+    const body: GeneralPreferences = { language: 'en', defaultPage: '/', ...stored, ...edits };
+    if (shown.timezone === BROWSER_DEFAULT) delete body.timezone;
+    if (shown.dateFormat === BROWSER_DEFAULT) delete body.dateFormat;
+    const { session } = usePreferencesStore.getState();
+
     try {
-      await apiClient.put('/settings', data);
+      const response = await apiClient.put('/settings', body);
+      const saved = parsePreferences(response.data?.data);
+      setStored(saved);
+      setEdits({});
+      usePreferencesStore.getState().save(saved, session);
       setSuccessMessage('Settings saved successfully');
       setTimeout(() => setSuccessMessage(null), 3000);
     } catch (error: any) {
@@ -100,72 +130,50 @@ export const GeneralSettings: React.FC = () => {
         </Banner>
       )}
 
+      {loadError && <Banner tone="danger" icon="warning-circle">{loadError}</Banner>}
       {errorMessage && <Banner tone="danger" icon="warning-circle">{errorMessage}</Banner>}
 
-      <form onSubmit={handleSubmit(onSubmit)} className="max-w-2xl space-y-6">
+      <form onSubmit={onSubmit} className="max-w-2xl space-y-6">
         <div className="space-y-4">
-          <Controller
-            name="language"
-            control={control}
-            render={({ field }) => (
-              <Select
-                id="language"
-                size="sm"
-                label="Language"
-                value={field.value}
-                onChange={field.onChange}
-                options={languageOptions}
-              />
-            )}
+          <Select
+            id="language"
+            size="sm"
+            label="Language"
+            value="en"
+            onChange={() => undefined}
+            options={languageOptions}
+            disabled={disabled}
           />
-
-          <Controller
-            name="timezone"
-            control={control}
-            render={({ field }) => (
-              <Select
-                id="timezone"
-                size="sm"
-                label="Timezone"
-                value={field.value}
-                onChange={field.onChange}
-                options={timezoneOptions}
-              />
-            )}
+          <Select
+            id="timezone"
+            size="sm"
+            label="Timezone"
+            value={shown.timezone}
+            onChange={edit('timezone')}
+            options={optionalOptions(timezones, stored?.timezone)}
+            disabled={disabled}
           />
-
-          <Controller
-            name="dateFormat"
-            control={control}
-            render={({ field }) => (
-              <Select
-                id="date-format"
-                size="sm"
-                label="Date Format"
-                value={field.value}
-                onChange={field.onChange}
-                options={dateFormatOptions}
-              />
-            )}
+          <Select
+            id="date-format"
+            size="sm"
+            label="Date Format"
+            value={shown.dateFormat}
+            onChange={edit('dateFormat')}
+            options={optionalOptions(dateFormats, stored?.dateFormat)}
+            disabled={disabled}
           />
-
-          <Controller
-            name="defaultPage"
-            control={control}
-            render={({ field }) => (
-              <Select
-                id="default-page"
-                size="sm"
-                label="Default Page"
-                value={field.value}
-                onChange={field.onChange}
-                options={defaultPageOptions}
-              />
-            )}
+          <Select
+            id="default-page"
+            size="sm"
+            label="Default Page"
+            value={shown.defaultPage}
+            onChange={edit('defaultPage')}
+            options={defaultPageOptions}
+            disabled={disabled}
           />
         </div>
 
-        <Button type="submit" disabled={isLoading}>
+        <Button type="submit" disabled={disabled}>
           {isLoading ? 'Saving...' : 'Save Settings'}
         </Button>
       </form>

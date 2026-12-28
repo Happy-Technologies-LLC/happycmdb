@@ -7,6 +7,7 @@
 
 import { queryOptions } from '@tanstack/react-query';
 import { apiClient } from '../lib/api-client';
+import type { DateFormatter } from '../lib/format-date';
 
 interface PublicConfig {
   id: string;
@@ -170,9 +171,9 @@ export function runStatusDisplay(status: string) {
 export const UNKNOWN_VALUE = '—';
 
 /** Locale date-time for a supplied, valid timestamp; otherwise "—". Never substitutes "now". */
-export function formatRunTimestamp(value: string | null | undefined): string {
+export function formatRunTimestamp(value: string | null | undefined, dates: DateFormatter): string {
   if (!value || Number.isNaN(Date.parse(value))) return UNKNOWN_VALUE;
-  return new Date(value).toLocaleString();
+  return dates.dateTime(value);
 }
 
 /** Actual counts only (0 stays "0"); absent or non-numeric stays "—". */

@@ -4,16 +4,18 @@
 import type React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, act, within, type RenderResult } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './AuthContext';
 import * as api from '@services/api';
 import { mockApiHandlers } from '@/tests/mocks/handlers';
 import { removeToken, setToken } from '../utils/token';
+import { usePreferencesStore } from '../stores/usePreferencesStore';
 import type { User } from '../types';
 
 // Mock the api module
 vi.mock('@services/api', () => ({
+  apiClient: { get: vi.fn() },
   api: {
     login: vi.fn(),
     getCurrentUser: vi.fn(),
@@ -178,5 +180,151 @@ describe('AuthContext session (HAP-1211 H2: in-memory access token, refresh cook
 
     await waitFor(() => expect(signedIn(tabB)).toBe('false'));
     expect(api.api.logout).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AuthContext preferences (HAP-4196)', () => {
+  const answer = (settings: object) => ({ data: { success: true, data: settings } });
+  const held = () => Promise.withResolvers<unknown>();
+  const settings = () => usePreferencesStore.getState().settings;
+
+  const Probe: React.FC = () => {
+    const { isAuthenticated, login, logout } = useAuth();
+    const { pathname, search } = useLocation();
+    return (
+      <div>
+        <span data-testid="isAuthenticated">{String(isAuthenticated)}</span>
+        <span data-testid="path">{pathname + search}</span>
+        <button onClick={() => void login({ username: 'b', password: 'fake-password' })}>login</button>
+        <button onClick={() => void logout()}>logout</button>
+      </div>
+    );
+  };
+  const renderAt = (path: string) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={[path]}>
+          <AuthProvider>
+            <Probe />
+          </AuthProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+  const signedIn = () => screen.getByTestId('isAuthenticated').textContent;
+  const click = (name: string) => act(async () => screen.getByText(name).click());
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    removeToken();
+    usePreferencesStore.getState().clear();
+    vi.mocked(api.api.refresh).mockReset().mockImplementation(async () => { setToken(createToken(3600)); });
+    vi.mocked(api.api.getCurrentUser).mockResolvedValue(user);
+    vi.mocked(api.api.login).mockResolvedValue({ access_token: createToken(3600) } as never);
+    vi.mocked(api.api.logout).mockResolvedValue(undefined);
+  });
+
+  it('a restored session is published before its preferences answer, stays on its page, and then holds them', async () => {
+    const read = held();
+    vi.mocked(api.apiClient.get).mockReturnValue(read.promise as never);
+    renderAt('/cis');
+
+    await waitFor(() => expect(signedIn()).toBe('true'));
+    expect(api.apiClient.get).toHaveBeenCalledExactlyOnceWith('/settings');
+    expect(settings()).toBeNull();
+
+    await act(async () => read.resolve(answer({ defaultPage: '/jobs', timezone: 'Europe/Paris' })));
+
+    expect(settings()).toEqual({ defaultPage: '/jobs', timezone: 'Europe/Paris' });
+    expect(screen.getByTestId('path').textContent).toBe('/cis');
+  });
+
+  it('a save that lands while the read is in flight is not overwritten by the older answer', async () => {
+    const read = held();
+    vi.mocked(api.apiClient.get).mockReturnValue(read.promise as never);
+    renderAt('/');
+    await waitFor(() => expect(api.apiClient.get).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      const store = usePreferencesStore.getState();
+      store.save({ timezone: 'Asia/Tokyo' }, store.session);
+    });
+    await act(async () => read.resolve(answer({ timezone: 'Europe/Paris' })));
+
+    expect(settings()).toEqual({ timezone: 'Asia/Tokyo' });
+  });
+
+  it('signing out clears the preferences', async () => {
+    vi.mocked(api.apiClient.get).mockResolvedValue(answer({ timezone: 'Europe/Paris' }));
+    renderAt('/');
+    await waitFor(() => expect(settings()).toEqual({ timezone: 'Europe/Paris' }));
+
+    await click('logout');
+
+    expect(settings()).toBeNull();
+  });
+
+  it('a sign-in over a session drops its preferences, even when the new read fails', async () => {
+    vi.mocked(api.apiClient.get).mockResolvedValueOnce(answer({ timezone: 'Europe/Paris' }));
+    renderAt('/');
+    await waitFor(() => expect(settings()).toEqual({ timezone: 'Europe/Paris' }));
+
+    vi.mocked(api.apiClient.get).mockRejectedValue(new Error('offline'));
+    await click('login');
+
+    expect(signedIn()).toBe('true');
+    expect(settings()).toBeNull();
+  });
+
+  it('a read answered after sign-out is discarded', async () => {
+    const read = held();
+    vi.mocked(api.apiClient.get).mockReturnValue(read.promise as never);
+    renderAt('/');
+    await waitFor(() => expect(api.apiClient.get).toHaveBeenCalledTimes(1));
+
+    await click('logout');
+    await act(async () => read.resolve(answer({ timezone: 'Europe/Paris' })));
+
+    expect(settings()).toBeNull();
+  });
+
+  it('a late answer for an earlier user does not replace the next user\'s preferences', async () => {
+    const first = held();
+    vi.mocked(api.apiClient.get)
+      .mockReturnValueOnce(first.promise as never)
+      .mockResolvedValue(answer({ timezone: 'Asia/Tokyo' }));
+    renderAt('/');
+    await waitFor(() => expect(api.apiClient.get).toHaveBeenCalledTimes(1));
+
+    await click('logout');
+    await click('login');
+    expect(settings()).toEqual({ timezone: 'Asia/Tokyo' });
+    await act(async () => first.resolve(answer({ timezone: 'Europe/Paris' })));
+
+    expect(settings()).toEqual({ timezone: 'Asia/Tokyo' });
+  });
+
+  it('a logout heard from another tab while the sign-in read is in flight publishes nothing and stays on /login', async () => {
+    vi.mocked(api.api.refresh).mockReset().mockRejectedValue(new Error('no session'));
+    const read = held();
+    vi.mocked(api.apiClient.get).mockReturnValue(read.promise as never);
+    renderAt('/login');
+    await click('login');
+    await waitFor(() => expect(api.apiClient.get).toHaveBeenCalledTimes(1));
+
+    const otherTab = new BroadcastChannel('cmdb-auth');
+    const delivered = new BroadcastChannel('cmdb-auth');
+    try {
+      const heard = new Promise<void>((resolve) => { delivered.onmessage = () => resolve(); });
+      otherTab.postMessage('logout');
+      await act(() => heard);
+      await act(async () => read.resolve(answer({ defaultPage: '/jobs' })));
+
+      expect(signedIn()).toBe('false');
+      expect(screen.getByTestId('path').textContent).toBe('/login');
+      expect(settings()).toBeNull();
+    } finally {
+      otherTab.close();
+      delivered.close();
+    }
   });
 });

@@ -30,6 +30,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { forbiddenReason } from '@/lib/forbidden';
 import { formatDistanceToNow, format } from 'date-fns';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import { useDateFormatter } from '../../lib/format-date';
 
 type TabValue = 'overview' | 'resources' | 'runs' | 'metrics';
 
@@ -65,6 +66,7 @@ function refusalReason(error: unknown): string | null {
 const MUTED = 'text-[var(--hh-text-muted)]';
 
 export default function ConnectorConfigDetail() {
+  const dates = useDateFormatter();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { showToast } = useToast();
@@ -188,7 +190,7 @@ export default function ConnectorConfigDetail() {
       header: 'Started',
       render: (row: ConnectorRun) => (
         <div>
-          <div className="text-sm">{format(new Date(row.startedAt as string | number | Date), 'MMM d, HH:mm')}</div>
+          <div className="text-sm">{dates.pattern(row.startedAt as string | number | Date, 'MMM d, HH:mm')}</div>
           <div className={`text-xs ${MUTED}`}>
             {formatDistanceToNow(new Date(row.startedAt as string | number | Date), { addSuffix: true })}
           </div>
@@ -409,13 +411,13 @@ export default function ConnectorConfigDetail() {
               <div>
                 <div className={labelClass}>Created</div>
                 <div className="text-sm font-medium">
-                  {format(new Date(config.createdAt as string | number | Date), 'MMM d, yyyy')}
+                  {dates.pattern(config.createdAt as string | number | Date, 'MMM d, yyyy')}
                 </div>
               </div>
               <div>
                 <div className={labelClass}>Updated</div>
                 <div className="text-sm font-medium">
-                  {format(new Date(config.updatedAt as string | number | Date), 'MMM d, yyyy')}
+                  {dates.pattern(config.updatedAt as string | number | Date, 'MMM d, yyyy')}
                 </div>
               </div>
             </div>

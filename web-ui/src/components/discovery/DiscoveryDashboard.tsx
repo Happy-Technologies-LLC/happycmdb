@@ -4,6 +4,7 @@ import { DiscoveryJob, JobStatus } from '../../services/discovery.service';
 import { useNavigate } from 'react-router-dom';
 import { Badge, Card, DataTable, SectionHeading, type BadgeVariant, type Column } from '@happy-technologies/design-system';
 import { QueryState } from '@/components/estate/SurfaceState';
+import { useDateFormatter } from '../../lib/format-date';
 
 const STATUS_CONFIG: Record<JobStatus, { variant: BadgeVariant; label: string }> = {
   pending: { variant: 'neutral', label: 'Pending' },
@@ -14,6 +15,7 @@ const STATUS_CONFIG: Record<JobStatus, { variant: BadgeVariant; label: string }>
 };
 
 export const DiscoveryDashboard: React.FC = () => {
+  const dates = useDateFormatter();
   const navigate = useNavigate();
   const { jobs, loading, error, loadJobs } = useDiscoveryJobs({ limit: 5, sortBy: 'createdAt', sortOrder: 'desc' }, false);
 
@@ -30,7 +32,7 @@ export const DiscoveryDashboard: React.FC = () => {
     },
     // A job that reports no count shows a dash, not a zero.
     { header: 'CIs Discovered', className: 'text-right', render: (job) => job.discoveredCIs ?? '\u2013' },
-    { header: 'Created', render: (job) => new Date(job.createdAt).toLocaleString() },
+    { header: 'Created', render: (job) => dates.dateTime(job.createdAt) },
   ];
 
   return (

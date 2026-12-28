@@ -74,10 +74,25 @@ describe('JobRetryButton', () => {
     expect(onRetry).not.toHaveBeenCalled();
   });
 
-  it('is disabled once the job has used every attempt', () => {
+  it('is disabled once the job has used every attempt, and says why in text', () => {
     auth.role = 'operator';
     render(<JobRetryButton job={{ ...failedJob, attempts: 3 }} onRetry={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled();
+    expect(screen.getByText(/used all its attempts .* hold credentials, so it cannot be retried/)).toBeVisible();
+  });
+
+  it('gives a viewer the same reason for an exhausted job, with no control', () => {
+    auth.role = 'viewer';
+    render(<JobRetryButton job={{ ...failedJob, attempts: 3 }} onRetry={vi.fn()} />);
+    expect(screen.getByText(/cannot be retried/)).toBeVisible();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('says nothing about attempts while the job has one left', () => {
+    auth.role = 'operator';
+    render(<JobRetryButton job={{ ...failedJob, attempts: 2 }} onRetry={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+    expect(screen.queryByText(/cannot be retried/)).not.toBeInTheDocument();
   });
 
   it('closes the heading gap of the confirm dialog title', async () => {

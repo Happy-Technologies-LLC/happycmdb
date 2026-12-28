@@ -10,7 +10,6 @@ import {
   Card,
   Disclosure,
   FieldList,
-  ProgressBar,
   SectionHeading,
   Separator,
   type BadgeVariant,
@@ -18,9 +17,12 @@ import {
 
 interface DiscoveryJobStatusProps {
   job: DiscoveryJob;
-  onRetry?: (jobId: string, provider: DiscoveryProvider) => void;
   onCancel?: (jobId: string) => void;
 }
+
+// The server cancels only a job that is waiting (pending here), and refuses the Active Directory and SNMP queues
+// (discovery.controller.ts). It runs no discovery job, so there is nothing to retry.
+const CANCELLABLE_PROVIDERS: DiscoveryProvider[] = ['nmap', 'ssh'];
 
 const STATUS_CONFIG: Record<JobStatus, { variant: BadgeVariant; label: string }> = {
   pending: { variant: 'neutral', label: 'Pending' },
@@ -89,11 +91,7 @@ const redactCredentials = (config: Record<string, any>): Record<string, any> => 
   return redactObject(redacted);
 };
 
-export const DiscoveryJobStatus: React.FC<DiscoveryJobStatusProps> = ({
-  job,
-  onRetry,
-  onCancel,
-}) => {
+export const DiscoveryJobStatus: React.FC<DiscoveryJobStatusProps> = ({ job, onCancel }) => {
   const [logsExpanded, setLogsExpanded] = useState(false);
   const statusConfig = STATUS_CONFIG[job.status];
   const statusBadge = (
@@ -111,16 +109,6 @@ export const DiscoveryJobStatus: React.FC<DiscoveryJobStatusProps> = ({
         <p className="text-sm text-[var(--hh-text-muted)]">Provider: {job.provider.toUpperCase()}</p>
       </div>
 
-      {job.status === 'running' && (
-        <div>
-          <div className="mb-2 flex justify-between">
-            <span className="text-sm">Progress</span>
-            <span className="text-sm">{job.progress}%</span>
-          </div>
-          <ProgressBar value={job.progress} aria-label={`Progress of job ${job.id}`} />
-        </div>
-      )}
-
       <FieldList
         fields={[
           ['Discovered CIs', job.discoveredCIs ?? null],
@@ -135,18 +123,13 @@ export const DiscoveryJobStatus: React.FC<DiscoveryJobStatusProps> = ({
 
       <Separator />
 
-      <div className="flex flex-wrap gap-2">
-        {job.status === 'failed' && onRetry && (
-          <Button icon="arrows-clockwise" onClick={() => onRetry(job.id, job.provider)}>
-            Retry
-          </Button>
-        )}
-        {job.status === 'running' && onCancel && (
+      {job.status === 'pending' && CANCELLABLE_PROVIDERS.includes(job.provider) && onCancel && (
+        <div>
           <Button variant="danger" icon="x" onClick={() => onCancel(job.id)}>
             Cancel
           </Button>
-        )}
-      </div>
+        </div>
+      )}
 
       <Disclosure
         title={`${logsExpanded ? 'Hide' : 'Show'} Logs`}
@@ -160,7 +143,6 @@ export const DiscoveryJobStatus: React.FC<DiscoveryJobStatusProps> = ({
                 ['Job ID', <span key="id" className="hh-mono">{job.id}</span>],
                 ['Provider', job.provider.toUpperCase()],
                 ['Status', statusBadge],
-                ['Progress', `${job.progress}%`],
                 ['Discovered CIs', job.discoveredCIs ?? null],
                 ['Definition', job.definitionName],
                 ['Created At', formatDateTime(job.createdAt)],

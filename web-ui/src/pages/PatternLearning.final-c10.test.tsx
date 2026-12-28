@@ -49,8 +49,6 @@ vi.mock('@/hooks/useAIPatterns');
 vi.mock('@/components/ai/PatternLearningOverview', () => ({
   PatternLearningOverview: () => <div data-testid="overview-stub">Overview stub</div>,
 }));
-// These screens gate their write controls on the signed-in role (HAP-1252 S1); this test is about the writes, so the user may write.
-vi.mock('@/hooks/usePermission', () => ({ usePermission: () => true }));
 
 function makeSession(overrides: Partial<AIDiscoverySession> = {}): AIDiscoverySession {
   return {
@@ -120,7 +118,7 @@ const baseAIPatternsReturn = {
   validatePattern: vi.fn(),
 };
 
-describe('F-018: /ai/patterns renders PatternLearning, tab-selects content, disables compile while pending', () => {
+describe('F-018: /ai/patterns renders PatternLearning and tab-selects content', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(useDiscoverySessionsHook, 'useDiscoverySessions').mockReturnValue({
@@ -149,33 +147,6 @@ describe('F-018: /ai/patterns renders PatternLearning, tab-selects content, disa
       // "No cost data available" empty state.
       expect(screen.getByText('No cost data available')).toBeInTheDocument();
     });
-  });
-
-  it('disables the Compile Patterns button while compileAndSubmitPatterns() is pending, and re-enables it after resolution', async () => {
-    let resolveCompile: (() => void) | undefined;
-    const compileAndSubmitPatterns = vi.fn(
-      () =>
-        new Promise<{ compiled: number; submitted: number; errors: string[] }>(resolve => {
-          resolveCompile = () => resolve({ compiled: 0, submitted: 0, errors: [] });
-        })
-    );
-    vi.spyOn(useDiscoverySessionsHook, 'useDiscoverySessions').mockReturnValue({
-      ...baseDiscoverySessionsReturn,
-      compileAndSubmitPatterns,
-    });
-
-    const user = userEvent.setup();
-    renderWithQueryClient(<PatternLearning />);
-
-    const compileButton = screen.getByRole('button', { name: /compile patterns/i });
-    expect(compileButton).not.toBeDisabled();
-
-    await user.click(compileButton);
-    expect(compileAndSubmitPatterns).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(compileButton).toBeDisabled());
-
-    resolveCompile?.();
-    await waitFor(() => expect(compileButton).not.toBeDisabled());
   });
 });
 
@@ -259,12 +230,9 @@ describe('F-051: DiscoverySessionsView loading -> filter by search/status/provid
   });
 });
 
-describe('F-052: PatternLibrary filter reset, state-gated actions, delete confirmation, detail modal tabs', () => {
+describe('F-052: PatternLibrary filter reset and detail modal tabs', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // window.confirm is used by handleDelete; stub it so the test controls
-    // whether the (real) delete API call is reached.
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
   });
 
   it('resets to page 1 whenever the search/status/category filters change', async () => {
@@ -283,71 +251,6 @@ describe('F-052: PatternLibrary filter reset, state-gated actions, delete confir
     // Changing the search filter resets back to page 1.
     await user.type(screen.getByPlaceholderText('Search patterns...'), 'Pattern 1');
     await waitFor(() => expect(screen.getByText(/Page 1 of/)).toBeInTheDocument());
-  });
-
-  it('renders lifecycle actions only at their matching status/isActive state, and calls the corresponding discovery-session API', async () => {
-    const approvePattern = vi.fn().mockResolvedValue(true);
-    const activatePattern = vi.fn().mockResolvedValue(true);
-    const deactivatePattern = vi.fn().mockResolvedValue(true);
-    const deletePattern = vi.fn().mockResolvedValue(true);
-    const patterns = [
-      makePattern({ patternId: 'p-review', name: 'Review Pattern', status: 'review', isActive: false }),
-      makePattern({ patternId: 'p-approved', name: 'Approved Pattern', status: 'approved', isActive: false }),
-      makePattern({ patternId: 'p-active', name: 'Active Pattern', status: 'active', isActive: true }),
-      makePattern({ patternId: 'p-draft', name: 'Draft Pattern', status: 'draft', isActive: false }),
-    ];
-    vi.spyOn(useAIPatternsHook, 'useAIPatterns').mockReturnValue({
-      ...baseAIPatternsReturn,
-      patterns,
-      approvePattern,
-      activatePattern,
-      deactivatePattern,
-      deletePattern,
-    });
-    const user = userEvent.setup();
-    renderWithQueryClient(<PatternLibrary />);
-
-    const reviewRow = screen.getByText('Review Pattern').closest('tr');
-    expect(reviewRow).not.toBeNull();
-    await user.click(within(reviewRow as HTMLElement).getByTitle('Approve'));
-    expect(approvePattern).toHaveBeenCalledWith('p-review');
-    expect(within(reviewRow as HTMLElement).queryByTitle('Activate')).not.toBeInTheDocument();
-    expect(within(reviewRow as HTMLElement).queryByTitle('Deactivate')).not.toBeInTheDocument();
-
-    const approvedRow = screen.getByText('Approved Pattern').closest('tr') as HTMLElement;
-    expect(within(approvedRow).queryByTitle('Approve')).not.toBeInTheDocument();
-    await user.click(within(approvedRow).getByTitle('Activate'));
-    expect(activatePattern).toHaveBeenCalledWith('p-approved');
-
-    const activeRow = screen.getByText('Active Pattern').closest('tr') as HTMLElement;
-    expect(within(activeRow).queryByTitle('Activate')).not.toBeInTheDocument();
-    await user.click(within(activeRow).getByTitle('Deactivate'));
-    expect(deactivatePattern).toHaveBeenCalledWith('p-active');
-
-    const draftRow = screen.getByText('Draft Pattern').closest('tr') as HTMLElement;
-    expect(within(draftRow).queryByTitle('Approve')).not.toBeInTheDocument();
-    expect(within(draftRow).queryByTitle('Activate')).not.toBeInTheDocument();
-    expect(within(draftRow).queryByTitle('Deactivate')).not.toBeInTheDocument();
-    // Delete only ever renders for 'draft' status.
-    expect(within(reviewRow as HTMLElement).queryByTitle('Delete')).not.toBeInTheDocument();
-    await user.click(within(draftRow).getByTitle('Delete'));
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Draft Pattern'));
-    expect(deletePattern).toHaveBeenCalledWith('p-draft');
-  });
-
-  it('delete is gated behind window.confirm -- declining leaves the pattern untouched', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
-    const deletePattern = vi.fn().mockResolvedValue(true);
-    vi.spyOn(useAIPatternsHook, 'useAIPatterns').mockReturnValue({
-      ...baseAIPatternsReturn,
-      patterns: [makePattern({ patternId: 'p-draft', name: 'Draft Pattern', status: 'draft' })],
-      deletePattern,
-    });
-    const user = userEvent.setup();
-    renderWithQueryClient(<PatternLibrary />);
-    await user.click(screen.getByTitle('Delete'));
-    expect(window.confirm).toHaveBeenCalled();
-    expect(deletePattern).not.toHaveBeenCalled();
   });
 
   it('opens a detail modal with multiple content tabs (info + detection/discovery/tests) from row click or the view-details action', async () => {

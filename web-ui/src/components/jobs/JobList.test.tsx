@@ -12,6 +12,11 @@ import { render } from '@/tests/utils/test-utils';
 import { JobList } from './JobList';
 import type { Job } from '../../services/jobs.service';
 
+vi.mock('@contexts/AuthContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@contexts/AuthContext')>()),
+  useAuth: () => ({ user: { role: 'operator' } }),
+}));
+
 const ROWS_PER_PAGE = 10;
 
 function jobs(count: number): Job[] {
@@ -89,7 +94,7 @@ describe('JobList pager (HAP-2017)', () => {
 // job reports it.
 describe('JobList rows', () => {
   const row = (over: Partial<Job>): Job => ({ ...jobs(1)[0], ...over });
-  const renderRows = (list: Job[], loading = false) =>
+  const renderRows = (list: Job[], loading = false, onCancel = vi.fn()) =>
     render(
       <JobList
         jobs={list}
@@ -100,7 +105,7 @@ describe('JobList rows', () => {
         onRowsPerPageChange={vi.fn()}
         onViewDetails={vi.fn()}
         onRetry={vi.fn()}
-        onCancel={vi.fn()}
+        onCancel={onCancel}
         loading={loading}
       />,
     );
@@ -130,6 +135,31 @@ describe('JobList rows', () => {
       row({ id: 'c', name: 'nan', status: 'waiting', progress: Number.NaN }),
     ]);
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  });
+
+  it('offers Cancel on a waiting job, by id, and none on an active or finished one', async () => {
+    const onCancel = vi.fn().mockResolvedValue(undefined);
+    renderRows(
+      [
+        row({ id: 'a', name: 'running-one', status: 'active' }),
+        row({ id: 'c', name: 'done-one', status: 'completed' }),
+        row({ id: 'w', name: 'queued-one', status: 'waiting' }),
+      ],
+      false,
+      onCancel,
+    );
+    for (const name of [/running-one/, /done-one/]) {
+      expect(within(screen.getByRole('row', { name })).queryByRole('button', { name: 'Cancel' })).toBeNull();
+    }
+
+    await userEvent.click(within(screen.getByRole('row', { name: /queued-one/ })).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, Cancel Job' }));
+    expect(onCancel).toHaveBeenCalledExactlyOnceWith('w');
+  });
+
+  it('says why a failed job that used every attempt cannot be retried', () => {
+    renderRows([row({ id: 'f', name: 'spent-one', status: 'failed', attempts: 3, maxAttempts: 3 })]);
+    expect(within(screen.getByRole('row', { name: /spent-one/ })).getByText(/cannot be retried/)).toBeVisible();
   });
 
   it('says there are no jobs instead of drawing an empty table', () => {

@@ -127,8 +127,6 @@ describe('definition dialog with an open design-system portal (HAP-1922)', () =>
         onCreateDefinition={noop}
         onUpdateDefinition={noop}
         onDeleteDefinition={noop}
-        onRunDefinition={noop}
-        onToggleSchedule={noop}
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: /create definition/i }));

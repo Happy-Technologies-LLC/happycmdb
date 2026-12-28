@@ -180,7 +180,8 @@ class DiscoveryService {
     const params = new URLSearchParams();
 
     if (filters?.provider) params.append('provider', filters.provider);
-    if (filters?.status) params.append('status', filters.status);
+    // The server lists running jobs only for status=active (jobs.controller.ts).
+    if (filters?.status) params.append('status', filters.status === 'running' ? 'active' : filters.status);
     if (filters?.dateFrom) params.append('dateFrom', filters.dateFrom);
     if (filters?.dateTo) params.append('dateTo', filters.dateTo);
     if (filters?.page) params.append('page', filters.page.toString());

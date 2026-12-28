@@ -11,7 +11,6 @@ vi.mock('../../contexts/ToastContext', () => ({ useToast: () => ({ showToast: to
 vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
 
 import { DiscoveryDashboard } from './DiscoveryDashboard';
-import { DiscoveryScheduleManager } from './DiscoveryScheduleManager';
 
 const refusal = { response: { status: 403, data: { success: false, error: 'Global queue operations unavailable' } } };
 beforeEach(() => {
@@ -33,16 +32,6 @@ describe('discovery global controls are unavailable', () => {
     expect(request.get).toHaveBeenCalledTimes(1);
     expect(request.get.mock.calls[0]![0]).toMatch(/^\/jobs\/discovery\?/);
     expect(screen.queryByText('0.0%')).not.toBeInTheDocument();
-    expect(toast).not.toHaveBeenCalled();
-  });
-
-  it('shows schedules unavailable without loading the refused global schedule or offering edits', () => {
-    render(<DiscoveryScheduleManager />);
-    expect(screen.getByText(/discovery schedules unavailable/i)).toBeInTheDocument();
-    expect(request.get).not.toHaveBeenCalled();
-    expect(request.put).not.toHaveBeenCalled();
-    expect(screen.queryByText('No schedules found')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /edit/i })).not.toBeInTheDocument();
     expect(toast).not.toHaveBeenCalled();
   });
 });

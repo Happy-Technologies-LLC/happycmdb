@@ -31,8 +31,6 @@ const handlers = () => ({
   onCreateDefinition: vi.fn().mockResolvedValue(undefined),
   onUpdateDefinition: vi.fn().mockResolvedValue(undefined),
   onDeleteDefinition: vi.fn().mockResolvedValue(undefined),
-  onRunDefinition: vi.fn().mockResolvedValue(undefined),
-  onToggleSchedule: vi.fn().mockResolvedValue(undefined),
 });
 
 beforeEach(() => {
@@ -96,7 +94,23 @@ describe('DiscoveryDefinitionList write gating', () => {
     expect(screen.getByText('lan sweep')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /create definition|run|edit|delete/i })).toBeNull();
     expect(screen.queryByRole('switch')).toBeNull();
-    expect(screen.getByText('Scheduled')).toBeInTheDocument();
+    expect(screen.getByText('Daily at 02:00')).toBeInTheDocument();
+    expect(screen.getByText('Saved, not running')).toBeInTheDocument();
+  });
+
+  it('a writer gets edit and delete but no Run or schedule switch, and a stored cron reads as not running', () => {
+    render(<DiscoveryDefinitionList definitions={[def({ schedule: { enabled: true, cronExpression: '0 2 * * *' } })]} loading={false} {...handlers()} />);
+    expect(screen.getByRole('button', { name: 'Edit lan sweep' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete lan sweep' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^run/i })).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.getByText('Saved, not running')).toBeInTheDocument();
+  });
+
+  it('a definition with no stored cron reads "Not scheduled"', () => {
+    render(<DiscoveryDefinitionList definitions={[def({ schedule: { enabled: false } })]} loading={false} {...handlers()} />);
+    expect(screen.getByText('Not scheduled')).toBeInTheDocument();
+    expect(screen.queryByText('Saved, not running')).toBeNull();
   });
 
   it('a viewer on an empty list is not told to create one', () => {
@@ -108,15 +122,9 @@ describe('DiscoveryDefinitionList write gating', () => {
 });
 
 describe('DiscoveryDefinitionList actions', () => {
-  it('run, schedule toggle and delete call the handlers with the definition id', async () => {
+  it('delete asks first, then calls the handler with the definition id', async () => {
     const h = handlers();
     render(<DiscoveryDefinitionList definitions={[def()]} loading={false} {...h} />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Run lan sweep' }));
-    expect(h.onRunDefinition).toHaveBeenCalledWith('d1');
-
-    fireEvent.click(screen.getByRole('switch', { name: 'Schedule for lan sweep' }));
-    expect(h.onToggleSchedule).toHaveBeenCalledWith('d1', true);
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete lan sweep' }));
     expect(h.onDeleteDefinition).not.toHaveBeenCalled();

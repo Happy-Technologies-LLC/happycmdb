@@ -49,7 +49,17 @@ export const JobRetryButton: React.FC<JobRetryButtonProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!canWrite) return null;
+  // A failed job that used every attempt keeps only an error marker as its input, so the server refuses the retry
+  // (queue-manager.ts, error-handler.ts). Said to every role, in text rather than in a disabled button's title.
+  const exhausted = job.status === 'failed' && job.attempts >= job.maxAttempts;
+  const reason = exhausted && (
+    <span className="max-w-[240px] self-center text-center text-xs text-[var(--hh-text-muted)]">
+      This job used all its attempts and its input was removed because it can hold credentials, so it cannot be
+      retried.
+    </span>
+  );
+
+  if (!canWrite) return <>{reason}</>;
 
   const handleOpen = () => {
     setOpen(true);
@@ -78,16 +88,20 @@ export const JobRetryButton: React.FC<JobRetryButtonProps> = ({
 
   return (
     <>
-      <Button
-        variant={VARIANT[variant]}
-        size={SIZE[size]}
-        icon="arrow-clockwise"
-        onClick={handleOpen}
-        disabled={disabled || !canRetry}
-        title={canRetry ? 'Retry this job' : 'Cannot retry this job'}
-      >
-        Retry
-      </Button>
+      {/* Stacked, so the reason neither stretches the button nor widens the actions column by the button. */}
+      <span className="flex flex-col items-center gap-1">
+        <Button
+          variant={VARIANT[variant]}
+          size={SIZE[size]}
+          icon="arrow-clockwise"
+          onClick={handleOpen}
+          disabled={disabled || !canRetry}
+          title={canRetry ? 'Retry this job' : 'Cannot retry this job'}
+        >
+          Retry
+        </Button>
+        {reason}
+      </span>
 
       <Dialog open={open} onClose={handleClose} aria-label="Retry Job">
         <div className="space-y-4 p-6">

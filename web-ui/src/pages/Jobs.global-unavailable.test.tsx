@@ -39,11 +39,10 @@ describe('Jobs global controls on a tenant session', () => {
     await waitFor(() => expect(request.get).toHaveBeenCalledWith('/jobs/discovery-aws', expect.anything()));
     await waitFor(() => expect(screen.getByText('owned-job')).toBeInTheDocument());
     expect(screen.getAllByText(message).length).toBeGreaterThan(0);
-    await user.click(screen.getByRole('tab', { name: 'Schedules' }));
-    expect(screen.getAllByText(message).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('tab', { name: /^(Schedules|Worker Status)$/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Schedules and workers' }));
+    expect(screen.getAllByText(message)).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /toggle|pause|resume/i })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Worker Status' }));
-    expect(screen.getAllByText(message).length).toBeGreaterThan(0);
     expect(request.get.mock.calls.every(([path]: [string]) =>
       path.startsWith('/jobs/discovery-aws'))).toBe(true);
     expect(request.put).not.toHaveBeenCalled();

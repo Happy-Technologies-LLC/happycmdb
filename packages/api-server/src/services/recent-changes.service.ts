@@ -4,12 +4,12 @@
 /**
  * HAP-1926 (UX-4b BW9): tenant-wide recent CI changes feed, `GET /analytics/recent-changes`.
  *
- * Source: `ci_change_history`, the same table behind `/analytics/change-history` (one CI) and `/analytics/change-timeline`
- * (daily counts). A row is returned only when ALL hold:
+ * Source: `ci_change_history`, the same table behind `/analytics/change-history` (one CI). (`/analytics/change-timeline`
+ * counts `audit_log` rows instead, with no CI fence.) A row is returned only when ALL hold:
  * - `organization_id` is the caller's organization (rows without one never match);
  * - it was recorded in the window `[now() - window, now()]` on the database clock (`1h` default, or `24h`);
- * - its CI still exists in the caller's organization at the incarnation the row was recorded against (the
- *   change-timeline fence): a CI that was deleted, or deleted and recreated under the same id, contributes no rows.
+ * - its CI still exists in the caller's organization at the incarnation the row was recorded against: a CI that was
+ *   deleted, or deleted and recreated under the same id, contributes no rows.
  * Newest first (`changed_at DESC`, then `id`); `limit` 1..100 (default 20). `total` counts every qualifying row in the
  * window, not only the page, so a UI can say "+N more".
  *

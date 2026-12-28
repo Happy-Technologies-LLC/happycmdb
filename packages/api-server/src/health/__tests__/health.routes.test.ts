@@ -111,28 +111,86 @@ test('failed probes close the session, return only safe status, and remain bound
   expect(mockClose).toHaveBeenCalledTimes(2);
 });
 
-const UNPROBED = ['PostgreSQL', 'Discovery Engine', 'ETL Processor'];
+const UNPROBED = ['Discovery Engine', 'ETL Processor'];
 
 test('HAP-772: unprobed components report unknown, with no latency and no new I/O', async () => {
   const response = await authorized();
   expect(response.status).toBe(200);
-  expect(response.body.map((row: { service: string }) => row.service)).toEqual(['Neo4j', 'Redis', ...UNPROBED]);
-  for (const row of response.body.slice(0, 2)) expect(row).toEqual(expect.objectContaining({ status: 'healthy', response_time_ms: expect.any(Number) }));
+  expect(response.body.map((row: { service: string }) => row.service)).toEqual(['Neo4j', 'Redis', 'PostgreSQL', ...UNPROBED]);
+  for (const row of response.body.slice(0, 3)) expect(row).toEqual(expect.objectContaining({ status: 'healthy', response_time_ms: expect.any(Number) }));
   for (const [index, service] of UNPROBED.entries()) {
-    const row = response.body[index + 2];
+    const row = response.body[index + 3];
     expect(row).toEqual({ service, status: 'unknown', last_check: expect.any(String) });
     expect(new Date(row.last_check).toISOString()).toBe(row.last_check);
   }
-  expect(mockPostgresQuery).not.toHaveBeenCalled();
+  expect([mockGetSession.mock.calls.length, mockSet.mock.calls.length, mockPostgresQuery.mock.calls.length]).toEqual([1, 1, 1]);
 });
 
 test('HAP-772: when every probe fails, no component reports healthy', async () => {
   mockRun.mockRejectedValue(new Error(secret));
   mockSet.mockRejectedValue(new Error(secret));
+  mockPostgresQuery.mockRejectedValue(new Error(secret));
   const response = await authorized();
   const statuses: string[] = response.body.map((row: { status: string }) => row.status);
   expect(statuses).not.toContain('healthy');
-  expect([...statuses].sort()).toEqual(['down', 'down', 'unknown', 'unknown', 'unknown']);
+  expect([...statuses].sort()).toEqual(['down', 'down', 'down', 'unknown', 'unknown']);
+});
+
+const postgresRow = (body: Array<{ service: string }>) => body.find(row => row.service === 'PostgreSQL');
+
+test('PostgreSQL is healthy with the measured latency of its query', async () => {
+  mockPostgresQuery.mockImplementationOnce(async () => { now += 37; return { rows: [{ test: 1 }] }; });
+  const response = await authorized();
+  expect(postgresRow(response.body)).toEqual({ service: 'PostgreSQL', status: 'healthy', last_check: expect.any(String), response_time_ms: 37 });
+});
+
+test('PostgreSQL is down, with no latency or driver detail, when its query is rejected', async () => {
+  mockPostgresQuery.mockRejectedValueOnce(new Error(secret));
+  const response = await authorized();
+  expect(postgresRow(response.body)).toEqual({ service: 'PostgreSQL', status: 'down', last_check: expect.any(String) });
+  expect(response.text).not.toContain(secret);
+});
+
+test('concurrent service requests share one PostgreSQL probe', async () => {
+  const { promise: held, resolve: release } = Promise.withResolvers<{ rows: unknown[] }>();
+  const { promise: allArrived, resolve: signalAll } = Promise.withResolvers<void>();
+  mockPostgresQuery.mockImplementationOnce(() => held);
+  let arrived = 0;
+  const counted = express();
+  counted.use((_req, _res, next) => { if (++arrived === 3) signalAll(); next(); });
+  counted.use(app);
+  const read = () => request(counted).get(`${path}/services`).set('authorization', 'Bearer valid').then(response => response);
+  const pending = Promise.all([read(), read(), read()]);
+  await allArrived;
+  await new Promise(setImmediate); // Let authentication finish while the one query is still held.
+  release({ rows: [] });
+  const responses = await pending;
+  for (const response of responses) expect(postgresRow(response.body)).toEqual(expect.objectContaining({ status: 'healthy' }));
+  expect(mockPostgresQuery).toHaveBeenCalledTimes(1);
+});
+
+test('PostgreSQL is down after the two-second deadline and is not probed again until the old query settles', async () => {
+  jest.useFakeTimers({ doNotFake: ['Date', 'nextTick', 'setImmediate'] });
+  const { promise: held, resolve: release } = Promise.withResolvers<{ rows: unknown[] }>();
+  const { promise: started, resolve: signalStarted } = Promise.withResolvers<void>();
+  mockPostgresQuery.mockImplementationOnce(() => { signalStarted(); return held; });
+  const first = authorized().then(response => response);
+  try {
+    await started;
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(postgresRow((await first).body)).toEqual({ service: 'PostgreSQL', status: 'down', last_check: expect.any(String) });
+    now += 5000;
+    expect(postgresRow((await authorized()).body)).toEqual(expect.objectContaining({ status: 'down' }));
+    expect(mockPostgresQuery).toHaveBeenCalledTimes(1);
+    release({ rows: [] });
+    await Promise.resolve();
+    now += 5000;
+    expect(postgresRow((await authorized()).body)).toEqual(expect.objectContaining({ status: 'healthy' }));
+    expect(mockPostgresQuery).toHaveBeenCalledTimes(2);
+  } finally {
+    release({ rows: [] });
+    jest.useRealTimers();
+  }
 });
 
 test('unresolved Redis work times out without amplifying probes, then recovers after release', async () => {

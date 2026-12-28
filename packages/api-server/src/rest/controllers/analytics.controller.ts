@@ -472,8 +472,11 @@ export class AnalyticsController {
   }
 
   /**
-   * Get caller-organization CI change timeline, bounded to a date range (default last 30 days, max 90 days)
+   * Get the caller organization's daily CI change counts, bounded to a date range (default last 30 days, max 90 days)
    * GET /analytics/change-timeline
+   *
+   * Counts the `audit_log` rows the CI journal appends. There is no join to current CIs, so a deleted CI still
+   * counts. `organization_id` is the only tenant isolation; rows without one (pre-028) match no caller.
    */
   async getChangeTimeline(req: Request, res: Response): Promise<void> {
     const range = this.resolveDateRange(req.query.start_date, req.query.end_date, 30, 90);
@@ -483,25 +486,21 @@ export class AnalyticsController {
     }
 
     await executeBoundedAnalysis(req, res, async () => {
-      const organizationId = requestOrganizationId(req);
-      const incarnations = await this.neo4jClient.listCIIncarnations(organizationId);
-      const current = JSON.stringify(incarnations);
       const result = await this.postgresClient.query(
         `
         SELECT
-          date_trunc('day', changed_at)::date as date,
-          COUNT(*) FILTER (WHERE change_type = 'discovered')::int as created,
-          COUNT(*) FILTER (WHERE change_type = 'updated')::int as updated,
-          COUNT(*) FILTER (WHERE change_type = 'deleted')::int as deleted
-        FROM ci_change_history h
-        JOIN jsonb_to_recordset($3::jsonb) AS current_ci("ciId" text, "incarnationId" uuid)
-          ON h.ci_id = current_ci."ciId" AND h.ci_incarnation_id = current_ci."incarnationId"
-        WHERE h.changed_at >= $1 AND h.changed_at <= $2
-          AND h.organization_id = $4::uuid
+          date_trunc('day', timestamp)::date as date,
+          COUNT(*) FILTER (WHERE action = 'CREATE')::int as created,
+          COUNT(*) FILTER (WHERE action = 'UPDATE')::int as updated,
+          COUNT(*) FILTER (WHERE action = 'DELETE')::int as deleted
+        FROM audit_log
+        WHERE entity_type = 'CI' AND action IN ('CREATE', 'UPDATE', 'DELETE')
+          AND organization_id = $3::uuid
+          AND timestamp >= $1 AND timestamp <= $2
         GROUP BY date
         ORDER BY date ASC
         `,
-        [range.startDate.toISOString(), range.endDate.toISOString(), current, organizationId]
+        [range.startDate.toISOString(), range.endDate.toISOString(), requestOrganizationId(req)]
       );
       return {
         status: 200,

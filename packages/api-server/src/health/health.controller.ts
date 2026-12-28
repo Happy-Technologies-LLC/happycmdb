@@ -7,7 +7,7 @@
 
 import { Request, Response } from 'express';
 import { HealthCheckService } from './health-check.service';
-import { getNeo4jClient } from '@cmdb/database';
+import { getNeo4jClient, getPostgresClient } from '@cmdb/database';
 import { getRedisClient } from '@cmdb/database';
 import { getLogger } from '@cmdb/common';
 import type { Session } from 'neo4j-driver';
@@ -46,6 +46,7 @@ export class HealthController {
   private servicesInFlight?: Promise<ServiceHealth[]>;
   private neo4jPending?: Promise<ServiceHealth>;
   private redisPending?: Promise<ServiceHealth>;
+  private postgresPending?: Promise<ServiceHealth>;
 
   private healthService = new HealthCheckService();
 
@@ -108,11 +109,12 @@ export class HealthController {
     const services: ServiceHealth[] = [
       await this.probeNeo4j(),
       await this.probeRedis(),
+      await this.probePostgres(),
     ];
 
     // These components have no bounded probe in the API process: report unknown, never healthy.
     const assessedAt = new Date().toISOString();
-    for (const service of ['PostgreSQL', 'Discovery Engine', 'ETL Processor']) {
+    for (const service of ['Discovery Engine', 'ETL Processor']) {
       services.push({ service, status: 'unknown', last_check: assessedAt });
     }
     return services;
@@ -186,6 +188,38 @@ export class HealthController {
       return { service: 'Redis', status: 'healthy', last_check: new Date().toISOString(), response_time_ms: Date.now() - start };
     } catch {
       return { service: 'Redis', status: 'down', last_check: new Date().toISOString() };
+    }
+  }
+
+  private async probePostgres(): Promise<ServiceHealth> {
+    if (!this.postgresPending) {
+      const pending = this.checkPostgresService();
+      this.postgresPending = pending;
+      const clear = () => {
+        if (this.postgresPending === pending) {
+          this.postgresPending = undefined;
+        }
+      };
+      void pending.then(clear, clear);
+    } else {
+      // Timed-out physical work still owns its pool connection; report down, do not amplify it.
+      return { service: 'PostgreSQL', status: 'down', last_check: new Date().toISOString() };
+    }
+    try {
+      return await withinProbeDeadline(this.postgresPending);
+    } catch {
+      return { service: 'PostgreSQL', status: 'down', last_check: new Date().toISOString() };
+    }
+  }
+
+  private async checkPostgresService(): Promise<ServiceHealth> {
+    try {
+      const postgres = getPostgresClient();
+      const start = Date.now();
+      await postgres.query('SELECT 1');
+      return { service: 'PostgreSQL', status: 'healthy', last_check: new Date().toISOString(), response_time_ms: Date.now() - start };
+    } catch {
+      return { service: 'PostgreSQL', status: 'down', last_check: new Date().toISOString() };
     }
   }
 

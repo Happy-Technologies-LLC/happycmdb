@@ -10,6 +10,7 @@ import React from 'react';
 import { SectionHeading } from '@happy-technologies/design-system';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { useDiscoveryStats } from '../../hooks/useAnalytics';
+import { ExportButton } from './ExportButton';
 import { AnalyticsPanel, MetricCard } from './MetricCard';
 import { DateRangeParams } from '../../services/analytics.service';
 import { brand } from '@/lib/brandColors';
@@ -56,6 +57,13 @@ export const DiscoveryStats: React.FC<DiscoveryStatsProps> = ({ dateRange }) => 
       error={error}
       onRetry={refetch}
       empty={!data}
+      actions={
+        <ExportButton
+          data={data?.by_provider ?? []}
+          filename="discovery_by_provider"
+          disabled={!data?.by_provider.length}
+        />
+      }
     >
       {() => data && (
         <>

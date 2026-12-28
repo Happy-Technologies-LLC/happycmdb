@@ -105,16 +105,20 @@ describe('connector registration', () => {
     return { readable: sealed.connection, secret: encryption.decryptCredential(sealed.secrets!) };
   }
 
-  it.each([
-    ['nutanix', { prism_url: 'https://fake-prism.test:9440', username: 'test-user' }],
-    ['dell-emc', { username: 'test-user' }],
-  ])('stores the password of the bundled %s manifest encrypted', async (connector, readable) => {
+  it('stores the passwords of the bundled Nutanix and Dell EMC manifests encrypted', async () => {
     const actualFs = jest.requireActual<typeof fs>('fs');
-    await register(JSON.parse(actualFs.readFileSync(
-      join(__dirname, '../../../../connectors', connector, 'connector.json'), 'utf8')));
+    const bundled = [
+      ['nutanix', { prism_url: 'https://fake-prism.test:9440', username: 'test-user' }],
+      ['dell-emc', { username: 'test-user' }],
+    ] as const;
+    for (const [connector, readable] of bundled) {
+      query.mockClear();
+      await register(JSON.parse(actualFs.readFileSync(
+        join(__dirname, '../../../../connectors', connector, 'connector.json'), 'utf8')));
 
-    expect(sealedWithStoredSchema({ ...readable, password: 'test-password' }))
-      .toEqual({ readable, secret: { password: 'test-password' } });
+      expect(sealedWithStoredSchema({ ...readable, password: 'test-password' }))
+        .toEqual({ readable, secret: { password: 'test-password' } });
+    }
   });
 
   it('keeps the secret mark of fields whose stored type is text', async () => {

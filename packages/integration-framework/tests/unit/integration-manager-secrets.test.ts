@@ -108,17 +108,20 @@ it('gives the connector run the connection as it was saved', async () => {
   expect(received).toEqual([connection]);
 });
 
-it.each([
-  ['another organization', OWNED, FOREIGN, 'CONNECTOR_NOT_FOUND'],
-  ['no organization', OWNED, null, 'CONNECTOR_NOT_FOUND'],
-  ['a disabled configuration', DISABLED, ORG, 'CONNECTOR_NOT_FOUND'],
-  ['a stored credential reference', REFERENCED, ORG, 'CONNECTOR_CREDENTIAL_UNAVAILABLE'],
-])('refuses %s before any decryption', async (_name, id, organization, code) => {
+it('refuses a foreign or disabled configuration and a credential reference before any decryption', async () => {
   const received = connectors();
   const decrypt = jest.spyOn(EncryptionService.prototype, 'decrypt');
   const decryptCredential = jest.spyOn(EncryptionService.prototype, 'decryptCredential');
-  await expect(getIntegrationManager().testConnector(id, organization)).rejects.toThrow(code);
-  await expect(getIntegrationManager().runConnector(id, organization)).rejects.toThrow(code);
+  const refused = [
+    [OWNED, FOREIGN, 'CONNECTOR_NOT_FOUND'],
+    [OWNED, null, 'CONNECTOR_NOT_FOUND'],
+    [DISABLED, ORG, 'CONNECTOR_NOT_FOUND'],
+    [REFERENCED, ORG, 'CONNECTOR_CREDENTIAL_UNAVAILABLE'],
+  ] as const;
+  for (const [id, organization, code] of refused) {
+    await expect(getIntegrationManager().testConnector(id, organization)).rejects.toThrow(code);
+    await expect(getIntegrationManager().runConnector(id, organization)).rejects.toThrow(code);
+  }
   expect(decrypt).not.toHaveBeenCalled();
   expect(decryptCredential).not.toHaveBeenCalled();
   expect(received).toEqual([]);

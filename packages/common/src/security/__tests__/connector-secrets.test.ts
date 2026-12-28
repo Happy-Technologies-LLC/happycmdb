@@ -34,6 +34,12 @@ it.each([
   expect(openConnection(sealed.connection, sealed.secrets, service)).toEqual(connection);
 });
 
+it('stores a field the schema does not know encrypted', () => {
+  const sealed = sealConnection({ endpoint: 'https://fake-host.test', undeclared: 'test-unknown' }, fields, service);
+  expect(sealed.connection).toEqual({ endpoint: 'https://fake-host.test' });
+  expect(service.decryptCredential(sealed.secrets!)).toEqual({ undeclared: 'test-unknown' });
+});
+
 it('treats a nested value under a declared non-secret field as secret', () => {
   const { readable, secret } = splitConnection(
     { endpoint: { key: 'test-key' }, regions: [{ key: 'test-key' }], port: null }, fields);

@@ -15,7 +15,7 @@ import { createCheckedSocketConnector, createConnectorHttpClient }
   from '../../../../integration-framework/src/core/guarded-http';
 import { logger } from '../../utils/logger';
 import { connectConnectorHost, resolveConnectorHost } from '../connector-egress';
-import { assertConnectorTargets } from '../connector-targets';
+import { CONNECTOR_TARGET_REFUSED, assertConnectorTargets } from '../connector-targets';
 import {
   DISCOVERY_TARGET_REFUSED, assertDiscoveryAddress, assertDiscoveryRange,
   connectDiscoveryHost, resolveDiscoveryHost,
@@ -88,37 +88,47 @@ it('leaves public addresses as they were, listed or not', async () => {
   await accepted('2600:1f18::1');
 });
 
-const neverAllowed: Array<[string, string]> = [
-  ['IPv4 loopback', '127.0.0.1'],
-  ['IPv6 loopback', '::1'],
-  ['IPv4 unspecified', '0.0.0.0'],
-  ['IPv6 unspecified', '::'],
-  ['IPv4 link-local metadata', '169.254.169.254'],
-  ['IPv6 link-local', 'fe80::1'],
-  ['IPv4-mapped private', '::ffff:10.0.0.1'],
-  ['IPv4-mapped private in hex', '::ffff:a00:1'],
-  ['IPv4 multicast', '224.0.0.1'],
-  ['IPv6 multicast', 'ff02::1'],
-  ['IPv4 reserved', '240.0.0.1'],
-  ['IETF protocol assignment', '192.0.0.192'],
-  ['Azure platform', '168.63.129.16'],
-  ['Alibaba metadata', '100.100.100.200'],
-  ['AWS instance metadata', 'fd00:ec2::254'],
-  ['AWS EKS pod credentials', 'fd00:ec2::23'],
-  ['Google Cloud metadata', 'fd20:ce::254'],
-  ['Oracle metadata', 'fd00:c1::a9fe:a9fe'],
-  ['Scaleway metadata', 'fd00:42::42'],
-  ['another spelling of EKS', 'fd00:0ec2:0:0:0:0:0:0023'],
-  ['upper-case spelling of Google', 'FD20:00CE:0000::0254'],
-];
-
-it.each(neverAllowed)('refuses %s (%s) even when listed', async (_label, address) => {
-  for (const value of [address, '0.0.0.0/0,::/0']) {
-    list(value);
-    await refused(address);
+/** Refused listed by itself, under a list of everything, and as the DNS answer for a name. */
+async function refusedWhenListed(rows: Array<[string, string]>): Promise<void> {
+  for (const [label, address] of rows) {
+    for (const value of [address, '0.0.0.0/0,::/0']) {
+      list(value);
+      await refused(address);
+    }
+    answers[`${label}.example`] = [[address]];
+    await expect(resolveConnectorHost(`${label}.example`)).rejects.toThrow(DISCOVERY_TARGET_REFUSED);
   }
-  answers['appliance.example'] = [[address]];
-  await expect(resolveConnectorHost('appliance.example')).rejects.toThrow(DISCOVERY_TARGET_REFUSED);
+}
+
+it('refuses loopback, link-local and cloud metadata addresses even when listed', async () => {
+  await refusedWhenListed([
+    ['ipv4-loopback', '127.0.0.1'],
+    ['ipv6-loopback', '::1'],
+    ['ipv4-unspecified', '0.0.0.0'],
+    ['ipv6-unspecified', '::'],
+    ['ipv4-link-local-metadata', '169.254.169.254'],
+    ['ipv6-link-local', 'fe80::1'],
+    ['ipv4-mapped-private', '::ffff:10.0.0.1'],
+    ['ipv4-mapped-private-in-hex', '::ffff:a00:1'],
+    ['ipv4-multicast', '224.0.0.1'],
+    ['ipv6-multicast', 'ff02::1'],
+    ['ipv4-reserved', '240.0.0.1'],
+    ['ietf-protocol-assignment', '192.0.0.192'],
+    ['azure-platform', '168.63.129.16'],
+    ['alibaba-metadata', '100.100.100.200'],
+    ['aws-instance-metadata', 'fd00:ec2::254'],
+    ['google-cloud-metadata', 'fd20:ce::254'],
+    ['google-in-another-spelling', 'FD20:00CE:0000::0254'],
+  ]);
+});
+
+it('refuses the EKS, Oracle and Scaleway credential endpoints even when listed', async () => {
+  await refusedWhenListed([
+    ['aws-eks-pod-credentials', 'fd00:ec2::23'],
+    ['eks-in-another-spelling', 'fd00:0ec2:0:0:0:0:0:0023'],
+    ['oracle-metadata', 'fd00:c1::a9fe:a9fe'],
+    ['scaleway-metadata', 'fd00:42::42'],
+  ]);
 });
 
 it('accepts the neighbour of a metadata address listed the same way', async () => {
@@ -244,6 +254,22 @@ describe('the connector clients at connect time', () => {
     jest.spyOn(http.Agent.prototype as any, 'createConnection').mockImplementation(redirect as never);
     return dialled;
   }
+
+  it('reach a listed appliance saved by name, and refuse its unlisted neighbour', async () => {
+    list('10.99.0.5');
+    answers['appliance.example'] = [['10.99.0.5']];
+    answers['neighbour.example'] = [['10.99.0.6']];
+    const dialled = observeHttpDials();
+
+    await expect(assertConnectorTargets({ base_url: 'http://appliance.example' }, {}, {})).resolves.toBeUndefined();
+    await expect(createConnectorHttpClient({}).get('http://appliance.example/items'))
+      .resolves.toMatchObject({ data: 'ok' });
+    await expect(assertConnectorTargets({ base_url: 'http://neighbour.example' }, {}, {}))
+      .rejects.toThrow(CONNECTOR_TARGET_REFUSED);
+    await expect(createConnectorHttpClient({}).get('http://neighbour.example/items'))
+      .rejects.toThrow(DISCOVERY_TARGET_REFUSED);
+    expect(dialled).toEqual(['10.99.0.5']);
+  });
 
   it.each([
     ['a listed IPv4 literal', '10.99.0.5', '10.99.0.5'],

@@ -448,6 +448,11 @@ describe('values placed into a host name or token URL', () => {
   });
 });
 
+/** The connection code below the availability switch. */
+class EnabledSccmConnector extends SccmConnector {
+  protected override requireAvailable(): void {}
+}
+
 describe('SCCM', () => {
   // These cases observe and redirect at `net.connect`, so the checked address stays as resolved.
   beforeEach(() => {
@@ -500,7 +505,7 @@ describe('SCCM', () => {
     const listener = await sqlServer();
     const dialled = redirect(listener.port);
     answers['sccm.example'] = [[PUBLIC]];
-    const connector = new SccmConnector(config('sccm', connection('sccm.example')));
+    const connector = new EnabledSccmConnector(config('sccm', connection('sccm.example')));
 
     await expect(connector.initialize()).rejects.toThrow();
     await expect(listener.firstByte).resolves.toBe(0x12);
@@ -525,7 +530,7 @@ describe('SCCM', () => {
     const dialled = redirect(1);
     answers['sccm.example'] = [[PUBLIC]];
     answers['inside.example'] = [['10.0.0.5']];
-    const connector = new SccmConnector(config('sccm', connection(server)));
+    const connector = new EnabledSccmConnector(config('sccm', connection(server)));
 
     await expect(connector.initialize()).rejects.toThrow('Discovery target refused');
     await expect(connector.testConnection()).resolves.toMatchObject({ success: false });

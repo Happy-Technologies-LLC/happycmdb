@@ -2,6 +2,10 @@
 
 Enterprise connector for Microsoft System Center Configuration Manager (SCCM) integration with HappyCMDB.
 
+## Availability
+
+**The SCCM connector is not available yet.** A configuration can be saved and is checked, but the connector opens no connection: a connection test and a run fail with `The SCCM connector is not available yet`. It stays off until its SQL driver is isolated from the server process. The rest of this document describes how it behaves once it is turned on.
+
 ## Overview
 
 This connector enables bi-directional synchronization between Microsoft SCCM and HappyCMDB, providing comprehensive visibility into managed devices, software inventory, device collections, and software updates.

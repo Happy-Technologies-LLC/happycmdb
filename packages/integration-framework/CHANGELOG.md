@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Breaking:** The SCCM connector is switched off: a connection test and a run fail with `The SCCM connector is not available yet` and no connection is opened. Configurations can still be saved. It stays off until its SQL driver is isolated from the server process.
 - **Breaking:** Changing a connector's address now needs its saved secrets again. An update that changes any `connection` field not marked secret (address, host, tenant, `verify_ssl`, `ca_bundle`, filters; all but `sync_direction`) while keeping a saved secret is refused with `400` (GraphQL `BAD_USER_INPUT`) and writes nothing.
 - **Breaking:** The SCCM connector now verifies the SQL Server certificate and host name before sending its login (it previously accepted any certificate). **SCCM servers with self-signed certificates now need `ca_bundle` or an explicit opt-out (`verify_ssl: false`).** A server that does not agree to encrypt the connection is refused.
 - A connector run in which a connection target is refused is recorded as `failed` instead of `completed`; other per-resource errors, including a DNS lookup that itself fails, are counted as before.

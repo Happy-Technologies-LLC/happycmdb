@@ -23,6 +23,11 @@ import * as sccmMetadata from '../../../connectors/sccm/connector.json';
 const PUBLIC = '93.184.216.34';
 jest.mock('dns/promises', () => ({ lookup: async () => [{ address: '93.184.216.34', family: 4 }] }));
 
+/** The connection code below the availability switch. */
+class EnabledSccmConnector extends SccmConnector {
+  protected override requireAvailable(): void {}
+}
+
 const PRELOGIN = 0x12;
 const LOGIN7 = 0x10;
 const RESPONSE = 0x04;
@@ -178,7 +183,7 @@ const realConnect = net.connect;
 /** Points the socket for the public address at the stand-in, then initializes the connector. */
 async function connect(server: SqlServer, extra: Record<string, unknown> = {}, host = 'sccm.example') {
   jest.spyOn(net, 'connect').mockImplementation((() => realConnect({ host: '127.0.0.1', port: server.port })) as never);
-  const connector = new SccmConnector({
+  const connector = new EnabledSccmConnector({
     name: 'test', type: 'sccm', enabled: true,
     connection: {
       server: host, database: 'CM_TEST', site_code: 'T01', username: 'test-user', password: 'test-password-1',

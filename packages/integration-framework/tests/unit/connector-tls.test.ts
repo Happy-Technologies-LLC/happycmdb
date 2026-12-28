@@ -32,8 +32,8 @@ jest.mock('@cmdb/common', () => {
   const actual = jest.requireActual('@cmdb/common');
   return {
     ...actual,
-    connectDiscoveryHost: async (host: string, pinned: string) =>
-      host === '127.0.0.1' ? pinned : actual.connectDiscoveryHost(host, pinned),
+    connectConnectorHost: async (host: string, pinned: string) =>
+      host === '127.0.0.1' ? pinned : actual.connectConnectorHost(host, pinned),
   };
 });
 

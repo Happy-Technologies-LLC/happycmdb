@@ -8,21 +8,25 @@
 
 import { describe, it, expect, beforeEach, vi, Mock } from 'vitest';
 import axios from 'axios';
-import { ClientSecretCredential } from '@azure/identity';
 import DefenderConnector from '../src/index';
 import { ConnectorConfiguration } from '@cmdb/integration-framework';
 
+
 // Mock dependencies
 vi.mock('axios');
-vi.mock('@azure/identity');
+
+// The connector's transport is the shared guarded client; route it to the mocked axios.
+vi.mock('@cmdb/integration-framework', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@cmdb/integration-framework')>()),
+  createConnectorHttpClient: (config: object) => axios.create(config),
+}));
 
 const mockedAxios = axios as any;
-const MockedCredential = ClientSecretCredential as any;
 
 describe('DefenderConnector - Multi-Resource Tests', () => {
   let connector: DefenderConnector;
   let mockAxiosInstance: any;
-  let mockCredential: any;
+  let mockTokenClient: any;
 
   const baseConfig: ConnectorConfiguration = {
     name: 'Test Defender Connector',
@@ -48,14 +52,12 @@ describe('DefenderConnector - Multi-Resource Tests', () => {
   };
 
   beforeEach(() => {
-    // Mock Azure AD credential
-    mockCredential = {
-      getToken: vi.fn().mockResolvedValue({
-        token: 'mock-access-token',
-        expiresOnTimestamp: Date.now() + 3600000, // 1 hour from now
+    // The Azure AD token endpoint has its own client
+    mockTokenClient = {
+      post: vi.fn().mockResolvedValue({
+        data: { access_token: 'mock-access-token', expires_in: 3600, token_type: 'Bearer' },
       }),
     };
-    MockedCredential.mockImplementation(() => mockCredential);
 
     // Create mock axios instance
     mockAxiosInstance = {
@@ -71,7 +73,9 @@ describe('DefenderConnector - Multi-Resource Tests', () => {
       },
     };
 
-    mockedAxios.create.mockReturnValue(mockAxiosInstance);
+    mockedAxios.create.mockImplementation((config: any) =>
+      config.baseURL.startsWith('https://login.microsoftonline.com/') ? mockTokenClient : mockAxiosInstance
+    );
 
     connector = new DefenderConnector(baseConfig);
   });
@@ -100,11 +104,9 @@ describe('DefenderConnector - Multi-Resource Tests', () => {
       ]);
     });
 
-    it('should initialize Azure AD credential', () => {
-      expect(MockedCredential).toHaveBeenCalledWith(
-        'test-tenant-id',
-        'test-client-id',
-        'test-client-secret'
+    it('should create a token client for the tenant on login.microsoftonline.com', () => {
+      expect(mockedAxios.create).toHaveBeenCalledWith(
+        expect.objectContaining({ baseURL: 'https://login.microsoftonline.com/test-tenant-id' })
       );
     });
 
@@ -116,18 +118,27 @@ describe('DefenderConnector - Multi-Resource Tests', () => {
   describe('Authentication', () => {
     it('should obtain access token on initialization', async () => {
       await connector.initialize();
-      expect(mockCredential.getToken).toHaveBeenCalledWith(
-        'https://api.securitycenter.microsoft.com/.default'
+      expect(mockTokenClient.post).toHaveBeenCalledWith(
+        '/oauth2/v2.0/token',
+        expect.any(URLSearchParams),
+        { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
       );
+      const form = mockTokenClient.post.mock.calls[0][1] as URLSearchParams;
+      expect(Object.fromEntries(form)).toEqual({
+        client_id: 'test-client-id',
+        client_secret: 'test-client-secret',
+        scope: 'https://api.securitycenter.microsoft.com/.default',
+        grant_type: 'client_credentials',
+      });
     });
 
     it('should cache access token', async () => {
       await connector.initialize();
-      const firstCallCount = mockCredential.getToken.mock.calls.length;
+      const firstCallCount = mockTokenClient.post.mock.calls.length;
 
       // Call initialize again - should use cached token
       await connector.initialize();
-      expect(mockCredential.getToken.mock.calls.length).toBe(firstCallCount);
+      expect(mockTokenClient.post.mock.calls.length).toBe(firstCallCount);
     });
   });
 
@@ -634,7 +645,7 @@ describe('DefenderConnector - Multi-Resource Tests', () => {
     });
 
     it('should handle authentication errors gracefully', async () => {
-      mockCredential.getToken.mockRejectedValue(new Error('Invalid client secret'));
+      mockTokenClient.post.mockRejectedValue(new Error('Invalid client secret'));
 
       await expect(connector.initialize()).rejects.toThrow(
         'Azure AD authentication failed'

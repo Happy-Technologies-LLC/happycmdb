@@ -7,7 +7,7 @@
  * Supports devices, applications, compliance policies, configuration profiles, and users
  */
 
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
@@ -18,6 +18,7 @@ import {
   ExtractedRelationship,
   TransformedCI,
   IdentificationAttributes,
+  createConnectorHttpClient,
 } from '@cmdb/integration-framework';
 import * as connectorMetadata from '../connector.json';
 
@@ -55,13 +56,18 @@ export default class IntuneConnector extends BaseIntegrationConnector {
     this.clientSecret = config.connection['client_secret'];
 
     // OAuth client for getting tokens
-    this.client = axios.create({
-      baseURL: `https://login.microsoftonline.com/${this.tenantId}`,
+    // The tenant is placed into the token URL, which receives the client secret (HAP-4189).
+    if (typeof this.tenantId !== 'string' || !/^[A-Za-z0-9.-]+$/.test(this.tenantId)) {
+      throw new Error('Invalid tenant_id');
+    }
+
+    this.client = createConnectorHttpClient({
+      baseURL: `https://login.microsoftonline.com/${encodeURIComponent(this.tenantId)}`,
       timeout: 30000,
     });
 
     // Microsoft Graph API client
-    this.graphClient = axios.create({
+    this.graphClient = createConnectorHttpClient({
       baseURL: 'https://graph.microsoft.com/v1.0',
       timeout: 30000,
     });

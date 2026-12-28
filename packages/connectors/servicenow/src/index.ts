@@ -7,7 +7,7 @@
  * Supports servers, virtual machines, databases, applications, network devices, and relationships
  */
 
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
@@ -18,6 +18,7 @@ import {
   ExtractedRelationship,
   TransformedCI,
   IdentificationAttributes,
+  createConnectorHttpClient,
 } from '@cmdb/integration-framework';
 import * as connectorMetadata from '../connector.json';
 
@@ -39,7 +40,7 @@ export default class ServiceNowConnector extends BaseIntegrationConnector {
     };
 
     if (authType === 'oauth2' && accessToken !== undefined && accessToken !== '') {
-      this.client = axios.create({
+      this.client = createConnectorHttpClient({
         baseURL: `${this.instanceUrl}/api/now`,
         headers: {
           ...baseHeaders,
@@ -48,7 +49,7 @@ export default class ServiceNowConnector extends BaseIntegrationConnector {
         timeout: 30000,
       });
     } else {
-      this.client = axios.create({
+      this.client = createConnectorHttpClient({
         baseURL: `${this.instanceUrl}/api/now`,
         auth: {
           username: config.connection['username'],

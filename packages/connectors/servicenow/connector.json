@@ -33,6 +33,17 @@
         "description": "ServiceNow password",
         "format": "password"
       },
+      "auth_type": {
+        "type": "string",
+        "enum": ["basic", "oauth2"],
+        "default": "basic",
+        "description": "How to authenticate: username and password, or an OAuth 2.0 access token"
+      },
+      "access_token": {
+        "type": "string",
+        "description": "OAuth 2.0 access token, used when auth_type is oauth2",
+        "format": "password"
+      },
       "sync_direction": {
         "type": "string",
         "enum": ["import", "export", "bidirectional"],

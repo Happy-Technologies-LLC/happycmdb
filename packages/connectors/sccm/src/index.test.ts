@@ -8,12 +8,23 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import sql from 'mssql';
-import SCCMConnector from './index';
+import ReleasedSccmConnector from './index';
 import { ConnectorConfiguration } from '@cmdb/integration-framework';
 
 // Mock mssql
 vi.mock('mssql');
 const mockedSql = sql as any;
+
+// The server name is not resolvable here; connector-egress.test.ts covers the checked socket connector.
+vi.mock('@cmdb/integration-framework', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@cmdb/integration-framework')>()),
+  createCheckedSocketConnector: async (host: string) => ({ address: host, connect: async () => undefined }),
+}));
+
+/** The connection code below the availability switch. */
+class SCCMConnector extends ReleasedSccmConnector {
+  protected override requireAvailable(): void {}
+}
 
 describe('SCCMConnector - Multi-Resource Tests', () => {
   let connector: SCCMConnector;
@@ -43,6 +54,7 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
       connect: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
       request: vi.fn(() => ({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockResolvedValue({ recordset: [] }),
       })),
     };
@@ -112,6 +124,7 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
   describe('Test Connection', () => {
     it('should successfully test connection', async () => {
       mockConnectionPool.request.mockReturnValue({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockResolvedValue({
           recordset: [{ Version: 'Microsoft SQL Server 2019' }]
         })
@@ -125,6 +138,7 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
 
     it('should handle connection failure', async () => {
       mockConnectionPool.request.mockReturnValue({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockRejectedValue(new Error('Connection refused'))
       });
 
@@ -186,6 +200,7 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
       ];
 
       mockConnectionPool.request.mockReturnValue({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockResolvedValue({ recordset: mockDevices })
       });
 
@@ -203,6 +218,7 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
 
     it('should apply active_only filter', async () => {
       mockConnectionPool.request.mockReturnValue({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockResolvedValue({ recordset: [] })
       });
 
@@ -218,6 +234,7 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
 
     it('should apply last_scan_days filter', async () => {
       mockConnectionPool.request.mockReturnValue({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockResolvedValue({ recordset: [] })
       });
 
@@ -285,6 +302,7 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
       ];
 
       mockConnectionPool.request.mockReturnValue({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockResolvedValue({ recordset: mockSoftware })
       });
 
@@ -300,6 +318,7 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
 
     it('should exclude Microsoft software when include_system_software is false', async () => {
       mockConnectionPool.request.mockReturnValue({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockResolvedValue({ recordset: [] })
       });
 
@@ -334,6 +353,7 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
       ];
 
       mockConnectionPool.request.mockReturnValue({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockResolvedValue({ recordset: mockSoftware })
       });
 
@@ -382,6 +402,7 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
       ];
 
       mockConnectionPool.request.mockReturnValue({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockResolvedValue({ recordset: mockCollections })
       });
 
@@ -397,6 +418,7 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
 
     it('should exclude system collections when exclude_system_collections is true', async () => {
       mockConnectionPool.request.mockReturnValue({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockResolvedValue({ recordset: [] })
       });
 
@@ -412,6 +434,7 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
 
     it('should apply min_member_count filter', async () => {
       mockConnectionPool.request.mockReturnValue({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockResolvedValue({ recordset: [] })
       });
 
@@ -422,7 +445,8 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
 
       const queryCall = mockConnectionPool.request().query;
       const sqlQuery = queryCall.mock.calls[0][0];
-      expect(sqlQuery).toContain('coll.MemberCount >= 10');
+      expect(sqlQuery).toContain('coll.MemberCount >= @minMemberCount');
+      expect(mockConnectionPool.request().input).toHaveBeenCalledWith('minMemberCount', 10);
     });
   });
 
@@ -466,6 +490,7 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
       ];
 
       mockConnectionPool.request.mockReturnValue({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockResolvedValue({ recordset: mockUpdates })
       });
 
@@ -482,21 +507,25 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
 
     it('should filter by severity levels', async () => {
       mockConnectionPool.request.mockReturnValue({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockResolvedValue({ recordset: [] })
       });
 
       await connector.initialize();
       await connector.extractResource('updates', {
-        severity_levels: ['Critical']
+        severity_levels: ["x') OR 1=1 --"]
       });
 
       const queryCall = mockConnectionPool.request().query;
       const sqlQuery = queryCall.mock.calls[0][0];
-      expect(sqlQuery).toContain("upd.SeverityName IN ('Critical')");
+      expect(sqlQuery).toContain('upd.SeverityName IN (@severity0)');
+      expect(sqlQuery).not.toContain('OR 1=1');
+      expect(mockConnectionPool.request().input).toHaveBeenCalledWith('severity0', "x') OR 1=1 --");
     });
 
     it('should filter deployed updates only', async () => {
       mockConnectionPool.request.mockReturnValue({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockResolvedValue({ recordset: [] })
       });
 
@@ -512,6 +541,7 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
 
     it('should filter required updates only', async () => {
       mockConnectionPool.request.mockReturnValue({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockResolvedValue({ recordset: [] })
       });
 
@@ -675,6 +705,7 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
       ];
 
       mockConnectionPool.request.mockReturnValue({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockResolvedValue({ recordset: mockSoftwareRel })
       });
 
@@ -764,6 +795,7 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
 
     it('should handle SQL query errors gracefully', async () => {
       mockConnectionPool.request.mockReturnValue({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockRejectedValue(new Error('SQL error'))
       });
 
@@ -775,6 +807,7 @@ describe('SCCMConnector - Multi-Resource Tests', () => {
 
     it('should not throw on relationship extraction failure', async () => {
       mockConnectionPool.request.mockReturnValue({
+        input: vi.fn().mockReturnThis(),
         query: vi.fn().mockRejectedValue(new Error('SQL error'))
       });
 

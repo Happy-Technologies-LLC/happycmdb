@@ -44,6 +44,7 @@ export {
   DISCOVERY_TARGET_REFUSED, assertDiscoveryAddress, assertDiscoveryHostname,
   assertDiscoveryRange, resolveDiscoveryHost, connectDiscoveryHost, assertDiscoveryScanVolume,
 } from './security/discovery-egress';
+export { CONNECTOR_TARGET_REFUSED, ConnectorTargetError, assertConnectorTargets } from './security/connector-targets';
 export type { RetryOptions } from './utils/retry';
 
 // Export queue management
@@ -76,6 +77,8 @@ export { EncryptionService, getEncryptionService, resetEncryptionService } from 
 
 // HAP-4188: split-and-encrypt of connector connection secrets
 export {
+  CONNECTOR_SECRETS_REQUIRED,
+  ConnectorSecretsRequiredError,
   CONNECTOR_SECRETS_UNREADABLE,
   CONNECTION_COLUMNS,
   isConnectionObject,

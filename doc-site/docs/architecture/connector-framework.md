@@ -704,17 +704,33 @@ async extract(): Promise<ExtractedData[]> {
 - Inline connection secrets are write-only and confined to organization-scoped execution.
 - Stored credential references currently fail closed before lookup or decryption.
 - Secrets and raw provider errors never appear in connector API responses or logs.
+- A saved secret is never carried to a new target. An update (REST, GraphQL or integration hub) that changes any `connection` field not marked secret in the connector's schema must supply every saved secret again in the same request, fields the schema does not declare included. This covers addresses, tenant and account names, `verify_ssl`, `ca_bundle` and filters; only `sync_direction` is exempt, and sending a saved value again is not a change. Otherwise the request is refused with `Changing where this connector connects requires its saved secrets to be supplied again` and nothing is written. Renaming, rescheduling and rotating one secret need no other secret.
+
+### Outbound network targets
+
+Connectors reach public addresses only. A target is refused both when the configuration is saved (REST, GraphQL and integration hub) and again each time the connector connects, so a name that later resolves to an internal address is refused too. There is no configuration switch to allow one.
+
+- Refused: private, loopback, link-local, cloud-metadata and other reserved addresses; names ending in `.internal`, `.local`, `.localhost` or `.svc`; and names with a platform service label such as `localhost`, `metadata`, `db`, `database`, `redis`, `postgres` or `neo4j` (for example `db.example.com`). A name is refused if any of its DNS answers is refused.
+- An on-premises appliance on a private network cannot be connected, with or without `ca_bundle`.
+- Redirects are not followed. Configure the final URL; an API that answers with a redirect fails the request.
+- `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are ignored, and a response larger than 32 MiB is rejected.
+- SCCM takes a host name or address in `server`; the `host\instance` form is refused.
+- All name lookups of one save share a 5 second deadline; a name that has not resolved by then is refused. A run in which a target is refused is recorded as `failed`; a DNS lookup that itself fails also opens no connection but counts as an ordinary resource error.
+- Saving a refused target answers `400` (GraphQL: `BAD_USER_INPUT`) with the message `Connector target refused`.
+- New connectors must send all traffic through `createConnectorHttpClient` (HTTP) or `createCheckedSocketConnector` (other TCP clients) from `@cmdb/integration-framework`.
 
 ### TLS certificate verification
 
-The infoblox, rubrik, tenable and veeam connectors verify the appliance certificate and host name by default (`verify_ssl` defaults to `true`). Appliances signed by a private CA are supported without disabling verification through the per-connector `ca_bundle` connection option:
+The infoblox, rubrik, sccm, tenable and veeam connectors verify the server certificate and host name by default (`verify_ssl` defaults to `true`). Appliances signed by a private CA are supported without disabling verification through the per-connector `ca_bundle` connection option:
 
 ```json
-{ "grid_master_url": "https://ipam.corp.example", "ca_bundle": "/etc/cmdb/corp-root-ca.pem" }
+{ "grid_master_url": "https://ipam.example.com", "ca_bundle": "/etc/cmdb/corp-root-ca.pem" }
 ```
 
 - `ca_bundle` is PEM text or a path to a PEM file. It replaces Node's built-in trust store for that connector, so include every CA in the chain you need. A missing file, a path that is not a regular file (device, FIFO, directory), a file over 1 MiB, or text with no PEM certificate fails connector creation rather than falling back.
 - `verify_ssl: false` remains as an explicit opt-out and logs a warning each time the connector is created. The `ca_bundle` is still validated first, so an invalid `ca_bundle` fails connector creation even when `verify_ssl` is `false`; with a valid one, the opt-out ignores it and nothing is verified.
+- The SCCM connector is not available yet: it opens no connection. What follows applies once it is turned on.
+- SCCM connects over TDS, not HTTPS, with the same two options. **A SCCM SQL Server with a self-signed certificate now needs `ca_bundle` or an explicit `verify_ssl: false`.** An IP address in `server` must appear in the certificate as an IP subject alternative name, and a server that does not agree to encrypt is refused even with `verify_ssl: false`.
 - The shared implementation is `buildConnectorHttpsAgent` in `@cmdb/integration-framework`; new HTTPS connectors should call it instead of constructing an `https.Agent`.
 
 ### Connector trust boundary

@@ -10,6 +10,8 @@
  * of migration 064 still counts it. Plaintext secrets are never sent to PostgreSQL.
  */
 
+import { isDeepStrictEqual } from 'util';
+
 import { EncryptionService, getEncryptionService } from '../services/encryption.service';
 
 type JsonObject = Record<string, unknown>;
@@ -33,23 +35,35 @@ export function isConnectionObject(value: unknown): value is JsonObject {
 const isScalar = (value: unknown): boolean =>
   value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
 
+const own = (object: JsonObject, name: string): unknown =>
+  Object.prototype.hasOwnProperty.call(object, name) ? object[name] : undefined;
+
+/** The field declarations of `{properties: {...}}` or of a flat `{name: {type, ...}}` map. */
+function schemaFields(schema: unknown): JsonObject {
+  const root = isConnectionObject(schema) ? schema : {};
+  const properties = root['properties'];
+  return isConnectionObject(properties) ? properties : root;
+}
+
+/** How the schema declares `name`; undefined when it does not. */
+function declaredAs(fields: JsonObject, name: string): 'secret' | 'readable' | undefined {
+  const field = own(fields, name);
+  if (!isConnectionObject(field)) {
+    return undefined;
+  }
+  return field['sensitive'] === true || field['type'] === 'password' || field['format'] === 'password'
+    ? 'secret'
+    : 'readable';
+}
+
 /** Whether `name` may be stored readable: declared by the schema, not marked secret, and not a nested object. */
 function staysReadable(fields: JsonObject, name: string, value: unknown): boolean {
-  const field = Object.prototype.hasOwnProperty.call(fields, name) ? fields[name] : undefined;
-  if (!isConnectionObject(field)) {
-    return false;
-  }
-  if (field['sensitive'] === true || field['type'] === 'password' || field['format'] === 'password') {
-    return false;
-  }
-  return Array.isArray(value) ? value.every(isScalar) : isScalar(value);
+  return declaredAs(fields, name) === 'readable' && (Array.isArray(value) ? value.every(isScalar) : isScalar(value));
 }
 
 /** Divides a connection by the connector's schema: `{properties: {...}}` or a flat `{name: {type, ...}}` map. */
 export function splitConnection(connection: JsonObject, schema: unknown): { readable: JsonObject; secret: JsonObject } {
-  const root = isConnectionObject(schema) ? schema : {};
-  const properties = root['properties'];
-  const fields = isConnectionObject(properties) ? properties : root;
+  const fields = schemaFields(schema);
   const readable: Array<[string, unknown]> = [];
   const secret: Array<[string, unknown]> = [];
   for (const entry of Object.entries(connection)) {
@@ -149,6 +163,62 @@ export function mergeConnectionPatch(base: unknown, patch: unknown): unknown {
   return Object.fromEntries(merged);
 }
 
+export const CONNECTOR_SECRETS_REQUIRED =
+  'Changing where this connector connects requires its saved secrets to be supplied again';
+
+export class ConnectorSecretsRequiredError extends Error {
+  constructor() {
+    super(CONNECTOR_SECRETS_REQUIRED);
+    this.name = 'ConnectorSecretsRequiredError';
+  }
+}
+
+/**
+ * Connection fields that cannot move a secret or weaken who receives it. Every other field not marked secret can,
+ * a new one included, until it is listed here. `sync_direction`: no connector reads it.
+ */
+const HARMLESS_FIELDS: ReadonlySet<string> = new Set(['sync_direction']);
+
+/** A value as connectors read it: absent, null and empty are the same; only `false` turns `verify_ssl` off. */
+function asRead(name: string, value: unknown): unknown {
+  if (name === 'verify_ssl') {
+    return value !== false;
+  }
+  return value === null || value === '' ? undefined : value;
+}
+
+/** Whether any of the saved `value` is still there after mergeConnectionPatch applies `patch` to it. */
+function survives(value: unknown, patch: unknown): boolean {
+  if (value === undefined || value === null || value === '') {
+    return false; // nothing is saved
+  }
+  if (isConnectionObject(value)) {
+    if (patch !== undefined && !isConnectionObject(patch)) {
+      return false;
+    }
+    return Object.entries(value).some(([name, child]) => survives(child, isConnectionObject(patch) ? own(patch, name) : undefined));
+  }
+  // An empty object patch changes nothing.
+  return patch === undefined || (isConnectionObject(patch) && Object.keys(patch).length === 0);
+}
+
+/**
+ * Whether the update changes where a secret goes, or weakens who can receive it, while a saved secret is kept.
+ * A field the schema does not declare counts as both: a target, and a secret.
+ */
+function redirectsKeptSecret(saved: JsonObject, patch: JsonObject, merged: JsonObject, schema: unknown): boolean {
+  const fields = schemaFields(schema);
+  const moved = Object.keys(merged).some(
+    (name) =>
+      declaredAs(fields, name) !== 'secret' &&
+      !HARMLESS_FIELDS.has(name) &&
+      !isDeepStrictEqual(asRead(name, own(saved, name)), asRead(name, merged[name])),
+  );
+  return moved && Object.entries(saved).some(
+    ([name, value]) => declaredAs(fields, name) !== 'readable' && survives(value, own(patch, name)),
+  );
+}
+
 /** Locks one configuration row and reads its stored connection and its connector's schema. */
 export const selectConnectionForUpdate = (where: string): string =>
   `SELECT c.connection, c.connection_secrets, ic.configuration_schema
@@ -161,6 +231,8 @@ export const selectConnectionForUpdate = (where: string): string =>
  * For an update, inside the caller's transaction: locks the owned row, applies `patch` to the opened connection and
  * seals the result. null when the organization has no such configuration. The row stays locked until the transaction
  * ends, so no concurrent patch is lost.
+ *
+ * @throws ConnectorSecretsRequiredError when the patch redirects a saved secret it does not supply again.
  */
 export async function sealConnectionUpdate(
   query: ConnectorQuery,
@@ -177,7 +249,11 @@ export async function sealConnectionUpdate(
   if (row === undefined) {
     return null;
   }
-  const merged = mergeConnectionPatch(openConnection(row['connection'], row['connection_secrets']), patch) as JsonObject;
+  const opened = openConnection(row['connection'], row['connection_secrets']);
+  const merged = mergeConnectionPatch(opened, patch) as JsonObject;
+  if (redirectsKeptSecret(isConnectionObject(opened) ? opened : {}, patch, merged, row['configuration_schema'])) {
+    throw new ConnectorSecretsRequiredError();
+  }
   return sealConnection(merged, row['configuration_schema']);
 }
 

@@ -14,6 +14,12 @@ import axios from 'axios';
 jest.mock('axios');
 const mockedAxios = axios as jest.Mocked<typeof axios>;
 
+// The connector's transport is the shared guarded client; route it to the mocked axios.
+jest.mock('@cmdb/integration-framework', () => ({
+  ...jest.requireActual('@cmdb/integration-framework'),
+  createConnectorHttpClient: (config: object) => require('axios').default.create(config),
+}));
+
 describe('CiscoMerakiConnector', () => {
   let connector: CiscoMerakiConnector;
   let mockAxiosInstance: any;

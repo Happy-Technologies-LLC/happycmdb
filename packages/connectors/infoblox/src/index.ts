@@ -7,7 +7,7 @@
  * Supports networks, hosts, DNS records (A/CNAME), and DHCP ranges
  */
 
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
@@ -19,6 +19,7 @@ import {
   ExtractedRelationship,
   TransformedCI,
   IdentificationAttributes,
+  createConnectorHttpClient,
 } from '@cmdb/integration-framework';
 import * as connectorMetadata from '../connector.json';
 
@@ -78,7 +79,7 @@ export default class InfobloxConnector extends BaseIntegrationConnector {
     this.wapiVersion = config.connection['wapi_version'] || 'v2.12';
 
     // Create axios client with basic authentication
-    this.client = axios.create({
+    this.client = createConnectorHttpClient({
       baseURL: `${this.gridMasterUrl}/wapi/${this.wapiVersion}`,
       auth: {
         username: config.connection['username'],
@@ -89,8 +90,7 @@ export default class InfobloxConnector extends BaseIntegrationConnector {
         'Accept': 'application/json',
       },
       timeout: 30000,
-      httpsAgent: buildConnectorHttpsAgent(config.connection, 'infoblox'),
-    });
+    }, buildConnectorHttpsAgent(config.connection, 'infoblox').options);
   }
 
   async initialize(): Promise<void> {

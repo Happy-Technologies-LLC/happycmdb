@@ -5,13 +5,14 @@
  * Wiz OAuth authentication module
  */
 
-import axios from 'axios';
 import { logger } from '@cmdb/common';
+import { createConnectorHttpClient } from '@cmdb/integration-framework';
 import { OAuthTokenResponse } from './types';
 
 export class WizAuthManager {
   private accessToken?: string;
   private tokenExpiry?: number;
+  private client = createConnectorHttpClient({});
 
   constructor(
     private authUrl: string,
@@ -23,7 +24,7 @@ export class WizAuthManager {
     try {
       logger.info('Authenticating with Wiz API');
 
-      const response = await axios.post<OAuthTokenResponse>(
+      const response = await this.client.post<OAuthTokenResponse>(
         this.authUrl,
         {
           grant_type: 'client_credentials',

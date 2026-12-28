@@ -150,14 +150,16 @@ export class IntegrationManager {
 
   async testConnector(configId: string, organizationId: string | null): Promise<{ success: boolean }> {
     const config = await this.ownedConfig(configId, organizationId);
-    const connector = this.createConnector(config);
+    // Constructors read `ca_bundle`: one that cannot be used is a failed test like any other.
+    let connector: BaseIntegrationConnector | undefined;
     try {
+      connector = this.createConnector(config);
       const result = await connector.testConnection();
       return { success: result.success === true };
     } catch {
       return { success: false };
     } finally {
-      await connector.cleanup();
+      await connector?.cleanup();
     }
   }
 

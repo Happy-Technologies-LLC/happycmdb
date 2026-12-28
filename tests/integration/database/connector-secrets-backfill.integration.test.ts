@@ -26,7 +26,8 @@ assertIsolatedIntegrationTarget();
 const TYPE = 'hap4188-integration';
 const ORG = '10000000-0000-4000-8000-000000004188';
 const SECRET = 'test-connector-secret-HAP4188';
-const SCHEMA = { endpoint: { type: 'string' } };
+// `patched`, `first` and `second` are the readable fields the concurrent writers add.
+const SCHEMA = { endpoint: { type: 'string' }, patched: { type: 'string' }, first: { type: 'string' }, second: { type: 'string' } };
 const user = { _userId: 'test-user', _username: 'test-user', _role: 'admin', _organizationId: ORG } as const;
 
 const sql = (text: string, params: unknown[] = []) => getPostgresClient().query(text, params).then(result => result.rows);
@@ -117,6 +118,8 @@ describe('connector connection secrets on PostgreSQL', () => {
     await sql('DELETE FROM connector_configurations');
     const connection = { endpoint: 'https://fake-host.test', api_token: SECRET };
     const patch = { patched: 'test-patched' };
+    // A new field of a connection that holds a secret is saved only together with that secret.
+    const sent = { ...patch, api_token: SECRET };
     const hub = express();
     hub.use(express.json(), (req, _res, next) => { Object.assign(req, { user }); next(); });
     hub.use(connectorsRouter);
@@ -124,15 +127,15 @@ describe('connector connection secrets on PostgreSQL', () => {
       let status = 200;
       const response = { status(code: number) { status = code; return this; }, json() { return this; } };
       await new ConnectorConfigCRUDController(getPostgresClient().pool).updateConfiguration(
-        { params: { id }, body: { connection: patch }, user } as unknown as Request, response as unknown as Response);
+        { params: { id }, body: { connection: sent }, user } as unknown as Request, response as unknown as Response);
       expect(status).toBe(200);
     };
     const writers: Array<{ name: string; added: object; write: (id: string) => Promise<unknown> }> = [
       { name: 'hap4188-rest', added: patch, write: rest },
       { name: 'hap4188-graphql', added: patch, write: id => connectorResolvers.Mutation.updateConnectorConfiguration(
-        undefined, { id, input: { connection: patch } }, { user } as never) },
+        undefined, { id, input: { connection: sent } }, { user } as never) },
       { name: 'hap4188-hub', added: patch,
-        write: () => request(hub).put('/hap4188-hub').send({ connection: patch }).expect(200).then() },
+        write: () => request(hub).put('/hap4188-hub').send({ connection: sent }).expect(200).then() },
       { name: 'hap4188-backfill', added: {}, write: () => script('--backfill-connectors') },
     ];
     const add = (key: string) => `UPDATE connector_configurations

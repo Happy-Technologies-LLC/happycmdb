@@ -22,6 +22,8 @@ import {
   ConnectorEvent,
 } from '../types/connector.types';
 
+import { targetRefusals } from './guarded-http';
+
 export abstract class BaseIntegrationConnector extends EventEmitter {
   protected config: ConnectorConfiguration;
   protected metadata: ConnectorMetadata;
@@ -265,9 +267,20 @@ export abstract class BaseIntegrationConnector extends EventEmitter {
    * resolved, `recordsFailed` counts extracted records whose transform threw. A
    * resource whose extraction throws contributes 0 to every counter (its record
    * count is unknown). Rejects with `CONNECTOR_RUN_FAILED` only for failures outside
-   * the per-resource loops (initialization, resource ordering).
+   * the per-resource loops (initialization, resource ordering), and when a connection
+   * target was refused anywhere in the run.
    */
   async run(): Promise<ConnectorRunCounts> {
+    const refusal = { refused: false };
+    const counts = await targetRefusals.run(refusal, () => this.runResources());
+    if (refusal.refused) {
+      logger.error('Connector run failed: a connection target was refused');
+      throw new Error('CONNECTOR_RUN_FAILED');
+    }
+    return counts;
+  }
+
+  private async runResources(): Promise<ConnectorRunCounts> {
     const startTime = Date.now();
 
     try {

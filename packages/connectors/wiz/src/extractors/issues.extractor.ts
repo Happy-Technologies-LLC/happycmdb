@@ -6,7 +6,7 @@
  * Handles extraction of security issues from Wiz GraphQL API
  */
 
-import { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
 import { logger } from '@cmdb/common';
 import { ExtractedData } from '@cmdb/integration-framework';
 import { WizIssue, GraphQLResponse } from '../types';

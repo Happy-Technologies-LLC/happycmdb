@@ -7,7 +7,7 @@
  * Supports applications, tiers, nodes, and backends with relationship inference
  */
 
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
@@ -18,6 +18,7 @@ import {
   ExtractedRelationship,
   TransformedCI,
   IdentificationAttributes,
+  createConnectorHttpClient,
 } from '@cmdb/integration-framework';
 import * as connectorMetadata from '../connector.json';
 
@@ -87,7 +88,7 @@ export default class AppDynamicsConnector extends BaseIntegrationConnector {
     // AppDynamics uses username@accountName format for authentication
     const authUsername = `${this.username}@${this.accountName}`;
 
-    this.client = axios.create({
+    this.client = createConnectorHttpClient({
       baseURL: this.controllerUrl,
       auth: {
         username: authUsername,

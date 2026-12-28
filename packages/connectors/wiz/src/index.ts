@@ -7,7 +7,7 @@
  * Supports cloud resources, vulnerabilities, security issues, and identities
  */
 
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
@@ -18,6 +18,7 @@ import {
   ExtractedRelationship,
   TransformedCI,
   IdentificationAttributes,
+  createConnectorHttpClient,
 } from '@cmdb/integration-framework';
 import * as connectorMetadata from '../connector.json';
 import { WizAuthManager } from './auth';
@@ -48,7 +49,7 @@ export default class WizConnector extends BaseIntegrationConnector {
 
     this.authManager = new WizAuthManager(authUrl, clientId, clientSecret);
 
-    this.client = axios.create({
+    this.client = createConnectorHttpClient({
       baseURL: this.apiUrl,
       headers: {
         'Content-Type': 'application/json',

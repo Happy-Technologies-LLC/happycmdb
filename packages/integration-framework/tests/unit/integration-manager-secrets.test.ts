@@ -108,6 +108,13 @@ it('gives the connector run the connection as it was saved', async () => {
   expect(received).toEqual([connection]);
 });
 
+it('answers a ca_bundle the connector cannot use as a failed test', async () => {
+  jest.spyOn(getConnectorRegistry(), 'createConnector').mockImplementation(() => {
+    throw new Error('test: ca_bundle file could not be read');
+  });
+  await expect(getIntegrationManager().testConnector(OWNED, ORG)).resolves.toEqual({ success: false });
+});
+
 it('refuses a foreign or disabled configuration and a credential reference before any decryption', async () => {
   const received = connectors();
   const decrypt = jest.spyOn(EncryptionService.prototype, 'decrypt');

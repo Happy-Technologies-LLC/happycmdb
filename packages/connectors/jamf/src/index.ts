@@ -7,7 +7,7 @@
  * Supports computers, mobile devices, applications, and policies
  */
 
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
 import { parseStringPromise } from 'xml2js';
 import { logger } from '@cmdb/common';
 import {
@@ -19,6 +19,7 @@ import {
   ExtractedRelationship,
   TransformedCI,
   IdentificationAttributes,
+  createConnectorHttpClient,
 } from '@cmdb/integration-framework';
 import * as connectorMetadata from '../connector.json';
 
@@ -34,7 +35,7 @@ export default class JAMFConnector extends BaseIntegrationConnector {
     this.jamfUrl = config.connection['jamf_url'];
     this.useClassicAPI = config.connection['use_classic_api'] !== false; // Default to true
 
-    this.client = axios.create({
+    this.client = createConnectorHttpClient({
       baseURL: this.jamfUrl,
       auth: {
         username: config.connection['username'],

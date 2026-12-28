@@ -12,9 +12,13 @@ import {
 } from '@cmdb/api-server/auth/connector-scope';
 import type { TokenPayload } from '@cmdb/api-server/auth/types';
 import { ROLE_PERMISSIONS } from '@cmdb/api-server/auth/types';
-import { ConnectorJsonPatchBudget, ConnectorJsonPatchError, connectorJsonMerge, isConnectorJsonResultLimit, CONNECTOR_JSON_LIMIT_MESSAGE } from '@cmdb/api-server/services/connector-json-merge';
+import { assertConnectorJsonBudget, ConnectorJsonPatchBudget, ConnectorJsonPatchError, connectorJsonMerge, isConnectorJsonResultLimit, CONNECTOR_JSON_LIMIT_MESSAGE } from '@cmdb/api-server/services/connector-json-merge';
 import { publicInstalledConnector } from '@cmdb/api-server/services/public-installed-connector';
-import { isConnectionObject, sealConnection, sealConnectionUpdate, connectionValues, connectionAssignments } from '@cmdb/common';
+import {
+  isConnectionObject, sealConnection, sealConnectionUpdate, connectionValues, connectionAssignments,
+  assertConnectorTargets, ConnectorTargetError, CONNECTOR_TARGET_REFUSED,
+  ConnectorSecretsRequiredError, CONNECTOR_SECRETS_REQUIRED,
+} from '@cmdb/common';
 
 export const connectorsRouter = Router();
 const integrationManager = getIntegrationManager();
@@ -26,10 +30,18 @@ const scope = (req: Request) => connectorScope((req as AuthenticatedRequest).use
 function values(req: Request): [string | null, boolean] {
   return scopeValues((req as AuthenticatedRequest).user);
 }
-const invalidPatch = (res: Response, error: unknown) =>
-  error instanceof ConnectorJsonPatchError || isConnectorJsonResultLimit(error)
+// Input the caller can correct is a 400 with fixed text; anything else is the generic failure.
+const invalidPatch = (res: Response, error: unknown) => {
+  if (error instanceof ConnectorTargetError) {
+    return res.status(400).json({ error: 'Bad Request', message: CONNECTOR_TARGET_REFUSED });
+  }
+  if (error instanceof ConnectorSecretsRequiredError) {
+    return res.status(400).json({ error: 'Bad Request', message: CONNECTOR_SECRETS_REQUIRED });
+  }
+  return error instanceof ConnectorJsonPatchError || isConnectorJsonResultLimit(error)
     ? res.status(400).json({ error: 'Bad Request', message: CONNECTOR_JSON_LIMIT_MESSAGE })
     : failed(res);
+};
 function requireConnectorWrite(req: Request, res: Response, next: NextFunction): void {
   const user = (req as AuthenticatedRequest).user;
   if (!user || !ROLE_PERMISSIONS[user._role]?.includes('write')) {
@@ -130,6 +142,7 @@ connectorsRouter.post('/', requireConnectorWrite, async (req, res) => {
     const budget = new ConnectorJsonPatchBudget();
     budget.add(connection);
     const optionsJson = budget.add(options ?? {});
+    await assertConnectorTargets(connection, options, undefined);
     const installed = await postgresClient.query(
       'SELECT configuration_schema FROM installed_connectors WHERE connector_type = $1', [type]
     );
@@ -161,6 +174,11 @@ connectorsRouter.put('/:name', requireConnectorWrite, async (req, res) => {
     if (patch !== undefined) {
       budget.add(patch); // bounds the patch before it is merged and encrypted
     }
+    if (!(await ownedConfig(req))) {
+      return res.status(404).json(CONFIG_NOT_FOUND);
+    }
+    assertConnectorJsonBudget(connection, options);
+    await assertConnectorTargets(connection, options, undefined);
     if (isConnectionObject(options) && Object.keys(options).length > 0) {
       fields.push(`options = ${connectorJsonMerge('c.options', options, params, budget)}`);
     }

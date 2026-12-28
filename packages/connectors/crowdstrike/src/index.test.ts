@@ -16,6 +16,13 @@ import { logger } from '@cmdb/common';
 vi.mock('axios');
 const mockedAxios = axios as any;
 
+// The connector's transport is the shared guarded client; route it to the mocked axios. The client built
+// without a config only posts the token request, which these tests mock as `axios.post`.
+vi.mock('@cmdb/integration-framework', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@cmdb/integration-framework')>()),
+  createConnectorHttpClient: (config: object) => (Object.keys(config).length ? axios.create(config) : axios),
+}));
+
 describe('CrowdStrikeConnector - Multi-Resource Tests', () => {
   let connector: CrowdStrikeConnector;
   let mockAxiosInstance: any;

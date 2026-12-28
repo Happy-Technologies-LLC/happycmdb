@@ -7,7 +7,7 @@
  * Supports clusters, protected VMs, physical hosts, and SLA domains
  */
 
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
@@ -19,6 +19,7 @@ import {
   ExtractedRelationship,
   TransformedCI,
   IdentificationAttributes,
+  createConnectorHttpClient,
 } from '@cmdb/integration-framework';
 import * as connectorMetadata from '../connector.json';
 
@@ -126,7 +127,7 @@ export default class RubrikConnector extends BaseIntegrationConnector {
     this.clusterUrl = config.connection['cluster_url'];
     this.apiVersion = config.connection['api_version'] || 'v1';
 
-    this.client = axios.create({
+    this.client = createConnectorHttpClient({
       baseURL: `${this.clusterUrl}/api/${this.apiVersion}`,
       auth: {
         username: config.connection['username'],
@@ -137,8 +138,7 @@ export default class RubrikConnector extends BaseIntegrationConnector {
         'Accept': 'application/json',
       },
       timeout: 60000,
-      httpsAgent: buildConnectorHttpsAgent(config.connection, 'rubrik'),
-    });
+    }, buildConnectorHttpsAgent(config.connection, 'rubrik').options);
   }
 
   async initialize(): Promise<void> {

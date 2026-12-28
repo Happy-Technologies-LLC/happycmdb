@@ -7,12 +7,15 @@
  * Supports devices, software inventory, collections, and software updates
  */
 
-import sql from 'mssql';
+import type sql from 'mssql';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
+  buildConnectorHttpsAgent,
+  createCheckedSocketConnector,
   ConnectorConfiguration,
   ConnectorMetadata,
+  ConnectorRunCounts,
   TestResult,
   ExtractedData,
   ExtractedRelationship,
@@ -20,6 +23,9 @@ import {
   IdentificationAttributes,
 } from '@cmdb/integration-framework';
 import * as connectorMetadata from '../connector.json';
+import { requireTdsEncryption } from './require-encryption';
+
+export const SCCM_UNAVAILABLE = 'The SCCM connector is not available yet';
 
 export default class SCCMConnector extends BaseIntegrationConnector {
   private connectionConfig: sql.config;
@@ -37,7 +43,6 @@ export default class SCCMConnector extends BaseIntegrationConnector {
       database: config.connection['database'],
       options: {
         encrypt: true,
-        trustServerCertificate: true,
         enableArithAbort: true,
       },
       pool: {
@@ -64,11 +69,49 @@ export default class SCCMConnector extends BaseIntegrationConnector {
     }
   }
 
+  /**
+   * The one switch. SCCM opens no connection until its SQL driver is isolated: `tedious` throws on a
+   * malformed server answer outside any promise, which ends the whole process. Only a code change turns
+   * it on. Tests override this to drive the connection code below it.
+   */
+  protected requireAvailable(): void {
+    logger.warn(SCCM_UNAVAILABLE);
+    throw new Error(SCCM_UNAVAILABLE);
+  }
+
+  override async run(): Promise<ConnectorRunCounts> {
+    this.requireAvailable();
+    return super.run();
+  }
+
   async initialize(): Promise<void> {
+    // Every connection, whatever the entry point, opens here.
+    this.requireAvailable();
     logger.info('Initializing SCCM connector');
 
-    // Create connection pool
-    this.connectionPool = new sql.ConnectionPool(this.connectionConfig);
+    // Same `verify_ssl` / `ca_bundle` options as the HTTPS connectors: verification is on by default.
+    const tls = buildConnectorHttpsAgent(this.config.connection, 'sccm').options;
+    // Dynamic on purpose: a switched-off connector must not load its driver.
+    const { default: mssql } = await import('mssql');
+
+    // Refuses an internal target, `host\instance` included, and pins the address (HAP-4189).
+    const { server, options } = this.connectionConfig;
+    const { address, connect } = await createCheckedSocketConnector(server, 1433);
+
+    // Create connection pool: it dials only the checked address. The certificate is verified against the
+    // configured `server` (an IP SAN when that is a literal address), not against the dialled address.
+    this.connectionPool = new mssql.ConnectionPool({
+      ...this.connectionConfig,
+      server: address,
+      port: 1433,
+      options: {
+        ...options,
+        trustServerCertificate: tls.rejectUnauthorized === false,
+        ...(tls.ca !== undefined ? { cryptoCredentialsDetails: { ca: tls.ca } } : {}),
+        serverName: server,
+        connector: async () => requireTdsEncryption(await connect()),
+      },
+    });
     await this.connectionPool.connect();
 
     this.isInitialized = true;
@@ -99,8 +142,9 @@ export default class SCCMConnector extends BaseIntegrationConnector {
           enabled_resources: this.getEnabledResources(),
         },
       };
-    } catch (error: any) {
-      return { success: false, message: 'Connection failed' };
+    } catch (error) {
+      const unavailable = error instanceof Error && error.message === SCCM_UNAVAILABLE;
+      return { success: false, message: unavailable ? SCCM_UNAVAILABLE : 'Connection failed' };
     }
   }
 
@@ -381,7 +425,7 @@ export default class SCCMConnector extends BaseIntegrationConnector {
         LEFT JOIN v_CollectionRuleDirect rules ON coll.CollectionID = rules.CollectionID
         WHERE coll.CollectionType = 2  -- Device collections only (not user collections)
           ${excludeSystemCollections ? "AND coll.IsBuiltIn = 0" : ""}
-          AND coll.MemberCount >= ${minMemberCount}
+          AND coll.MemberCount >= @minMemberCount
           AND CAST(coll.CollectionID AS INT) > ${offset}
         GROUP BY
           coll.CollectionID, coll.Name, coll.Comment, coll.MemberCount,
@@ -391,7 +435,7 @@ export default class SCCMConnector extends BaseIntegrationConnector {
         ORDER BY CAST(coll.CollectionID AS INT)
       `;
 
-      const result = await pool.request().query(query);
+      const result = await pool.request().input('minMemberCount', minMemberCount).query(query);
       const records = result.recordset;
 
       for (const record of records) {
@@ -450,8 +494,13 @@ export default class SCCMConnector extends BaseIntegrationConnector {
     let hasMore = true;
 
     while (hasMore) {
-      const severityFilter = severityLevels.length > 0
-        ? `AND upd.SeverityName IN (${severityLevels.map(s => `'${s}'`).join(',')})`
+      const request = pool.request();
+      const severities = severityLevels.map((level: string, index: number) => {
+        request.input(`severity${index}`, level);
+        return `@severity${index}`;
+      });
+      const severityFilter = severities.length > 0
+        ? `AND upd.SeverityName IN (${severities.join(',')})`
         : '';
 
       const query = `
@@ -482,7 +531,7 @@ export default class SCCMConnector extends BaseIntegrationConnector {
         ORDER BY upd.CI_ID
       `;
 
-      const result = await pool.request().query(query);
+      const result = await request.query(query);
       const records = result.recordset;
 
       for (const record of records) {

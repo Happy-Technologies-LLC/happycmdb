@@ -13,6 +13,8 @@ import {
   DiscoveryProvider,
 } from '@cmdb/common';
 
+import { AGENT_NOT_FOUND } from './discovery-agent.service';
+
 // HAP-774 C-1: only ssh consumes a credential; AD/SNMP attach is unsupported and nmap forbids one.
 const PROVIDER_CREDENTIAL_PROTOCOLS: Record<string, readonly string[]> = {
   ssh: ['ssh_password', 'ssh_key'],
@@ -32,6 +34,21 @@ function requireCredentialForProvider(provider: string, credentialId: string | n
 function rejectSshRanges(provider: string, config: { range?: unknown; targets?: string[] } | undefined): void {
   if (provider === 'ssh' && (config?.range !== undefined || config?.targets?.some(target => target.includes('/')))) {
     throw new Error('Invalid discovery scan configuration');
+  }
+}
+
+/** HAP-4186: a definition names only its organization's agent; every miss is the same refusal. */
+async function requireOwnAgent(
+  client: { query(text: string, params: unknown[]): Promise<{ rows: unknown[] }> },
+  agentId: string,
+  organizationId: string
+): Promise<void> {
+  const owned = await client.query(
+    'SELECT 1 FROM discovery_agents WHERE agent_id = $1 AND organization_id = $2',
+    [agentId, organizationId]
+  );
+  if (owned.rows.length === 0) {
+    throw new Error(AGENT_NOT_FOUND);
   }
 }
 
@@ -63,6 +80,9 @@ export class DiscoveryDefinitionService {
       strictDiscoveryDefinitionConfig(input.config ?? {});
       rejectSshRanges(input.provider, input.config);
       requireCredentialForProvider(input.provider, input.credential_id);
+      if (input.agent_id !== undefined) {
+        await requireOwnAgent(client, input.agent_id, organizationId);
+      }
 
       // Validate that credential exists and matches provider (skip for nmap)
       if (input.credential_id) {
@@ -86,12 +106,12 @@ export class DiscoveryDefinitionService {
       const result = await client.query(
         `INSERT INTO discovery_definitions (
           name, description, provider, method, credential_id, agent_id,
-          config, schedule, is_active, tags, created_by, organization_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+          config, schedule, is_active, tags, created_by, organization_id, field_mappings
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
         RETURNING
           id,
           name, description, provider, method, credential_id, agent_id,
-          config, schedule, is_active, tags, created_by,
+          config, field_mappings, schedule, is_active, tags, created_by,
           created_at, updated_at, last_run_at, last_run_status, last_job_id`,
         [
           input.name,
@@ -99,13 +119,14 @@ export class DiscoveryDefinitionService {
           input.provider,
           input.method,
           input.credential_id || null,
-          input.agent_id || null,
+          input.method === 'agentless' ? null : input.agent_id || null,
           input.config || {}, // PostgreSQL JSONB handles object directly
           input.schedule || null,
           input.is_active !== undefined ? input.is_active : true,
           input.tags || [],
           userId,
           organizationId,
+          input.field_mappings ?? null,
         ]
       );
 
@@ -136,8 +157,8 @@ export class DiscoveryDefinitionService {
       const result = await this.postgresClient.query(
         `SELECT
           id,
-          name, description, provider, method, credential_id,
-          config, schedule, is_active, tags, created_by,
+          name, description, provider, method, credential_id, agent_id,
+          config, field_mappings, schedule, is_active, tags, created_by,
           created_at, updated_at, last_run_at, last_run_status, last_job_id
         FROM discovery_definitions
         WHERE id = $1 AND organization_id = $2`,
@@ -193,8 +214,8 @@ export class DiscoveryDefinitionService {
       const result = await this.postgresClient.query(
         `SELECT
           id,
-          name, description, provider, method, credential_id,
-          config, schedule, is_active, tags, created_by,
+          name, description, provider, method, credential_id, agent_id,
+          config, field_mappings, schedule, is_active, tags, created_by,
           created_at, updated_at, last_run_at, last_run_status, last_job_id
         FROM discovery_definitions
         ${whereClause}
@@ -233,7 +254,7 @@ export class DiscoveryDefinitionService {
 
       // Check if definition exists
       const existingResult = await client.query(
-        'SELECT id, credential_id, credential_set_id, provider, config FROM discovery_definitions WHERE id = $1 AND organization_id = $2 FOR UPDATE',
+        'SELECT id, credential_id, credential_set_id, provider, method, config FROM discovery_definitions WHERE id = $1 AND organization_id = $2 FOR UPDATE',
         [id, organizationId]
       );
 
@@ -281,6 +302,10 @@ export class DiscoveryDefinitionService {
         );
 
         if (!credentialResult.rows.length) throw new Error('Credential not found');
+      }
+
+      if (updates.agent_id !== undefined) {
+        await requireOwnAgent(client, updates.agent_id, organizationId);
       }
 
       // Validate cron expression if schedule is being updated
@@ -337,6 +362,18 @@ export class DiscoveryDefinitionService {
         updateFields.push(`tags = $${updateParams.length}`);
       }
 
+      if (updates.field_mappings !== undefined) {
+        updateParams.push(updates.field_mappings);
+        updateFields.push(`field_mappings = $${updateParams.length}`);
+      }
+
+      // An agentless definition names no agent, whatever the request or the row held.
+      const agentless = (updates.method ?? (existing as Pick<DiscoveryDefinition, 'method'>).method) === 'agentless';
+      if (updates.agent_id !== undefined || (agentless && updateFields.length > 0)) {
+        updateParams.push(agentless ? null : updates.agent_id);
+        updateFields.push(`agent_id = $${updateParams.length}`);
+      }
+
       if (updateFields.length === 0) {
         throw new Error('No fields to update');
       }
@@ -350,8 +387,8 @@ export class DiscoveryDefinitionService {
         WHERE id = $${updateParams.length - 1} AND organization_id = $${updateParams.length}
         RETURNING
           id,
-          name, description, provider, method, credential_id,
-          config, schedule, is_active, tags, created_by,
+          name, description, provider, method, credential_id, agent_id,
+          config, field_mappings, schedule, is_active, tags, created_by,
           created_at, updated_at, last_run_at, last_run_status, last_job_id`,
         updateParams
       );
@@ -509,6 +546,7 @@ export class DiscoveryDefinitionService {
    * Map database row to DiscoveryDefinition object
    */
   private mapRowToDefinition(row: any): DiscoveryDefinition {
+    const { agent_id, field_mappings } = row as Pick<DiscoveryDefinition, 'agent_id' | 'field_mappings'>;
     return {
       id: row.id,
       name: row.name,
@@ -516,7 +554,9 @@ export class DiscoveryDefinitionService {
       provider: row.provider,
       method: row.method,
       credential_id: row.credential_id,
+      agent_id,
       config: publicDiscoveryDefinitionConfig(row.config),
+      field_mappings,
       schedule: row.schedule,
       is_active: row.is_active,
       tags: row.tags || [],

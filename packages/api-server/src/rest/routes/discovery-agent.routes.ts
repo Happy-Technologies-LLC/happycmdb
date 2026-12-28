@@ -106,7 +106,7 @@ const heartbeatSchema = Joi.object({
 
 const findBestAgentSchema = Joi.object({
   targetNetworks: Joi.array()
-    .items(Joi.string().ip({ version: ['ipv4'], cidr: 'required' }))
+    .items(Joi.string().ip({ version: ['ipv4'], cidr: 'optional' }))
     .min(1)
     .required(),
   provider: schemas.discoveryProvider.required(),

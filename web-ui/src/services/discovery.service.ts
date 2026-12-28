@@ -162,6 +162,22 @@ export interface PaginatedJobsResponse {
   totalPages: number;
 }
 
+/** The one mapping for every definition response, so no answer drops a field another one keeps. */
+function toDefinition(def: any): DiscoveryDefinition {
+  return {
+    ...def,
+    credentialId: def.credential_id ?? undefined,
+    agentId: def.agent_id ?? undefined,
+    active: def.is_active,
+    schedule: {
+      enabled: def.is_active && !!def.schedule,
+      cronExpression: def.schedule ?? undefined,
+    },
+    lastRunAt: def.last_run_at,
+    lastRunStatus: def.last_run_status,
+  };
+}
+
 class DiscoveryService {
   /**
    * Trigger a discovery job for a specific provider
@@ -315,7 +331,8 @@ class DiscoveryService {
       name: input.name,
       description: input.description,
       provider: input.provider,
-      method: 'agentless',
+      method: input.method,
+      agent_id: input.agentId,
       credential_id: input.credentialId,
       config: input.config,
       field_mappings: input.field_mappings,
@@ -324,19 +341,7 @@ class DiscoveryService {
     };
 
     const { data } = await api.post('/discovery/definitions', backendInput);
-    const def = data.data;
-
-    // Transform backend format to frontend format
-    return {
-      ...def,
-      active: def.is_active,
-      schedule: {
-        enabled: def.is_active && !!def.schedule,
-        cronExpression: def.schedule,
-      },
-      lastRunAt: def.last_run_at,
-      lastRunStatus: def.last_run_status,
-    };
+    return toDefinition(data.data);
   }
 
   /**
@@ -344,20 +349,7 @@ class DiscoveryService {
    */
   async getDefinition(id: string): Promise<DiscoveryDefinition> {
     const { data } = await api.get(`/discovery/definitions/${id}`);
-    const def = data.data;
-
-    // Transform backend format to frontend format
-    return {
-      ...def,
-      credentialId: def.credential_id,
-      active: def.is_active,
-      schedule: {
-        enabled: def.is_active && !!def.schedule,
-        cronExpression: def.schedule,
-      },
-      lastRunAt: def.last_run_at,
-      lastRunStatus: def.last_run_status,
-    };
+    return toDefinition(data.data);
   }
 
   /**
@@ -374,18 +366,7 @@ class DiscoveryService {
     const { data } = await api.get(`/discovery/definitions?${params.toString()}`);
     const definitions = data.data || [];
 
-    // Transform backend format to frontend format
-    return definitions.map((def: any) => ({
-      ...def,
-      credentialId: def.credential_id,
-      active: def.is_active,
-      schedule: {
-        enabled: def.is_active && !!def.schedule,
-        cronExpression: def.schedule,
-      },
-      lastRunAt: def.last_run_at,
-      lastRunStatus: def.last_run_status,
-    }));
+    return definitions.map(toDefinition);
   }
 
   /**
@@ -400,26 +381,18 @@ class DiscoveryService {
     if (updates.name !== undefined) backendUpdates.name = updates.name;
     if (updates.description !== undefined) backendUpdates.description = updates.description;
     if (updates.provider !== undefined) backendUpdates.provider = updates.provider;
+    if (updates.method !== undefined) backendUpdates.method = updates.method;
+    if (updates.agentId !== undefined) backendUpdates.agent_id = updates.agentId;
     if (updates.credentialId !== undefined) backendUpdates.credential_id = updates.credentialId;
     if (updates.config !== undefined) backendUpdates.config = updates.config;
     if (updates.field_mappings !== undefined) backendUpdates.field_mappings = updates.field_mappings;
-    if (updates.schedule?.cronExpression !== undefined) backendUpdates.schedule = updates.schedule.cronExpression;
+    // A schedule that is off is cleared with null; leaving it out would keep the stored cron.
+    if (updates.schedule?.enabled === false) backendUpdates.schedule = null;
+    else if (updates.schedule?.cronExpression !== undefined) backendUpdates.schedule = updates.schedule.cronExpression;
     if (updates.active !== undefined) backendUpdates.is_active = updates.active;
 
     const { data } = await api.put(`/discovery/definitions/${id}`, backendUpdates);
-    const def = data.data;
-
-    // Transform backend format to frontend format
-    return {
-      ...def,
-      active: def.is_active,
-      schedule: {
-        enabled: def.is_active && !!def.schedule,
-        cronExpression: def.schedule,
-      },
-      lastRunAt: def.last_run_at,
-      lastRunStatus: def.last_run_status,
-    };
+    return toDefinition(data.data);
   }
 
   /**

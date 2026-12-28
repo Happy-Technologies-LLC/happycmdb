@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Save-time target check for connector configurations (HAP-4189). Same policy as discovery egress:
- * no private, loopback, link-local, metadata or platform target. The connect-time check in
- * integration-framework `guarded-http` is the enforcement point; this one refuses a bad target early.
+ * Save-time target check for connector configurations (HAP-4189). Same policy as connector egress
+ * (`connector-egress`): no private, loopback, link-local, metadata or platform target, except an
+ * internal address the server operator listed. The connect-time check in integration-framework
+ * `guarded-http` is the enforcement point; this one refuses a bad target early.
  */
 
 import { isIP } from 'net';
 
-import { resolveDiscoveryHost } from './discovery-egress';
+import { resolveConnectorHost } from './connector-egress';
 
 export const CONNECTOR_TARGET_REFUSED = 'Connector target refused';
 
@@ -125,7 +126,7 @@ export async function assertConnectorTargets(
       if (settled) {
         return;
       }
-      await resolveDiscoveryHost(host);
+      await resolveConnectorHost(host);
     }
   };
   try {

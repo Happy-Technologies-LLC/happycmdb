@@ -19,6 +19,7 @@ import { QueryState } from '@/components/estate/SurfaceState';
 import { EMPTY_VALUE, isKnown } from '@/lib/dashboardValue';
 import { SessionDetailModal } from './SessionDetailModal';
 import { readFailure, useReadRefusal } from './readState';
+import { useDateFormatter } from '../../lib/format-date';
 
 const STATUS_OPTIONS = [
   { value: 'all', label: 'All Statuses' },
@@ -34,6 +35,7 @@ const STATUS_BADGES: Record<string, { variant: BadgeVariant; label: string; icon
 };
 
 export const DiscoverySessionsView: React.FC = () => {
+  const dates = useDateFormatter();
   const { sessions, loading, error, loadSessions } = useDiscoverySessions();
   const refusal = useReadRefusal();
   const [searchTerm, setSearchTerm] = useState('');
@@ -146,7 +148,7 @@ export const DiscoverySessionsView: React.FC = () => {
     },
     {
       header: 'Started',
-      render: (session) => <span className="text-sm">{new Date(session.startedAt).toLocaleString()}</span>,
+      render: (session) => <span className="text-sm">{dates.dateTime(session.startedAt)}</span>,
     },
     {
       header: 'Actions',

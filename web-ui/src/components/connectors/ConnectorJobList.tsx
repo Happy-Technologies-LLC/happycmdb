@@ -28,6 +28,7 @@ import {
 } from '../../api/connectors';
 import { QueryState } from '@/components/estate/SurfaceState';
 import { classifyError } from '@/lib/estate';
+import { useDateFormatter } from '../../lib/format-date';
 
 /** The DS tone for each of `runStatusDisplay`'s variants; the status text always travels with it. */
 const RUN_BADGE_TONE = { default: 'info', secondary: 'success', destructive: 'danger', outline: 'neutral' } as const;
@@ -60,6 +61,7 @@ export const RunsReadFailure: React.FC<{ error: unknown; onRetry: () => void }> 
   );
 
 export const ConnectorJobList: React.FC = () => {
+  const dates = useDateFormatter();
   const [filterType, setFilterType] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
 
@@ -92,7 +94,7 @@ export const ConnectorJobList: React.FC = () => {
     },
     { header: 'Status', render: (run) => <RunStatusBadge status={run.status} /> },
     { header: 'Records Loaded', render: (run) => <span className="text-sm font-medium">{formatRunCount(run.recordsLoaded)}</span> },
-    { header: 'Started', render: (run) => <span className="text-sm">{formatRunTimestamp(run.startedAt)}</span> },
+    { header: 'Started', render: (run) => <span className="text-sm">{formatRunTimestamp(run.startedAt, dates)}</span> },
   ];
 
   return (
@@ -167,7 +169,7 @@ export const ConnectorJobList: React.FC = () => {
                   ['Records Loaded', formatRunCount(run.recordsLoaded)],
                   ['Records Failed', formatRunCount(run.recordsFailed)],
                   ['Duration', formatRunDuration(run.durationMs)],
-                  ['Completed', formatRunTimestamp(run.completedAt)],
+                  ['Completed', formatRunTimestamp(run.completedAt, dates)],
                   ['Triggered By', run.triggeredBy ?? UNKNOWN_VALUE],
                   ['Resource', run.resourceId ?? UNKNOWN_VALUE],
                 ]}

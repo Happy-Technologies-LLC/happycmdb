@@ -13,12 +13,14 @@ import { useDiscoveryStats } from '../../hooks/useAnalytics';
 import { AnalyticsPanel, MetricCard } from './MetricCard';
 import { DateRangeParams } from '../../services/analytics.service';
 import { brand } from '@/lib/brandColors';
+import { useDateFormatter } from '../../lib/format-date';
 
 interface DiscoveryStatsProps {
   dateRange?: DateRangeParams;
 }
 
 export const DiscoveryStats: React.FC<DiscoveryStatsProps> = ({ dateRange }) => {
+  const dates = useDateFormatter();
   const { data, loading, error, refetch } = useDiscoveryStats(dateRange);
 
   const chartData = (data?.by_provider ?? []).map((provider, index) => ({
@@ -71,13 +73,13 @@ export const DiscoveryStats: React.FC<DiscoveryStatsProps> = ({ dateRange }) => 
             {data.summary.first_discovery && (
               <MetricCard
                 title="First Discovery"
-                value={new Date(data.summary.first_discovery).toLocaleString()}
+                value={dates.dateTime(data.summary.first_discovery)}
               />
             )}
             {data.summary.last_discovery && (
               <MetricCard
                 title="Last Discovery"
-                value={new Date(data.summary.last_discovery).toLocaleString()}
+                value={dates.dateTime(data.summary.last_discovery)}
               />
             )}
           </div>

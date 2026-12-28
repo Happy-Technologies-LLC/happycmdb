@@ -16,7 +16,8 @@ import { driftApi } from '../../api/drift';
 import { DriftDetectionResult, DriftedField, BaselineSnapshot } from '../../types';
 import { Icon } from '@happy-technologies/design-system';
 import { toast } from 'sonner';
-import { formatDistanceToNow, format } from 'date-fns';
+import { formatDistanceToNow } from 'date-fns';
+import { useDateFormatter } from '../../lib/format-date';
 
 interface ConfigurationDriftTimelineProps {
   ciId: string;
@@ -25,6 +26,7 @@ interface ConfigurationDriftTimelineProps {
 export const ConfigurationDriftTimeline: React.FC<ConfigurationDriftTimelineProps> = ({
   ciId,
 }) => {
+  const dates = useDateFormatter();
   const [showBaselines, setShowBaselines] = useState(false);
   const queryClient = useQueryClient();
 
@@ -202,7 +204,7 @@ export const ConfigurationDriftTimeline: React.FC<ConfigurationDriftTimelineProp
                           )}
                         </div>
                         <p className="text-sm text-muted-foreground">
-                          {format(new Date(drift.detected_at), 'PPpp')}
+                          {dates.pattern(drift.detected_at, 'PPpp')}
                         </p>
                       </div>
                       {drift.has_drift && <Icon name="warning-circle" size={20} className="text-orange-500" />}

@@ -85,7 +85,88 @@ function mergeStoredSecrets(
   return encryption.encryptCredential({ ...stored, ...secretPart });
 }
 
+function isDiscoveryProvider(provider: string | undefined): provider is DiscoveryProvider {
+  return DISCOVERY_PROVIDERS.includes(provider as DiscoveryProvider);
+}
+
+function refuseProvider(res: Response, provider: string | undefined): void {
+  res.status(400).json({
+    success: false,
+    error: 'Bad Request',
+    message: `Unsupported discovery provider '${provider}'. Expected one of: ${DISCOVERY_PROVIDERS.join(', ')}`,
+  });
+}
+
 export class SettingsController {
+  /**
+   * GET /api/v1/settings -- the caller's own general settings; `{}` when none are stored.
+   */
+  async getGeneralSettings(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      const userId = req.user?._userId ?? '';
+      if (userId === '') {
+        res.status(401).json({ success: false, error: 'Unauthorized', message: 'Authentication required' });
+        return;
+      }
+
+      const result = await getPostgresClient().query(
+        'SELECT general_settings FROM user_settings WHERE user_id = $1',
+        [userId]
+      );
+
+      res.json({ success: true, data: result.rows[0]?.general_settings ?? {} });
+    } catch (error) {
+      logger.error('Failed to read general settings', { error: errorLogFields(error) });
+      res.status(500).json({
+        success: false,
+        error: 'Failed to Read Settings',
+        message: 'Internal error',
+      });
+    }
+  }
+
+  /**
+   * GET /api/v1/settings/discovery/:provider
+   *
+   * The caller's own non-secret fields (PROVIDER_CONFIG_FIELDS only) and whether
+   * a secret is stored. The ciphertext is never selected.
+   */
+  async getDiscoveryProviderSettings(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      const userId = req.user?._userId ?? '';
+      if (userId === '') {
+        res.status(401).json({ success: false, error: 'Unauthorized', message: 'Authentication required' });
+        return;
+      }
+
+      const provider = req.params['provider'];
+      if (!isDiscoveryProvider(provider)) {
+        refuseProvider(res, provider);
+        return;
+      }
+
+      const result = await getPostgresClient().query(
+        `SELECT config, (encrypted_credentials IS NOT NULL) AS has_credentials
+         FROM discovery_provider_settings
+         WHERE ${PROVIDER_ROW_PREDICATE}`,
+        [userId, provider]
+      );
+      const row = result.rows[0] as { config: Record<string, unknown>; has_credentials: boolean } | undefined;
+      const config = Object.fromEntries(
+        Object.entries(row?.config ?? {}).filter(([key]) => PROVIDER_CONFIG_FIELDS[provider].includes(key))
+      );
+
+      res.json({ success: true, data: { provider, config, has_credentials: row?.has_credentials ?? false } });
+    } catch (error) {
+      logger.error('Failed to read discovery provider settings', { error: errorLogFields(error), provider: req.params['provider'] });
+      res.status(500).json({
+        success: false,
+        error: 'Failed to Read Provider Settings',
+        message: 'Internal error',
+      });
+    }
+  }
+
   /**
    * PUT /api/v1/settings
    */
@@ -276,12 +357,8 @@ export class SettingsController {
       }
 
       const provider = req.params['provider'];
-      if (!provider || !DISCOVERY_PROVIDERS.includes(provider as DiscoveryProvider)) {
-        res.status(400).json({
-          success: false,
-          error: 'Bad Request',
-          message: `Unsupported discovery provider '${provider}'. Expected one of: ${DISCOVERY_PROVIDERS.join(', ')}`,
-        });
+      if (!isDiscoveryProvider(provider)) {
+        refuseProvider(res, provider);
         return;
       }
 
@@ -295,8 +372,8 @@ export class SettingsController {
         return;
       }
 
-      const secretFields = PROVIDER_SECRET_FIELDS[provider as DiscoveryProvider];
-      const configFields = PROVIDER_CONFIG_FIELDS[provider as DiscoveryProvider];
+      const secretFields = PROVIDER_SECRET_FIELDS[provider];
+      const configFields = PROVIDER_CONFIG_FIELDS[provider];
       const secretPart: Record<string, unknown> = {};
       const configPart: Record<string, unknown> = {};
       for (const [key, value] of Object.entries(credentials as Record<string, unknown>)) {
@@ -329,7 +406,7 @@ export class SettingsController {
           `INSERT INTO discovery_provider_settings (user_id, provider, config, encrypted_credentials, updated_at)
            VALUES ($1, $2, $3::jsonb, $4, NOW())
            ON CONFLICT (user_id, provider) DO UPDATE
-           SET config = $3::jsonb,
+           SET config = discovery_provider_settings.config || $3::jsonb,
                encrypted_credentials = COALESCE($4, discovery_provider_settings.encrypted_credentials),
                updated_at = NOW()
            ${PROVIDER_ROW_RETURNING}`,
@@ -359,7 +436,7 @@ export class SettingsController {
           const merged = mergeStoredSecrets(storedBlob, secretPart);
           const updated = await client.query(
             `UPDATE discovery_provider_settings
-             SET config = $3::jsonb, encrypted_credentials = $4, updated_at = NOW()
+             SET config = discovery_provider_settings.config || $3::jsonb, encrypted_credentials = $4, updated_at = NOW()
              WHERE ${PROVIDER_ROW_PREDICATE}
              ${PROVIDER_ROW_RETURNING}`,
             [...params, merged]

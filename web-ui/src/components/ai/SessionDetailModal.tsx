@@ -17,6 +17,7 @@ import {
 } from '@happy-technologies/design-system';
 import { AIDiscoverySession } from '@/services/ai-pattern.service';
 import { EMPTY_VALUE, formatCount, isKnown } from '@/lib/dashboardValue';
+import { useDateFormatter } from '../../lib/format-date';
 
 /**
  * Discovered CIs are heterogeneous (their shape depends on the pattern/tool
@@ -63,6 +64,7 @@ const figure = (known: boolean, value: string, label: string) => ({
 });
 
 export const SessionDetailModal: React.FC<SessionDetailModalProps> = ({ session, open, onClose }) => {
+  const dates = useDateFormatter();
   const [activeTab, setActiveTab] = useState<TabValue>('overview');
 
   const confidence = figure(
@@ -146,8 +148,8 @@ export const SessionDetailModal: React.FC<SessionDetailModalProps> = ({ session,
             <div className="border-t border-[var(--hh-hairline)] pt-4">
               <FieldList
                 fields={[
-                  ['Started', new Date(session.startedAt).toLocaleString()],
-                  ['Completed', session.completedAt ? new Date(session.completedAt).toLocaleString() : null],
+                  ['Started', dates.dateTime(session.startedAt)],
+                  ['Completed', session.completedAt ? dates.dateTime(session.completedAt) : null],
                 ]}
               />
             </div>
@@ -171,7 +173,7 @@ export const SessionDetailModal: React.FC<SessionDetailModalProps> = ({ session,
                       <div>
                         <p className="text-sm font-semibold">{toolCall.toolName}</p>
                         <p className="text-xs text-[var(--hh-text-muted)]">
-                          {new Date(toolCall.timestamp).toLocaleTimeString()} • {toolCall.executionTime}ms
+                          {dates.time(toolCall.timestamp)} • {toolCall.executionTime}ms
                         </p>
                       </div>
                       <Badge variant={toolCall.success ? 'success' : 'danger'}>

@@ -29,7 +29,7 @@ import { ConnectorRegistry } from '@/services/connector.service';
 import { getConnectorIcon, getCategoryLabel } from '@/lib/connector-icons';
 import { safeExternalUrl } from '@/lib/safe-external-url';
 import { categoryTileClass } from './ConnectorCard';
-import { format } from 'date-fns';
+import { useDateFormatter } from '../../lib/format-date';
 
 interface ConnectorDetailModalProps {
   connector: ConnectorRegistry;
@@ -54,6 +54,7 @@ export const ConnectorDetailModal: React.FC<ConnectorDetailModalProps> = ({
   installedVersion,
   onClose,
 }) => {
+  const dates = useDateFormatter();
   const [selectedTab, setSelectedTab] = useState('overview');
   const IconComponent = getConnectorIcon(
     (connector.metadata as any)?.icon || connector.connectorType
@@ -251,7 +252,7 @@ export const ConnectorDetailModal: React.FC<ConnectorDetailModalProps> = ({
                       </div>
                       <div className={`flex items-center gap-2 ${MUTED}`}>
                         <Icon name="calendar" size={16} />
-                        {format(new Date(version.releasedAt), 'MMM d, yyyy')}
+                        {dates.pattern(version.releasedAt, 'MMM d, yyyy')}
                       </div>
                     </div>
 
@@ -344,7 +345,7 @@ export const ConnectorDetailModal: React.FC<ConnectorDetailModalProps> = ({
                   label="Latest Release"
                   value={
                     connector.versions[0]?.releasedAt
-                      ? format(new Date(connector.versions[0].releasedAt), 'MMM d, yyyy')
+                      ? dates.pattern(connector.versions[0].releasedAt, 'MMM d, yyyy')
                       : 'N/A'
                   }
                 />

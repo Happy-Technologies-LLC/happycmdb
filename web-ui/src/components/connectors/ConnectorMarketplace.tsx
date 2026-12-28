@@ -27,6 +27,7 @@ import { useNavigate } from 'react-router-dom';
 import { ConnectorConfigModal } from './ConnectorConfigModal';
 import { RequirePermission } from '@/components/common/RequirePermission';
 import { QueryState } from '@/components/estate/SurfaceState';
+import { useDateFormatter } from '../../lib/format-date';
 
 const STATUS_TONE: Record<string, 'success' | 'danger' | 'neutral'> = {
   active: 'success',
@@ -130,6 +131,7 @@ const CONNECTOR_TEMPLATES: ConnectorTemplate[] = [
 ];
 
 export const ConnectorMarketplace: React.FC = () => {
+  const dates = useDateFormatter();
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [configuring, setConfiguring] = useState<ConnectorTemplate | null>(null);
   const queryClient = useQueryClient();
@@ -248,7 +250,7 @@ export const ConnectorMarketplace: React.FC = () => {
                 </div>
 
                 <div className="mb-3 text-sm text-[var(--hh-text-muted)]">
-                  Updated: {new Date(connector.updated_at).toLocaleString()}
+                  Updated: {dates.dateTime(connector.updated_at)}
                 </div>
 
                 <RequirePermission permission="write">

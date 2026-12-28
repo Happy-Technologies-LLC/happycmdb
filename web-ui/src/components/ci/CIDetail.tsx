@@ -37,6 +37,7 @@ import JSONViewer from '../ui/JSONViewer';
 import '../ui/JSONViewer.css';
 import { statusColors } from '@/lib/brandColors';
 import { RequirePermission } from '@/components/common/RequirePermission';
+import { useDateFormatter } from '../../lib/format-date';
 
 interface CIDetailProps {
   ciId: string;
@@ -65,15 +66,6 @@ const scalarText = (value: unknown): string => {
 
 const isComplex = (value: unknown): boolean => typeof value === 'object' && value !== null;
 
-const formatDate = (dateString: string) =>
-  new Date(dateString).toLocaleString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-
 const FIGURE_SKELETON = <Skeleton className="h-8 w-12" />;
 
 export const CIDetail: React.FC<CIDetailProps> = ({
@@ -82,6 +74,15 @@ export const CIDetail: React.FC<CIDetailProps> = ({
   onDelete,
   onBack,
 }) => {
+  const dates = useDateFormatter();
+  const formatDate = (dateString: string) =>
+    dates.dateTime(dateString, 'en-US', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
   const navigate = useNavigate();
   const tabsId = useId();
   const [activeTab, setActiveTab] = useState<TabId>('overview');

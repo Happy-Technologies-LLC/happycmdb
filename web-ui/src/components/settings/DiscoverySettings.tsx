@@ -6,7 +6,8 @@
  * Cloud provider credentials and discovery configuration
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Banner, Button, Disclosure, Icon, Input, Label, SectionHeading } from '@happy-technologies/design-system';
 import { apiClient } from '../../services/api';
 import { SecretInput, SecretTextarea } from '@/components/ui/secret-input';
@@ -41,13 +42,19 @@ interface ConnectionStatus {
 
 type ProviderKey = keyof ProviderCredentials;
 
+/** What the server holds for one provider: the non-secret values, and only whether a secret is stored. */
+interface StoredProvider {
+  config: Record<string, unknown>;
+  hasCredentials: boolean;
+}
+
 /**
  * `text` fields are plain DS inputs. `secret` and `secret-text` fields stay on the HAP-1213 secret inputs, whose value
  * never reaches a DOM attribute or text node (the DS ships no secret field). The AWS access key id is stored encrypted
  * by the server like the secret key, so it is a secret field; `type="text"` keeps it unmasked as before.
  */
 type ProviderField =
-  | { key: string; id: string; label: string; kind: 'text'; fallback?: string }
+  | { key: string; id: string; label: string; kind: 'text'; placeholder?: string }
   | { key: string; id: string; label: string; kind: 'secret'; masked: boolean }
   | { key: string; id: string; label: string; kind: 'secret-text' };
 
@@ -58,7 +65,7 @@ const PROVIDERS: Array<{ key: ProviderKey; title: string; fields: ProviderField[
     fields: [
       { key: 'accessKeyId', id: 'aws-access-key', label: 'Access Key ID', kind: 'secret', masked: false },
       { key: 'secretAccessKey', id: 'aws-secret-key', label: 'Secret Access Key', kind: 'secret', masked: true },
-      { key: 'region', id: 'aws-region', label: 'Region', kind: 'text', fallback: 'us-east-1' },
+      { key: 'region', id: 'aws-region', label: 'Region', kind: 'text', placeholder: 'us-east-1' },
     ],
   },
   {
@@ -93,6 +100,27 @@ export const DiscoverySettings: React.FC = () => {
   const [credentials, setCredentials] = useState<ProviderCredentials>({});
   const [connectionStatus, setConnectionStatus] = useState<Record<string, ConnectionStatus>>({});
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
+  // A provider is editable only once its read succeeded: saving before then would overwrite values never shown.
+  const [stored, setStored] = useState<Partial<Record<ProviderKey, StoredProvider>>>({});
+  const [loadErrors, setLoadErrors] = useState<Partial<Record<ProviderKey, string>>>({});
+
+  useEffect(() => {
+    let active = true;
+    const read = async (provider: ProviderKey) => {
+      try {
+        const response = await apiClient.get(`/settings/discovery/${provider}`);
+        const { config, has_credentials: hasCredentials } = response.data.data;
+        if (active) setStored((prev) => ({ ...prev, [provider]: { config, hasCredentials } }));
+      } catch (error: any) {
+        const message = error.response?.data?.message || 'Failed to load saved settings';
+        if (active) setLoadErrors((prev) => ({ ...prev, [provider]: message }));
+      }
+    };
+    for (const { key } of PROVIDERS) read(key);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleCredentialChange = (provider: string, field: string, value: string) => {
     setCredentials((prev) => ({
@@ -104,11 +132,14 @@ export const DiscoverySettings: React.FC = () => {
     }));
   };
 
-  const saveCredentials = async (provider: string) => {
+  const saveCredentials = async (provider: ProviderKey, fields: ProviderField[]) => {
+    // Only what was typed: the server keeps every stored value that is not sent.
+    const typed: Record<string, string> = credentials[provider] ?? {};
     try {
-      await apiClient.put(`/settings/discovery/${provider}`, {
-        credentials: credentials[provider as keyof ProviderCredentials],
-      });
+      await apiClient.put(`/settings/discovery/${provider}`, { credentials: typed });
+      if (fields.some((field) => field.kind !== 'text' && typed[field.key])) {
+        setStored((prev) => ({ ...prev, [provider]: { ...prev[provider]!, hasCredentials: true } }));
+      }
 
       setConnectionStatus((prev) => ({
         ...prev,
@@ -150,18 +181,22 @@ export const DiscoverySettings: React.FC = () => {
   };
 
   const renderField = (provider: ProviderKey, field: ProviderField) => {
-    const stored = (credentials[provider] as Record<string, string> | undefined)?.[field.key];
+    const typed = (credentials[provider] as Record<string, string> | undefined)?.[field.key];
+    const disabled = !stored[provider];
     const onChange = (e: { target: { value: string } }) =>
       handleCredentialChange(provider, field.key, e.target.value);
 
     if (field.kind === 'text') {
+      const saved = stored[provider]?.config[field.key];
       return (
         <Input
           key={field.id}
           id={field.id}
           size="sm"
           label={field.label}
-          value={stored || field.fallback || ''}
+          value={typed ?? (typeof saved === 'string' ? saved : '')}
+          placeholder={field.placeholder}
+          disabled={disabled}
           onChange={onChange}
         />
       );
@@ -174,11 +209,12 @@ export const DiscoverySettings: React.FC = () => {
             id={field.id}
             type={field.masked ? 'password' : 'text'}
             autoComplete={field.masked ? undefined : 'off'}
-            value={stored || ''}
+            value={typed || ''}
+            disabled={disabled}
             onChange={onChange}
           />
         ) : (
-          <SecretTextarea id={field.id} rows={4} value={stored || ''} onChange={onChange} />
+          <SecretTextarea id={field.id} rows={4} value={typed || ''} disabled={disabled} onChange={onChange} />
         )}
       </div>
     );
@@ -189,7 +225,8 @@ export const DiscoverySettings: React.FC = () => {
       <div>
         <SectionHeading className="mb-1">Discovery Settings</SectionHeading>
         <p className="text-sm text-[var(--hh-text-muted)]">
-          Configure cloud provider credentials for automated discovery
+          Discovery does not use these settings yet. Keep the secrets discovery uses in{' '}
+          <Link to="/credentials" className="text-[var(--hh-accent-text)] underline">Credentials</Link>.
         </p>
       </div>
 
@@ -215,9 +252,13 @@ export const DiscoverySettings: React.FC = () => {
                   ) : (
                     <Banner tone="danger">{connectionStatus[key].message}</Banner>
                   ))}
+                {loadErrors[key] && <Banner tone="danger">{loadErrors[key]}</Banner>}
+                {stored[key]?.hasCredentials && (
+                  <p className="text-sm text-[var(--hh-text-muted)]">secret stored</p>
+                )}
                 {fields.map((field) => renderField(key, field))}
                 <div className="flex gap-2">
-                  <Button onClick={() => saveCredentials(key)}>Save</Button>
+                  <Button onClick={() => saveCredentials(key, fields)} disabled={!stored[key]}>Save</Button>
                 </div>
               </div>
             </Disclosure>

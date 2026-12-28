@@ -23,6 +23,7 @@ import {
 import { apiClient } from '../../services/api';
 import { QueryState } from '@/components/estate/SurfaceState';
 import { logClientError } from '@/utils/logger';
+import { useDateFormatter } from '../../lib/format-date';
 
 interface ApiKey {
   _id: string;
@@ -50,6 +51,7 @@ interface GenerateApiKeyResponse {
 }
 
 export const ApiKeysManager: React.FC = () => {
+  const dates = useDateFormatter();
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [revokeDialogOpen, setRevokeDialogOpen] = useState(false);
@@ -112,7 +114,7 @@ export const ApiKeysManager: React.FC = () => {
   };
 
   const formatDate = (dateString: string): string => {
-    return new Date(dateString).toLocaleDateString('en-US', {
+    return dates.date(dateString, 'en-US', {
       year: 'numeric',
       month: 'short',
       day: 'numeric',

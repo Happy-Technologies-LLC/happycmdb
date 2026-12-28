@@ -15,6 +15,7 @@ import { useCIAuditHistory } from '../../hooks/useCIs';
 import { AuditLogEntry, AuditChange } from '../../services/ci.service';
 import { QueryState } from '../estate/SurfaceState';
 import { cn } from '../../utils/cn';
+import { useDateFormatter } from '../../lib/format-date';
 
 interface AuditHistoryProps {
   ciId: string;
@@ -45,6 +46,7 @@ const ACTOR_TYPE_ICONS = {
 };
 
 export const AuditHistory: React.FC<AuditHistoryProps> = ({ ciId }) => {
+  const dates = useDateFormatter();
   const { data: auditLogs, isLoading, error, refetch } = useCIAuditHistory(ciId);
   const [selectedAction, setSelectedAction] = useState<string>('all');
   const [dateRange, setDateRange] = useState<'all' | '24h' | '7d' | '30d'>('all');
@@ -113,7 +115,7 @@ export const AuditHistory: React.FC<AuditHistoryProps> = ({ ciId }) => {
   };
 
   const formatFullTimestamp = (timestamp: string) => {
-    return new Date(timestamp).toLocaleString('en-US', {
+    return dates.dateTime(timestamp, 'en-US', {
       year: 'numeric',
       month: 'long',
       day: 'numeric',

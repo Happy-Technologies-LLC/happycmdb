@@ -26,6 +26,7 @@ import { ConnectorConfigModal } from './ConnectorConfigModal';
 import { toast } from 'sonner';
 import { RequirePermission } from '@/components/common/RequirePermission';
 import { QueryState } from '@/components/estate/SurfaceState';
+import { useDateFormatter } from '../../lib/format-date';
 
 interface ConnectorTemplate {
   type: string;
@@ -99,6 +100,7 @@ const transformConnectorToTemplate = (connector: any): ConnectorTemplate => {
 };
 
 export const ConnectorDefinitionList: React.FC = () => {
+  const dates = useDateFormatter();
   const [search, setSearch] = useState('');
   const [filterCategory, setFilterCategory] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive'>('all');
@@ -179,7 +181,7 @@ export const ConnectorDefinitionList: React.FC = () => {
   const formatDate = (dateString?: string) => {
     if (!dateString) return 'Never';
     const date = new Date(dateString);
-    return date.toLocaleDateString('en-US', {
+    return dates.date(date, 'en-US', {
       year: 'numeric',
       month: 'short',
       day: 'numeric',

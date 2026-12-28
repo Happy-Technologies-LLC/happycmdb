@@ -25,6 +25,7 @@ import {
 } from '@happy-technologies/design-system';
 import { toast } from 'sonner';
 import { formatDistanceToNow, format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, isToday, isSameMonth } from 'date-fns';
+import { useDateFormatter } from '../../lib/format-date';
 
 interface DriftTrackingPanelProps {
   ciId: string;
@@ -42,6 +43,7 @@ export const DriftTrackingPanel: React.FC<DriftTrackingPanelProps> = ({
   ciId,
   ciName,
 }) => {
+  const dates = useDateFormatter();
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [viewMode, setViewMode] = useState<'calendar' | 'timeline'>('calendar');
@@ -329,7 +331,7 @@ export const DriftTrackingPanel: React.FC<DriftTrackingPanelProps> = ({
                 >
                   <DsButton
                     variant="outline"
-                    aria-label={`Approve ${pending.snapshot_type} baseline created ${format(new Date(pending.created_at), 'PPpp')}`}
+                    aria-label={`Approve ${pending.snapshot_type} baseline created ${dates.pattern(pending.created_at, 'PPpp')}`}
                     onClick={() => setToApprove(pending)}
                     disabled={approveBaselineMutation.isPending}
                   >
@@ -347,7 +349,7 @@ export const DriftTrackingPanel: React.FC<DriftTrackingPanelProps> = ({
         title="Approve this baseline?"
         body={
           toApprove &&
-          `The ${toApprove.snapshot_type} baseline of ${ciName} created ${format(new Date(toApprove.created_at), 'PPpp')} by ${toApprove.created_by} will be approved. Drift detection compares against the newest approved configuration baseline. An approval cannot be withdrawn.`
+          `The ${toApprove.snapshot_type} baseline of ${ciName} created ${dates.pattern(toApprove.created_at, 'PPpp')} by ${toApprove.created_by} will be approved. Drift detection compares against the newest approved configuration baseline. An approval cannot be withdrawn.`
         }
         confirmLabel="Approve baseline"
         onConfirm={() => {
@@ -470,7 +472,7 @@ export const DriftTrackingPanel: React.FC<DriftTrackingPanelProps> = ({
                           )}
                         </div>
                         <p className="text-xs text-muted-foreground mt-1">
-                          {format(new Date(drift.detected_at), 'h:mm a')}
+                          {dates.pattern(drift.detected_at, 'h:mm a')}
                         </p>
                       </div>
                       {drift.has_drift && <Icon name="warning-circle" size={20} className="text-orange-500" />}
@@ -559,7 +561,7 @@ export const DriftTrackingPanel: React.FC<DriftTrackingPanelProps> = ({
                             )}
                           </div>
                           <p className="text-sm text-muted-foreground">
-                            {format(new Date(drift.detected_at), 'PPpp')}
+                            {dates.pattern(drift.detected_at, 'PPpp')}
                           </p>
                         </div>
                         {drift.has_drift && <Icon name="warning-circle" size={20} className="text-orange-500" />}

@@ -17,11 +17,11 @@ import {
   NativeSelect,
   type Column,
 } from '@happy-technologies/design-system';
-import { format } from 'date-fns';
 import { Job } from '../../services/jobs.service';
 import { JobProgress, jobStatusVariant } from './JobProgress';
 import { JobRetryButton } from './JobRetryButton';
 import { JobCancelButton } from './JobCancelButton';
+import { useDateFormatter } from '../../lib/format-date';
 
 interface JobListProps {
   jobs: Job[];
@@ -35,10 +35,6 @@ interface JobListProps {
   onCancel: (jobId: string) => Promise<void>;
   loading?: boolean;
 }
-
-const formatTimestamp = (timestamp: number): string => {
-  return format(new Date(timestamp), 'MMM dd, HH:mm:ss');
-};
 
 const formatDuration = (start: number, end?: number): string => {
   const duration = (end || Date.now()) - start;
@@ -71,6 +67,7 @@ export const JobList: React.FC<JobListProps> = ({
   onCancel,
   loading = false,
 }) => {
+  const dates = useDateFormatter();
   if (jobs.length === 0 && !loading) {
     return <EmptyState title="No jobs found" description="Try adjusting your filters" />;
   }
@@ -108,7 +105,7 @@ export const JobList: React.FC<JobListProps> = ({
     },
     {
       header: 'Created',
-      render: (job) => <span className="whitespace-nowrap text-sm">{formatTimestamp(job.timestamp)}</span>,
+      render: (job) => <span className="whitespace-nowrap text-sm">{dates.pattern(job.timestamp, 'MMM dd, HH:mm:ss')}</span>,
     },
     {
       header: 'Duration',

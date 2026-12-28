@@ -167,3 +167,30 @@ it('runs one lookup at a time and starts none after the deadline', async () => {
     jest.useRealTimers();
   }
 });
+
+describe('with internal addresses listed by the server operator', () => {
+  const ENV = 'CMDB_CONNECTOR_INTERNAL_ALLOWLIST';
+  const original = process.env[ENV];
+  beforeEach(() => {
+    process.env[ENV] = '10.0.0.5,fd12:3456::/48';
+  });
+  afterEach(() => {
+    if (original === undefined) delete process.env[ENV];
+    else process.env[ENV] = original;
+  });
+
+  it('accepts a listed address, bare, in a URL and by name', async () => {
+    await accepted(
+      { host: '10.0.0.5', server: 'fd12:3456::1', base_url: 'https://inside.example:8443' },
+      { webhook: 'https://[fd12:3456::1]/hook' },
+      { items: { endpoint: 'http://10.0.0.5/items' } }
+    );
+  });
+
+  it('refuses an unlisted neighbour and a never allowed address', async () => {
+    for (const url of ['http://10.0.0.6', 'http://[fd12:3457::1]', 'http://127.0.0.1', 'http://169.254.169.254']) {
+      await refused({ base_url: url });
+      await refused({}, { webhook: url });
+    }
+  });
+});

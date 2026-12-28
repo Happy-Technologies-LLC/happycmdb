@@ -4,7 +4,7 @@
 /**
  * HAP-3637: CycloneDX 1.7 ML-BOM of `ai-model` and `ai-dataset` CIs. Pure: CI node properties in, BOM out.
  * A field that is absent, blank, not a string or not representable in CycloneDX is omitted, never invented or
- * emitted empty. The schema it follows is vendored in `rest/routes/__tests__/fixtures/cyclonedx-1.7/`.
+ * emitted empty. The schema it follows is vendored in `schemas/cyclonedx-1.7/`.
  */
 import { randomUUID } from 'crypto';
 

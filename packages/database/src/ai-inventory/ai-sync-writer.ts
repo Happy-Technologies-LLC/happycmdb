@@ -33,16 +33,18 @@ export interface AICIWrite {
 
 /**
  * Which classes a stream writes, the source of record it speaks for, the relationships it may add and the as-of
- * attribute an unchanged comparison ignores (a newer source read of the same data is not a change).
+ * attribute an unchanged comparison ignores (a newer source read of the same data is not a change). A `fromFile`
+ * stream writes what a person uploads (HAP-3637, founder ruling 2026-12-26): it never takes over a CI another source
+ * holds, and its create invents no lifecycle.
  */
 const STREAMS: Record<AISyncStream, { source: AuthoritativeSource; classes: readonly SourceOwnedCIType[];
-  links: readonly { type: string; from: SourceOwnedCIType; to: SourceOwnedCIType }[]; asOf?: string }> = {
+  links: readonly { type: string; from: SourceOwnedCIType; to: SourceOwnedCIType }[]; asOf?: string; fromFile?: true }> = {
   c4_releases: { source: 'happylab-c4', classes: ['agent-release', 'ai-model'], asOf: 'c4_as_of',
     links: [{ type: 'USES', from: 'agent-release', to: 'ai-model' }] },
   c8_cells: { source: 'hivecell-c8', classes: ['cell'], asOf: 'c8_as_of', links: [] },
   c8_admissions: { source: 'hivecell-c8', classes: ['ai-deployment'], links: [] },
+  ml_bom: { source: 'cyclonedx-ml-bom', classes: ['ai-model', 'ai-dataset'], asOf: 'ml_bom_as_of', links: [], fromFile: true },
   // HAP-3637: no producer yet; each stream is its class's authoritative source.
-  ml_bom: { source: 'cyclonedx-ml-bom', classes: ['ai-model', 'ai-dataset'], asOf: 'ml_bom_as_of', links: [] },
   mcp_discovery: { source: 'mcp-discovery', classes: ['mcp-server'], asOf: 'mcp_as_of', links: [] },
   a2a_discovery: { source: 'a2a-discovery', classes: ['ai-agent'], asOf: 'a2a_as_of', links: [] },
 };
@@ -74,6 +76,21 @@ export class AISyncWriteRefused extends Error {
     super(`AI sync write refused: ${reason}`);
     this.name = 'AISyncWriteRefused';
   }
+}
+
+/** A `fromFile` write names a CI whose `authoritative_source` is not its own (`holdingSource` null: it states none). */
+export class AISyncSourceConflict extends AISyncWriteRefused {
+  constructor(readonly ciId: string, readonly holdingSource: string | null) {
+    super(`CI ${ciId} is held by another source`);
+    this.name = 'AISyncSourceConflict';
+  }
+}
+
+/** The refusal of a `fromFile` write over the CI `current`, or null when the stream may write it. */
+function sourceConflict(stream: AISyncStream, ciId: string, current: Record<string, unknown>): AISyncSourceConflict | null {
+  const { source, fromFile } = STREAMS[stream];
+  const holder = current['authoritative_source'];
+  return fromFile !== true || holder === source ? null : new AISyncSourceConflict(ciId, typeof holder === 'string' ? holder : null);
 }
 
 function storableAttributes(attributes: Record<string, AIAttributeValue>): Record<string, AIAttributeValue> {
@@ -156,37 +173,76 @@ function ciIdOf(organizationId: string, cls: SourceOwnedCIType, key: readonly st
   return `ai_${createHash('sha256').update(JSON.stringify([organizationId, cls, ...key])).digest('hex').slice(0, 32)}`;
 }
 
+/** Everything `upsert` checks before it writes: the values, the CI id of the natural key and the CI's class. */
+function preparedWrite(organizationId: string, stream: AISyncStream, write: AICIWrite): {
+  ciId: string; properties: Record<string, AIAttributeValue>; createOnly: Record<string, AIAttributeValue> } {
+  const { key, properties } = validatedProperties(stream, write);
+  const createOnly = storableAttributes(write.createOnly ?? {});
+  return { ciId: ciIdOf(organizationId, write.class, key), properties, createOnly };
+}
+
 export class AISyncWriter {
   constructor(private readonly neo4j: Neo4jClient) {}
 
   /**
+   * What `upsert` would meet, with reads only: the same refusals, the CI id of the natural key and, for a `fromFile`
+   * stream, the conflict with the source that holds it (null when the CI is absent or the stream's own).
+   */
+  async inspect(organizationId: string, stream: AISyncStream, write: AICIWrite):
+    Promise<{ ciId: string; conflict: AISyncSourceConflict | null }> {
+    const { ciId } = preparedWrite(organizationId, stream, write);
+    const existing = await this.existingCI(organizationId, ciId, write.class);
+    return { ciId, conflict: existing === null ? null : sourceConflict(stream, ciId, existing) };
+  }
+
+  private async existingCI(organizationId: string, ciId: string, cls: SourceOwnedCIType): Promise<Record<string, unknown> | null> {
+    const existing = await this.neo4j.getCIProperties(ciId, organizationId);
+    if (existing !== null && existing['type'] !== cls) {
+      throw new AISyncWriteRefused(`CI ${ciId} is not a ${cls}`);
+    }
+    return existing;
+  }
+
+  /**
    * Create the CI of this natural key, or update it in place; one journaled write, one audit row. `unchanged` (no write,
    * no audit row) when every property it would set already holds that value, the stream's as-of attribute aside.
+   * A `fromFile` stream throws AISyncSourceConflict instead of touching a CI another source holds, also when that source
+   * took the CI after this call read it: the update's plan checks the holder again under the journal slot.
    */
   async upsert(organizationId: string, stream: AISyncStream, write: AICIWrite): Promise<{ ciId: string; action: 'created' | 'updated' | 'unchanged' }> {
-    const { key, properties } = validatedProperties(stream, write);
-    const createOnly = storableAttributes(write.createOnly ?? {});
-    const ciId = ciIdOf(organizationId, write.class, key);
+    const { ciId, properties, createOnly } = preparedWrite(organizationId, stream, write);
+    const { asOf, fromFile } = STREAMS[stream];
     const actor = `sync:${stream}`;
-    const existing = await this.neo4j.getCIProperties(ciId, organizationId);
-    if (existing && existing['type'] !== write.class) throw new AISyncWriteRefused(`CI ${ciId} is not a ${write.class}`);
+    const assertOwn = (current: Record<string, unknown>): void => {
+      const conflict = sourceConflict(stream, ciId, current);
+      if (conflict !== null) {
+        throw conflict;
+      }
+    };
+    let existing = await this.existingCI(organizationId, ciId, write.class);
     if (!existing) {
       const ci: CIInput = { _id: ciId, name: write.name, _type: write.class };
       try {
         await this.neo4j.createCI(ci, organizationId, actor, { grant: SOURCE_OWNED_WRITE,
-          properties: { lifecycle: 'live', ...createOnly, ...properties } }, 'system');
+          properties: { ...(fromFile === true ? {} : { lifecycle: 'live' }), ...createOnly, ...properties } }, 'system');
         return { ciId, action: 'created' };
       } catch (error) {
         // ci_id_unique: a concurrent write of the same key created it first; this write becomes its update.
         if (!(error instanceof JournalAbortedError)) throw error;
       }
+      if (fromFile === true) {
+        existing = await this.existingCI(organizationId, ciId, write.class);
+      }
     }
-    const asOf = STREAMS[stream].asOf;
+    if (existing !== null) {
+      assertOwn(existing);
+    }
     const next: Record<string, AIAttributeValue> = { name: write.name, ...properties };
     if (existing && Object.entries(next).every(([field, value]) => field === asOf || sameValue(existing[field], value))) {
       return { ciId, action: 'unchanged' };
     }
-    const updated = await this.neo4j.updateCIProperties(ciId, next, organizationId, actor, SOURCE_OWNED_WRITE, 'system');
+    const updated = await this.neo4j.updateCIProperties(ciId, next, organizationId, actor, SOURCE_OWNED_WRITE, 'system',
+      fromFile === true ? assertOwn : undefined);
     if (!updated) throw new AISyncWriteRefused(`CI ${ciId} is missing`);
     return { ciId, action: 'updated' };
   }

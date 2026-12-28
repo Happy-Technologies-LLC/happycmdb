@@ -22,7 +22,7 @@ export { enc, dec, isStorableString } from './journal/encoding';
 export type { OversizedValue } from './journal/encoding';
 
 // HAP-1442 AI inventory: the only writer of source-owned AI CIs (its grant token is deliberately not exported)
-export { AISyncWriter, AISyncWriteRefused } from './ai-inventory/ai-sync-writer';
+export { AISyncWriter, AISyncWriteRefused, AISyncSourceConflict } from './ai-inventory/ai-sync-writer';
 export { AISyncCursors } from './ai-inventory/ai-sync-cursors';
 export type { AISyncCursor, AISyncCursorStream } from './ai-inventory/ai-sync-cursors';
 export { AIReceiptIndex } from './ai-inventory/ai-receipt-index';

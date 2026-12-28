@@ -37,6 +37,8 @@
     "@cmdb/framework-integration": "*",
     "@cmdb/integration-framework": "*",
     "@cmdb/event-streaming": "*",
+    "ajv": "^8.21.0",
+    "ajv-formats": "^3.0.1",
     "axios": "^1.6.2",
     "bcrypt": "^5.1.1",
     "body-parser": "^1.20.2",
@@ -64,8 +66,6 @@
     "@types/swagger-ui-express": "^4.1.8",
     "@types/uuid": "^9.0.0",
     "@types/yamljs": "^0.2.34",
-    "ajv": "^8.21.0",
-    "ajv-formats": "^3.0.1",
     "supertest": "^6.3.3",
     "typescript": "^5.0.0"
   }

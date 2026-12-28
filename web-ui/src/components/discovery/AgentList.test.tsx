@@ -372,4 +372,20 @@ describe('AgentSelector', () => {
     expect(screen.getByText(/covers all targets/)).toBeVisible();
     expect(recommendation()).not.toBeInTheDocument();
   });
+
+  it('ignores a failure that arrives after the targets changed', async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ success: true, data: [alpha] });
+    let failFirst: (reason: unknown) => void = () => undefined;
+    vi.mocked(apiClient.post)
+      .mockReturnValueOnce(new Promise((_resolve, reject) => (failFirst = reject)))
+      .mockResolvedValueOnce({ success: true, data: { agent_id: 'agent-alpha' } });
+    const { rerender } = render(selector(['8.8.8.8']));
+    rerender(selector(['9.9.9.9']));
+    expect(await screen.findByText('alpha.example.invalid', { selector: 'code' })).toBeVisible();
+
+    await act(async () => failFirst({ response: { status: 404 } }));
+
+    expect(recommendation()).toBeVisible();
+    expect(screen.queryByText(/covers all targets/)).not.toBeInTheDocument();
+  });
 });

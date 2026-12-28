@@ -7,7 +7,7 @@
  * Supports devices, detections, vulnerabilities, and incidents
  */
 
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
@@ -18,6 +18,7 @@ import {
   ExtractedRelationship,
   TransformedCI,
   IdentificationAttributes,
+  createConnectorHttpClient,
 } from '@cmdb/integration-framework';
 import * as connectorMetadata from '../connector.json';
 
@@ -104,6 +105,8 @@ interface CrowdStrikeIncident {
 
 export default class CrowdStrikeConnector extends BaseIntegrationConnector {
   private client: AxiosInstance;
+  /** Token requests: `client`'s interceptor asks for a token, so they cannot go through it. */
+  private authClient: AxiosInstance;
   private baseUrl: string;
   private clientId: string;
   private clientSecret: string;
@@ -117,7 +120,9 @@ export default class CrowdStrikeConnector extends BaseIntegrationConnector {
     this.clientId = config.connection['client_id'];
     this.clientSecret = config.connection['client_secret'];
 
-    this.client = axios.create({
+    this.authClient = createConnectorHttpClient({});
+
+    this.client = createConnectorHttpClient({
       baseURL: this.baseUrl,
       headers: {
         'Content-Type': 'application/json',
@@ -151,7 +156,7 @@ export default class CrowdStrikeConnector extends BaseIntegrationConnector {
     try {
       logger.info('Authenticating with CrowdStrike Falcon API');
 
-      const response = await axios.post<OAuthTokenResponse>(
+      const response = await this.authClient.post<OAuthTokenResponse>(
         `${this.baseUrl}/oauth2/token`,
         new URLSearchParams({
           client_id: this.clientId,

@@ -44,6 +44,7 @@ export {
   DISCOVERY_TARGET_REFUSED, assertDiscoveryAddress, assertDiscoveryHostname,
   assertDiscoveryRange, resolveDiscoveryHost, connectDiscoveryHost, assertDiscoveryScanVolume,
 } from './security/discovery-egress';
+export { CONNECTOR_TARGET_REFUSED, ConnectorTargetError, assertConnectorTargets } from './security/connector-targets';
 export type { RetryOptions } from './utils/retry';
 
 // Export queue management

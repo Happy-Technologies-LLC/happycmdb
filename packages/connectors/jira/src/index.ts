@@ -6,7 +6,7 @@
  * Integration with Jira for asset management and project tracking
  */
 
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
@@ -16,6 +16,7 @@ import {
   ExtractedRelationship,
   TransformedCI,
   IdentificationAttributes,
+  createConnectorHttpClient,
 } from '@cmdb/integration-framework';
 
 export default class JiraConnector extends BaseIntegrationConnector {
@@ -33,7 +34,7 @@ export default class JiraConnector extends BaseIntegrationConnector {
       `${config.connection['email']}:${config.connection['api_token']}`
     ).toString('base64');
 
-    this.client = axios.create({
+    this.client = createConnectorHttpClient({
       baseURL: `${this.instanceUrl}/rest/api/3`,
       headers: {
         'Authorization': `Basic ${auth}`,

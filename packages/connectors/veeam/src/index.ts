@@ -7,8 +7,7 @@
  * Supports backup servers, protected VMs, backup jobs, and repositories
  */
 
-import axios, { AxiosInstance } from 'axios';
-import type https from 'https';
+import type { AxiosInstance } from 'axios';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
@@ -20,6 +19,7 @@ import {
   ExtractedRelationship,
   TransformedCI,
   IdentificationAttributes,
+  createConnectorHttpClient,
 } from '@cmdb/integration-framework';
 import * as connectorMetadata from '../connector.json';
 
@@ -96,7 +96,8 @@ export default class VeeamConnector extends BaseIntegrationConnector {
   private enterpriseManagerUrl: string;
   private username: string;
   private password: string;
-  private httpsAgent: https.Agent;
+  /** Token requests: `client`'s interceptor asks for a token, so they cannot go through it. */
+  private authClient: AxiosInstance;
   private sessionToken: string | null = null;
   private sessionExpiry: Date | null = null;
 
@@ -107,18 +108,18 @@ export default class VeeamConnector extends BaseIntegrationConnector {
     this.username = config.connection['username'];
     this.password = config.connection['password'];
     // Certificate verification is on unless the connection sets verify_ssl: false; ca_bundle names a private CA.
-    this.httpsAgent = buildConnectorHttpsAgent(config.connection, 'veeam');
+    const tlsOptions = buildConnectorHttpsAgent(config.connection, 'veeam').options;
+    this.authClient = createConnectorHttpClient({}, tlsOptions);
 
     // Create base axios instance
-    this.client = axios.create({
+    this.client = createConnectorHttpClient({
       baseURL: this.enterpriseManagerUrl,
       timeout: 30000,
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
       },
-      httpsAgent: this.httpsAgent,
-    });
+    }, tlsOptions);
 
     // Add request interceptor to inject session token
     this.client.interceptors.request.use(async (config) => {
@@ -164,7 +165,7 @@ export default class VeeamConnector extends BaseIntegrationConnector {
     try {
       logger.info('Acquiring Veeam session token');
 
-      const response = await axios.post<VeeamSessionResponse>(
+      const response = await this.authClient.post<VeeamSessionResponse>(
         `${this.enterpriseManagerUrl}/api/sessionMngr/?v=latest`,
         null,
         {
@@ -176,7 +177,6 @@ export default class VeeamConnector extends BaseIntegrationConnector {
             'Content-Type': 'application/json',
             'Accept': 'application/json',
           },
-          httpsAgent: this.httpsAgent,
         }
       );
 

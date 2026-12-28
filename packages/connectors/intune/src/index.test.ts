@@ -16,6 +16,12 @@ import { logger } from '@cmdb/common';
 vi.mock('axios');
 const mockedAxios = axios as any;
 
+// The connector's transport is the shared guarded client; route it to the mocked axios.
+vi.mock('@cmdb/integration-framework', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@cmdb/integration-framework')>()),
+  createConnectorHttpClient: (config: object) => axios.create(config),
+}));
+
 describe('IntuneConnector - Multi-Resource Tests', () => {
   let connector: IntuneConnector;
   let mockAuthInstance: any;

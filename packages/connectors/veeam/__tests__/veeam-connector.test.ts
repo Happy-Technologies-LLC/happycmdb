@@ -13,6 +13,16 @@ import axios from 'axios';
 jest.mock('axios');
 const mockedAxios = axios as jest.Mocked<typeof axios>;
 
+// The connector's transport is the shared guarded client; route it to the mocked axios. The client built
+// without a config only posts the token request, which these tests mock as `axios.post`.
+jest.mock('@cmdb/integration-framework', () => ({
+  ...jest.requireActual('@cmdb/integration-framework'),
+  createConnectorHttpClient: (config: object) => {
+    const axios = require('axios').default;
+    return Object.keys(config).length ? axios.create(config) : axios;
+  },
+}));
+
 describe('VeeamConnector', () => {
   let connector: VeeamConnector;
   let config: ConnectorConfiguration;

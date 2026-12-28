@@ -7,8 +7,7 @@
  * Supports machines, alerts, vulnerabilities, software, and relationships
  */
 
-import axios, { AxiosInstance } from 'axios';
-import { ClientSecretCredential } from '@azure/identity';
+import type { AxiosInstance } from 'axios';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
@@ -19,6 +18,7 @@ import {
   ExtractedRelationship,
   TransformedCI,
   IdentificationAttributes,
+  createConnectorHttpClient,
 } from '@cmdb/integration-framework';
 import * as connectorMetadata from '../connector.json';
 
@@ -82,7 +82,9 @@ interface DefenderSoftware {
 
 export default class DefenderConnector extends BaseIntegrationConnector {
   private client: AxiosInstance;
-  private credential: ClientSecretCredential;
+  private tokenClient: AxiosInstance;
+  private clientId: string;
+  private clientSecret: string;
   private accessToken?: string;
   private tokenExpiry?: Date;
 
@@ -93,15 +95,21 @@ export default class DefenderConnector extends BaseIntegrationConnector {
     const clientId = config.connection['client_id'];
     const clientSecret = config.connection['client_secret'];
 
-    // Initialize Azure AD credential
-    this.credential = new ClientSecretCredential(
-      tenantId,
-      clientId,
-      clientSecret
-    );
+    // The tenant is placed into the token URL, which receives the client secret (HAP-4189).
+    if (typeof tenantId !== 'string' || !/^[A-Za-z0-9.-]+$/.test(tenantId)) {
+      throw new Error('Invalid tenant_id');
+    }
+    this.clientId = clientId;
+    this.clientSecret = clientSecret;
+
+    // OAuth client for getting tokens
+    this.tokenClient = createConnectorHttpClient({
+      baseURL: `https://login.microsoftonline.com/${encodeURIComponent(tenantId)}`,
+      timeout: 30000,
+    });
 
     // Initialize HTTP client
-    this.client = axios.create({
+    this.client = createConnectorHttpClient({
       baseURL: 'https://api.securitycenter.microsoft.com',
       headers: {
         'Content-Type': 'application/json',
@@ -136,14 +144,20 @@ export default class DefenderConnector extends BaseIntegrationConnector {
     }
 
     try {
-      const tokenResponse = await this.credential.getToken(
-        'https://api.securitycenter.microsoft.com/.default'
+      const response = await this.tokenClient.post<{ access_token: string; expires_in?: number }>(
+        '/oauth2/v2.0/token',
+        new URLSearchParams({
+          client_id: this.clientId,
+          client_secret: this.clientSecret,
+          scope: 'https://api.securitycenter.microsoft.com/.default',
+          grant_type: 'client_credentials',
+        }),
+        { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
       );
 
-      this.accessToken = tokenResponse.token;
-      this.tokenExpiry = tokenResponse.expiresOnTimestamp
-        ? new Date(tokenResponse.expiresOnTimestamp)
-        : new Date(Date.now() + 3600000); // Default 1 hour
+      this.accessToken = response.data.access_token;
+      // Set expiry to 5 minutes before actual expiry (default lifetime 1 hour)
+      this.tokenExpiry = new Date(Date.now() + ((response.data.expires_in || 3600) - 300) * 1000);
 
       logger.debug('Azure AD access token obtained');
 

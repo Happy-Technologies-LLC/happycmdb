@@ -705,12 +705,24 @@ async extract(): Promise<ExtractedData[]> {
 - Stored credential references currently fail closed before lookup or decryption.
 - Secrets and raw provider errors never appear in connector API responses or logs.
 
+### Outbound network targets
+
+Connectors reach public addresses only. A target is refused both when the configuration is saved (REST, GraphQL and integration hub) and again each time the connector connects, so a name that later resolves to an internal address is refused too. There is no configuration switch to allow one.
+
+- Refused: private, loopback, link-local, cloud-metadata and other reserved addresses; names ending in `.internal`, `.local`, `.localhost` or `.svc`; and names with a platform service label such as `localhost`, `metadata`, `db`, `database`, `redis`, `postgres` or `neo4j` (for example `db.example.com`). A name is refused if any of its DNS answers is refused.
+- An on-premises appliance on a private network cannot be connected, with or without `ca_bundle`.
+- Redirects are not followed. Configure the final URL; an API that answers with a redirect fails the request.
+- `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are ignored, and a response larger than 32 MiB is rejected.
+- SCCM takes a host name or address in `server`; the `host\instance` form is refused.
+- Saving a refused target answers `400` (GraphQL: `BAD_USER_INPUT`) with the message `Connector target refused`.
+- New connectors must send all traffic through `createConnectorHttpClient` (HTTP) or `createCheckedSocketConnector` (other TCP clients) from `@cmdb/integration-framework`.
+
 ### TLS certificate verification
 
 The infoblox, rubrik, tenable and veeam connectors verify the appliance certificate and host name by default (`verify_ssl` defaults to `true`). Appliances signed by a private CA are supported without disabling verification through the per-connector `ca_bundle` connection option:
 
 ```json
-{ "grid_master_url": "https://ipam.corp.example", "ca_bundle": "/etc/cmdb/corp-root-ca.pem" }
+{ "grid_master_url": "https://ipam.example.com", "ca_bundle": "/etc/cmdb/corp-root-ca.pem" }
 ```
 
 - `ca_bundle` is PEM text or a path to a PEM file. It replaces Node's built-in trust store for that connector, so include every CA in the chain you need. A missing file, a path that is not a regular file (device, FIFO, directory), a file over 1 MiB, or text with no PEM certificate fails connector creation rather than falling back.

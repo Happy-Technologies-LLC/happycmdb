@@ -11,6 +11,7 @@ import sql from 'mssql';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
+  createCheckedSocketConnector,
   ConnectorConfiguration,
   ConnectorMetadata,
   TestResult,
@@ -67,8 +68,17 @@ export default class SCCMConnector extends BaseIntegrationConnector {
   async initialize(): Promise<void> {
     logger.info('Initializing SCCM connector');
 
-    // Create connection pool
-    this.connectionPool = new sql.ConnectionPool(this.connectionConfig);
+    // Refuses an internal target, `host\instance` included, and pins the address (HAP-4189).
+    const { server, options } = this.connectionConfig;
+    const { address, connect } = await createCheckedSocketConnector(server, 1433);
+
+    // Create connection pool: it dials only the checked address, and verifies TLS against the name.
+    this.connectionPool = new sql.ConnectionPool({
+      ...this.connectionConfig,
+      server: address,
+      port: 1433,
+      options: { ...options, serverName: server, connector: connect },
+    });
     await this.connectionPool.connect();
 
     this.isInitialized = true;

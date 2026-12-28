@@ -75,6 +75,11 @@ const RUN_NULL = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const RUN_A = '99999999-9999-4999-8999-999999999999';
 const SECRET = 'nested-secret-marker-RCRED2';
 type TestUser = { _id: string; _username: string; _role: 'admin' | 'operator' | 'viewer'; _enabled: boolean; _organizationId?: string; _platformAdmin?: boolean };
+// Connector targets are checked at save (HAP-4189). Names resolve from this table, never from the network.
+jest.mock('dns/promises', () => ({
+  lookup: async (name: string) => [{ address: name === 'inside.example' ? '10.0.0.5' : '93.184.216.34', family: 4 }],
+}));
+
 const users: Record<string, TestUser> = {
   a: { _id: 'a', _username: 'alice', _role: 'operator', _enabled: true, _organizationId: ORG_A },
   viewer: { _id: 'viewer', _username: 'readonly', _role: 'viewer', _enabled: true, _organizationId: ORG_A },
@@ -1288,4 +1293,72 @@ it('merges a connection patch in memory exactly as connector_jsonb_merge does in
       [JSON.stringify(base), JSON.stringify(patch)])).rows as Array<{ merged: unknown }>;
     expect(mergeConnectionPatch(base, patch)).toEqual(row!.merged);
   }
+});
+
+const REFUSED = 'Connector target refused';
+
+it('refuses an internal target on every save path with one fixed message and writes nothing', async () => {
+  const knownType = jest.spyOn(getConnectorRegistry(), 'hasConnectorType').mockReturnValue(true);
+  const hub = '/api/v1/hub/connectors';
+  const internal = [
+    { connection: { base_url: 'http://10.0.0.5' } },
+    { connection: { host: 'inside.example' } },
+    { connection: { host: 'fe80::1' } },
+    { options: { webhook: 'http://[::1]/hook' } },
+    { resource_configs: { items: { endpoint: 'http://169.254.169.254/latest' } } },
+  ];
+  try {
+    const before = await everyRow();
+    for (const target of internal) {
+      const { resource_configs: resourceConfigs, ...shared } = target;
+      const body = { name: 'inside', connector_type: 'test', connection: {}, ...target };
+      const rest = [
+        await request(app).post(url).set(bearer('a')).send(body),
+        await request(app).put(`${url}/${A}`).set(bearer('a')).send({ ...target, enabled: false }),
+      ];
+      if (resourceConfigs) {
+        rest.push(await request(app).put(`${url}/${A}/resources`).set(bearer('a'))
+          .send({ enabled_resources: ['items'], resource_configs: resourceConfigs }));
+      } else {
+        // The hub does not write resource configurations.
+        rest.push(
+          await request(app).post(hub).set(bearer('a')).send({ name: 'inside', type: 'test', ...shared }),
+          await request(app).put(`${hub}/alpha`).set(bearer('a')).send({ ...shared, enabled: false }),
+        );
+      }
+      for (const response of rest) {
+        expect([response.status, response.body.message]).toEqual([400, REFUSED]);
+      }
+      const input = { ...shared, ...(resourceConfigs && { resourceConfigs }) };
+      for (const response of [
+        await graphqlWrite(createDocument, { input: { name: 'inside', connectorType: 'test', connection: {}, ...input } }),
+        await graphqlWrite(updateDocument, { id: A, input: { ...input, enabled: false } }),
+      ]) {
+        expect(response.body.errors.map((error: any) => [error.message, error.extensions.code]))
+          .toEqual([[REFUSED, 'BAD_USER_INPUT']]);
+      }
+    }
+    expect(await everyRow()).toEqual(before);
+  } finally {
+    knownType.mockRestore();
+  }
+});
+
+it('saves a public target, and answers another organization\'s configuration as missing before judging the target', async () => {
+  const saved = await request(app).put(`${url}/${A}`).set(bearer('a'))
+    .send({ connection: { base_url: 'https://public.example' } });
+  expect(saved.status).toBe(200);
+  const resources = await request(app).put(`${url}/${A}/resources`).set(bearer('a'))
+    .send({ enabled_resources: ['items'], resource_configs: { items: { endpoint: 'https://public.example/items' } } });
+  expect(resources.status).toBe(200);
+
+  const before = await everyRow();
+  const inside = { connection: { base_url: 'http://10.0.0.5' }, resource_configs: { items: 'http://10.0.0.5' } };
+  const foreign = [
+    await request(app).put(`${url}/${B}`).set(bearer('a')).send(inside),
+    await request(app).put(`${url}/${B}/resources`).set(bearer('a')).send({ enabled_resources: ['items'], ...inside }),
+    await request(app).put('/api/v1/hub/connectors/beta').set(bearer('a')).send(inside),
+  ];
+  expect(foreign.map(response => response.status)).toEqual([404, 404, 404]);
+  expect(await everyRow()).toEqual(before);
 });

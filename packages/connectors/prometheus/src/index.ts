@@ -7,7 +7,7 @@
  * Supports targets, services, alerts, and metrics extraction via Prometheus HTTP API
  */
 
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
@@ -18,6 +18,7 @@ import {
   ExtractedRelationship,
   TransformedCI,
   IdentificationAttributes,
+  createConnectorHttpClient,
 } from '@cmdb/integration-framework';
 import * as connectorMetadata from '../connector.json';
 
@@ -77,7 +78,7 @@ export default class PrometheusConnector extends BaseIntegrationConnector {
       };
     }
 
-    this.client = axios.create(axiosConfig);
+    this.client = createConnectorHttpClient(axiosConfig);
   }
 
   async initialize(): Promise<void> {

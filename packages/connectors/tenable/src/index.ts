@@ -7,7 +7,7 @@
  * Supports devices, vulnerabilities, assets, and plugins
  */
 
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
@@ -19,6 +19,7 @@ import {
   ExtractedRelationship,
   TransformedCI,
   IdentificationAttributes,
+  createConnectorHttpClient,
 } from '@cmdb/integration-framework';
 import * as connectorMetadata from '../connector.json';
 
@@ -155,7 +156,7 @@ export default class TenableConnector extends BaseIntegrationConnector {
     this.accessKey = config.connection['access_key'];
     this.secretKey = config.connection['secret_key'];
 
-    this.client = axios.create({
+    this.client = createConnectorHttpClient({
       baseURL: this.apiUrl,
       headers: {
         'Accept': 'application/json',
@@ -163,8 +164,7 @@ export default class TenableConnector extends BaseIntegrationConnector {
         'X-ApiKeys': `accessKey=${this.accessKey}; secretKey=${this.secretKey}`,
       },
       timeout: 60000,
-      httpsAgent: buildConnectorHttpsAgent(config.connection, 'tenable'),
-    });
+    }, buildConnectorHttpsAgent(config.connection, 'tenable').options);
   }
 
   async initialize(): Promise<void> {

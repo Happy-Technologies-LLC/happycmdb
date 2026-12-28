@@ -7,8 +7,8 @@
  * Supports hosts, containers, services, and monitors
  */
 
-import axios, { AxiosInstance } from 'axios';
-import { logger } from '@cmdb/common';
+import type { AxiosInstance } from 'axios';
+import { logger, assertDiscoveryHostname } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
   ConnectorConfiguration,
@@ -18,6 +18,7 @@ import {
   ExtractedRelationship,
   TransformedCI,
   IdentificationAttributes,
+  createConnectorHttpClient,
 } from '@cmdb/integration-framework';
 import * as connectorMetadata from '../connector.json';
 
@@ -29,8 +30,10 @@ export default class DatadogConnector extends BaseIntegrationConnector {
     super(config, connectorMetadata as ConnectorMetadata);
 
     this.site = config.connection['site'] || 'datadoghq.com';
+    // The site is placed into the host name, so it must not end it or add a path (HAP-4189).
+    assertDiscoveryHostname(`api.${this.site}`);
 
-    this.client = axios.create({
+    this.client = createConnectorHttpClient({
       baseURL: `https://api.${this.site}/api`,
       headers: {
         'DD-API-KEY': config.connection['api_key'],

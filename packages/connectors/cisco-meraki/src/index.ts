@@ -8,7 +8,7 @@
  * Implements rate limiting (5 requests/second) and relationship inference
  */
 
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
@@ -19,6 +19,7 @@ import {
   ExtractedRelationship,
   TransformedCI,
   IdentificationAttributes,
+  createConnectorHttpClient,
 } from '@cmdb/integration-framework';
 import * as connectorMetadata from '../connector.json';
 
@@ -157,7 +158,7 @@ export default class CiscoMerakiConnector extends BaseIntegrationConnector {
     this.baseUrl = config.connection['base_url'] || 'https://api.meraki.com/api/v1';
     this.organizationIds = config.connection['organization_ids'] || [];
 
-    this.client = axios.create({
+    this.client = createConnectorHttpClient({
       baseURL: this.baseUrl,
       headers: {
         'X-Cisco-Meraki-API-Key': config.connection['api_key'],

@@ -15,6 +15,12 @@ import { ConnectorConfiguration } from '@cmdb/integration-framework';
 vi.mock('mssql');
 const mockedSql = sql as any;
 
+// The server name is not resolvable here; connector-egress.test.ts covers the checked socket connector.
+vi.mock('@cmdb/integration-framework', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@cmdb/integration-framework')>()),
+  createCheckedSocketConnector: async (host: string) => ({ address: host, connect: async () => undefined }),
+}));
+
 describe('SCCMConnector - Multi-Resource Tests', () => {
   let connector: SCCMConnector;
   let mockConnectionPool: any;

@@ -15,7 +15,6 @@
   "dependencies": {
     "@cmdb/common": "file:../../common",
     "@cmdb/integration-framework": "file:../../integration-framework",
-    "@azure/identity": "^4.0.0",
     "axios": "^1.6.0"
   },
   "devDependencies": {

@@ -8,7 +8,7 @@
 
 import { Request, Response } from 'express';
 import { Pool } from 'pg';
-import { logger } from '@cmdb/common';
+import { logger, assertConnectorTargets, ConnectorTargetError, CONNECTOR_TARGET_REFUSED } from '@cmdb/common';
 import { CONFIG_NOT_FOUND, PUBLIC_CONFIG } from '../../../auth/connector-scope';
 import { ownedConfig, requestScopeValues } from './ownership';
 import { ConnectorJsonPatchBudget, ConnectorJsonPatchError, connectorJsonMerge, isConnectorJsonResultLimit, CONNECTOR_JSON_LIMIT_MESSAGE } from '../../../services/connector-json-merge';
@@ -79,6 +79,13 @@ export class ConnectorConfigResourcesController {
       const { enabled_resources, resource_configs } = req.body;
 
       const values: unknown[] = [enabled_resources];
+      if (resource_configs !== undefined) {
+        if ((await ownedConfig(this.pool, req, id)).rows.length === 0) {
+          res.status(404).json(CONFIG_NOT_FOUND);
+          return;
+        }
+        await assertConnectorTargets(undefined, undefined, resource_configs);
+      }
       const configs = resource_configs === undefined
         ? 'resource_configs'
         : connectorJsonMerge('resource_configs', resource_configs, values, new ConnectorJsonPatchBudget());
@@ -106,6 +113,10 @@ export class ConnectorConfigResourcesController {
     } catch (error) {
       if (error instanceof ConnectorJsonPatchError || isConnectorJsonResultLimit(error)) {
         res.status(400).json({ success: false, error: 'Bad Request', message: CONNECTOR_JSON_LIMIT_MESSAGE });
+        return;
+      }
+      if (error instanceof ConnectorTargetError) {
+        res.status(400).json({ success: false, error: 'Bad Request', message: CONNECTOR_TARGET_REFUSED });
         return;
       }
       logger.error('Error updating enabled resources');

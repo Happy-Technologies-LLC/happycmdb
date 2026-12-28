@@ -26,6 +26,17 @@ import VeeamConnector from '../../../connectors/veeam/src/index';
 // load. These tests exercise TLS only, so keep that import side effect out of the process.
 jest.mock('@cmdb/database', () => ({}));
 
+// The appliance under test listens on loopback, which the egress rule refuses. The rule is replaced ONLY
+// for that literal address in this transport test; connector-egress.test.ts exercises the real refusal.
+jest.mock('@cmdb/common', () => {
+  const actual = jest.requireActual('@cmdb/common');
+  return {
+    ...actual,
+    connectDiscoveryHost: async (host: string, pinned: string) =>
+      host === '127.0.0.1' ? pinned : actual.connectDiscoveryHost(host, pinned),
+  };
+});
+
 /**
  * Run buildConnectorHttpsAgent({ ca_bundle: file }) in a child node process with a hard timeout, so a
  * regression that reads a device synchronously fails the test instead of hanging or OOM-ing jest.

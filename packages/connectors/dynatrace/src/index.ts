@@ -6,7 +6,7 @@
  * Multi-resource integration with Dynatrace for hosts, processes, services, and applications
  */
 
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
 import { logger } from '@cmdb/common';
 import {
   BaseIntegrationConnector,
@@ -17,6 +17,7 @@ import {
   ExtractedRelationship,
   TransformedCI,
   IdentificationAttributes,
+  createConnectorHttpClient,
 } from '@cmdb/integration-framework';
 import * as connectorMetadata from '../connector.json';
 
@@ -51,7 +52,7 @@ export default class DynatraceConnector extends BaseIntegrationConnector {
     this.environmentUrl = config.connection['environment_url'];
     this.apiToken = config.connection['api_token'];
 
-    this.client = axios.create({
+    this.client = createConnectorHttpClient({
       baseURL: `${this.environmentUrl}/api/v2`,
       headers: {
         'Authorization': `Api-Token ${this.apiToken}`,

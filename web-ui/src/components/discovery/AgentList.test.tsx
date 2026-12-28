@@ -352,6 +352,12 @@ describe('AgentSelector', () => {
     rerender(selector(['8.8.4.4']));
     expect(await screen.findByText('alpha.example.invalid', { selector: 'code' })).toBeVisible();
 
+    // Still unanswered: the recommendation for the previous target must already be gone.
+    vi.mocked(apiClient.post).mockReturnValueOnce(new Promise(() => undefined));
+    rerender(selector(['1.1.1.1']));
+    expect(recommendation()).not.toBeInTheDocument();
+    expect(screen.getByText(/looking for a recommended agent/i)).toBeVisible();
+
     rerender(selector(['host.example.com']));
     expect(screen.getByText(/hostnames are not looked up/)).toBeVisible();
     expect(recommendation()).not.toBeInTheDocument();

@@ -966,6 +966,16 @@ it('rejects oversized, over-wide and over-deep JSON patches at REST, GraphQL and
   const hub = await request(app).put('/api/v1/hub/connectors/alpha').set(bearer('a'))
     .send({ connection: { oversized: 'x'.repeat(66_000) } });
   expect(hub.status).toBe(400);
+  // Nested empty objects change nothing when merged, so only the bound on the submitted patch can refuse them.
+  const noop = Object.fromEntries(Array.from({ length: 4097 }, (_, index) => [`key_${index}`, {}]));
+  const restNoop = await request(app).put(`${url}/${A}`).set(bearer('a')).send({ connection: noop });
+  const hubNoop = await request(app).put('/api/v1/hub/connectors/alpha').set(bearer('a')).send({ connection: noop });
+  const graphqlNoop = await request(graphqlApp).post('/graphql').set(bearer('a')).send({
+    query: 'mutation($id: ID!, $input: UpdateConnectorConfigInput!) { updateConnectorConfiguration(id: $id, input: $input) { id } }',
+    variables: { id: A, input: { connection: noop } },
+  });
+  expect([restNoop.status, hubNoop.status, graphqlNoop.body.errors?.[0].extensions.code])
+    .toEqual([400, 400, 'BAD_USER_INPUT']);
   expect(await documents(A)).toMatchObject({ connection: { auth: { token: SECRET } }, options: { nested: { secret: SECRET } } });
 });
 

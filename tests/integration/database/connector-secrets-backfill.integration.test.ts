@@ -3,8 +3,8 @@
 
 /**
  * HAP-4188 against real PostgreSQL (CI Testcontainers; every migration including 064 applied by the global setup): the
- * connector backfill and its rollback, concurrent connection patches through REST, GraphQL and the hub, and a backfill
- * running beside other writers. Each reads, merges, encrypts and writes one row and must not lose another's change.
+ * connector backfill and its rollback, and row rewrites through REST, GraphQL, the hub and the backfill while another
+ * session changes the same row. Each reads, merges, encrypts and writes one row and must not lose another's change.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
@@ -113,76 +113,54 @@ describe('connector connection secrets on PostgreSQL', () => {
       })));
   });
 
-  it('keeps every connection patch when REST, GraphQL and the hub update one configuration at once', async () => {
-    const connection = { endpoint: 'https://fake-host.test', password: SECRET };
-    const id = await insert('hap4188-concurrent', { endpoint: connection.endpoint },
-      sealConnection({ password: SECRET }, SCHEMA));
+  it('keeps a change from another session while REST, GraphQL, the hub or the backfill rewrites the row', async () => {
+    await sql('DELETE FROM connector_configurations');
+    const connection = { endpoint: 'https://fake-host.test', api_token: SECRET };
+    const patch = { patched: 'test-patched' };
     const hub = express();
     hub.use(express.json(), (req, _res, next) => { Object.assign(req, { user }); next(); });
     hub.use(connectorsRouter);
-
-    const blocker = new Client(database());
-    await blocker.connect();
-    let writes: Array<Promise<unknown>> = [];
-    const rest = { status: 200, body: undefined as unknown };
-    try {
-      // Hold the row so that all three writers are in flight before any of them can write.
-      await blocker.query('BEGIN');
-      await blocker.query('SELECT id FROM connector_configurations WHERE id = $1 FOR UPDATE', [id]);
-      const response = {
-        status(code: number) { rest.status = code; return this; },
-        json(body: unknown) { rest.body = body; return this; },
-      };
-      writes = [
-        new ConnectorConfigCRUDController(getPostgresClient().pool).updateConfiguration(
-          { params: { id }, body: { connection: { rest: 'test-rest' } }, user } as unknown as Request,
-          response as unknown as Response),
-        connectorResolvers.Mutation.updateConnectorConfiguration(
-          undefined, { id, input: { connection: { graphql: 'test-graphql' } } }, { user } as never),
-        request(hub).put('/hap4188-concurrent').send({ connection: { hub: 'test-hub' } }).then(result => result.status),
-      ];
-      await lockWaiters(writes.length);
-      await blocker.query('COMMIT');
-    } finally {
-      await blocker.end();
-    }
-
-    const [, , hubStatus] = await Promise.all(writes);
-    expect([rest.status, hubStatus]).toEqual([200, 200]);
-    const [row] = await sql('SELECT connection, connection_secrets FROM connector_configurations WHERE id = $1', [id]);
-    expect(openConnection(row!['connection'], row!['connection_secrets']))
-      .toEqual({ ...connection, rest: 'test-rest', graphql: 'test-graphql', hub: 'test-hub' });
-    expect(row!['connection']).toEqual({ endpoint: connection.endpoint });
-  });
-
-  it('backfill keeps changes made to a row while it converts it', async () => {
-    await sql('DELETE FROM connector_configurations');
-    const connection = { endpoint: 'https://fake-host.test', api_token: SECRET };
-    const id = await insert('hap4188-busy', connection);
+    const rest = async (id: string) => {
+      let status = 200;
+      const response = { status(code: number) { status = code; return this; }, json() { return this; } };
+      await new ConnectorConfigCRUDController(getPostgresClient().pool).updateConfiguration(
+        { params: { id }, body: { connection: patch }, user } as unknown as Request, response as unknown as Response);
+      expect(status).toBe(200);
+    };
+    const writers: Array<{ name: string; added: object; write: (id: string) => Promise<unknown> }> = [
+      { name: 'hap4188-rest', added: patch, write: rest },
+      { name: 'hap4188-graphql', added: patch, write: id => connectorResolvers.Mutation.updateConnectorConfiguration(
+        undefined, { id, input: { connection: patch } }, { user } as never) },
+      { name: 'hap4188-hub', added: patch,
+        write: () => request(hub).put('/hap4188-hub').send({ connection: patch }).expect(200).then() },
+      { name: 'hap4188-backfill', added: {}, write: () => script('--backfill-connectors') },
+    ];
     const add = (key: string) => `UPDATE connector_configurations
       SET connection = connection || jsonb_build_object('${key}', 'test-${key}') WHERE id = $1`;
 
-    const first = new Client(database());
-    const second = new Client(database());
-    await Promise.all([first.connect(), second.connect()]);
-    let running: Array<Promise<unknown>> = [];
-    try {
-      // `first` holds an uncommitted change; the backfill and then `second` queue behind it.
-      await first.query('BEGIN');
-      await first.query(add('first'), [id]);
-      const backfill = script('--backfill-connectors');
-      await lockWaiters(1);
-      running = [backfill, second.query(add('second'), [id])];
-      await lockWaiters(2);
-      await first.query('COMMIT');
-      await Promise.all(running);
-    } finally {
-      await Promise.all([first.end(), second.end()]);
-    }
+    for (const { name, added, write } of writers) {
+      const id = await insert(name, connection);
+      const first = new Client(database());
+      const second = new Client(database());
+      await Promise.all([first.connect(), second.connect()]);
+      try {
+        // `first` holds an uncommitted change; the writer and then `second` queue behind it, in that order.
+        await first.query('BEGIN');
+        await first.query(add('first'), [id]);
+        const running = [write(id)];
+        await lockWaiters(1);
+        running.push(second.query(add('second'), [id]));
+        await lockWaiters(2);
+        await first.query('COMMIT');
+        await Promise.all(running);
+      } finally {
+        await Promise.all([first.end(), second.end()]);
+      }
 
-    const [row] = await sql('SELECT connection, connection_secrets FROM connector_configurations WHERE id = $1', [id]);
-    expect(openConnection(row!['connection'], row!['connection_secrets']))
-      .toEqual({ ...connection, first: 'test-first', second: 'test-second' });
-    expect(row!['connection']).not.toHaveProperty('api_token');
+      const [row] = await sql('SELECT connection, connection_secrets FROM connector_configurations WHERE id = $1', [id]);
+      expect(openConnection(row!['connection'], row!['connection_secrets']))
+        .toEqual({ ...connection, ...added, first: 'test-first', second: 'test-second' });
+      expect(row!['connection']).not.toHaveProperty('api_token');
+    }
   });
 });

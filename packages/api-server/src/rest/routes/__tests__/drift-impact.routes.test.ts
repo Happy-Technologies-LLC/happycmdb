@@ -91,6 +91,7 @@ jest.mock('../../controllers/drift-impact.controller', () => ({
     createBaseline: mockRouteHandler,
     approveBaseline: mockRouteHandler,
     getApprovedBaseline: mockRouteHandler,
+    listBaselines: mockRouteHandler,
     predictImpactResult: mockImpactResult,
     getDependencyGraphResult: mockImpactResult,
     getCriticalityScoreResult: mockImpactResult,
@@ -122,6 +123,7 @@ type RouteCase = [string, string, Record<string, unknown> | undefined];
 
 const readRoutes: RouteCase[] = [
   ['GET', '/drift/history/ci-1', undefined],
+  ['GET', '/drift/baselines/ci-1', undefined],
   ['GET', '/drift/baseline/ci-1?snapshot_type=configuration', undefined],
   ['GET', '/impact/graph/ci-1', undefined],
   ['GET', '/impact/criticality/ci-1', undefined],

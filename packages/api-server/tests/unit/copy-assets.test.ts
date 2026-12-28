@@ -67,6 +67,8 @@ describe('copy-assets build step', () => {
   });
 
   it('fails the build when the source spec is missing', () => {
+    writeSchemas(SCHEMAS);
+
     const run = spawnSync(process.execPath, [script, root], { encoding: 'utf8' });
     expect(run.status).not.toBe(0);
   });

@@ -206,16 +206,18 @@ describe('connector HTTP client', () => {
     expect(target.connections).toBe(0);
   });
 
-  it.each(['http', 'https'])('refuses a stored literal private %s address with no connection', async scheme => {
-    const target = await web();
-    const connector = new DynatraceConnector(config('dynatrace', {
-      environment_url: `${scheme}://127.0.0.1:${target.port}`, api_token: 'test-token',
-    }));
+  it('refuses a stored literal private address at run time with no connection', async () => {
+    for (const scheme of ['http', 'https']) {
+      const target = await web();
+      const connector = new DynatraceConnector(config('dynatrace', {
+        environment_url: `${scheme}://127.0.0.1:${target.port}`, api_token: 'test-token',
+      }));
 
-    await expect(connector.testConnection()).resolves.toMatchObject({ success: false });
-    await expect(createConnectorHttpClient({}).get(`${scheme}://127.0.0.1:${target.port}/`))
-      .rejects.toThrow('Discovery target refused');
-    expect(target.connections).toBe(0);
+      await expect(connector.testConnection()).resolves.toMatchObject({ success: false });
+      await expect(createConnectorHttpClient({}).get(`${scheme}://127.0.0.1:${target.port}/`))
+        .rejects.toThrow('Discovery target refused');
+      expect(target.connections).toBe(0);
+    }
   });
 
   it('does not follow a redirect to a blocked address or to another host', async () => {
@@ -371,7 +373,7 @@ describe('values placed into a host name or token URL', () => {
   const credentials = (tenant_id: unknown) =>
     ({ tenant_id, client_id: 'test-client', client_secret: 'test-secret' });
 
-  it.each(tenantConnectors)('%s requests its token from login.microsoftonline.com only', async (type, Connector) => {
+  it('sends defender and intune token requests to login.microsoftonline.com only', async () => {
     const real = https.request;
     const requested: string[] = [];
     jest.spyOn(https, 'request').mockImplementation(((options: any, ...rest: any[]) => {
@@ -380,10 +382,14 @@ describe('values placed into a host name or token URL', () => {
     }) as never);
     answers['login.microsoftonline.com'] = [['10.0.0.5']];
 
-    await expect(new Connector(config(type, credentials('contoso.onmicrosoft.com'))).initialize())
-      .rejects.toThrow();
-    expect(requested).toEqual(['login.microsoftonline.com/contoso.onmicrosoft.com/oauth2/v2.0/token']);
-    expect(lookups).toEqual(['login.microsoftonline.com']);
+    for (const [type, Connector] of tenantConnectors) {
+      requested.length = 0;
+      lookups.length = 0;
+      await expect(new Connector(config(type, credentials('contoso.onmicrosoft.com'))).initialize())
+        .rejects.toThrow();
+      expect(requested).toEqual(['login.microsoftonline.com/contoso.onmicrosoft.com/oauth2/v2.0/token']);
+      expect(lookups).toEqual(['login.microsoftonline.com']);
+    }
   });
 
   it.each(tenantConnectors)('%s refuses a tenant that is not a tenant id or domain', (type, Connector) => {

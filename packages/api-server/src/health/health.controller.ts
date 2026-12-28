@@ -192,10 +192,10 @@ export class HealthController {
   }
 
   private async probePostgres(): Promise<ServiceHealth> {
-    if (!this.postgresPending) {
+    if (this.postgresPending === undefined) {
       const pending = this.checkPostgresService();
       this.postgresPending = pending;
-      const clear = () => {
+      const clear = (): void => {
         if (this.postgresPending === pending) {
           this.postgresPending = undefined;
         }

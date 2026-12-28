@@ -23,6 +23,7 @@ import {
 } from '../../api/connectors';
 import { QueryState } from '@/components/estate/SurfaceState';
 import { RunStatusBadge, RunsReadFailure } from './ConnectorJobList';
+import { useDateFormatter } from '../../lib/format-date';
 
 /** The dashboard shows only the newest few runs; the jobs tab holds the full history. */
 const RECENT_RUN_LIMIT = 5;
@@ -30,6 +31,7 @@ const RECENT_RUN_LIMIT = 5;
 const CONNECTOR_STATUS_TONE = { active: 'success', error: 'danger' } as const;
 
 export const ConnectorDashboard: React.FC = () => {
+  const dates = useDateFormatter();
   const navigate = useNavigate();
   const connectorsQuery = useQuery({
     queryKey: ['connectors'],
@@ -63,7 +65,7 @@ export const ConnectorDashboard: React.FC = () => {
     { header: 'Type', render: (run) => <Badge variant="neutral">{connectorTypeLabel(run.connectorType)}</Badge> },
     { header: 'Status', render: (run) => <RunStatusBadge status={run.status} /> },
     { header: 'Records Loaded', className: 'text-right', render: (run) => formatRunCount(run.recordsLoaded) },
-    { header: 'Started', render: (run) => formatRunTimestamp(run.startedAt) },
+    { header: 'Started', render: (run) => formatRunTimestamp(run.startedAt, dates) },
   ];
 
   return (
@@ -171,7 +173,7 @@ export const ConnectorDashboard: React.FC = () => {
                       {connectorTypeLabel(connector.type)}
                     </p>
                     <p className="text-xs text-[var(--hh-text-muted)]">
-                      Updated: {new Date(connector.updated_at).toLocaleDateString()}
+                      Updated: {dates.date(connector.updated_at)}
                     </p>
                   </div>
                 </Card>

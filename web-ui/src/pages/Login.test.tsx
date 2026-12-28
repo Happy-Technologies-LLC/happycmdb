@@ -12,6 +12,7 @@ import { mockApiHandlers } from '@/tests/mocks/handlers';
 
 // Mock the api module
 vi.mock('@services/api', () => ({
+  apiClient: { get: vi.fn() },
   api: {
     login: vi.fn(),
     getCurrentUser: vi.fn(),
@@ -94,6 +95,8 @@ describe('Login Page', () => {
       () => new Promise((resolve) => setTimeout(() => resolve(mockApiHandlers.login.success), 50))
     );
     vi.mocked(api.api.getCurrentUser).mockResolvedValue(mockApiHandlers.getCurrentUser.success);
+    // Sign-in reads the stored settings for the landing page; none are stored.
+    vi.mocked(api.apiClient.get).mockResolvedValue({ data: { success: true, data: {} } });
 
     render(<Login />);
 
@@ -289,6 +292,8 @@ describe('Login Page', () => {
     // Mock a slow login that we control
     vi.mocked(api.api.login).mockReturnValue(loginPromise as any);
     vi.mocked(api.api.getCurrentUser).mockResolvedValue(mockApiHandlers.getCurrentUser.success);
+    // Sign-in reads the stored settings for the landing page; none are stored.
+    vi.mocked(api.apiClient.get).mockResolvedValue({ data: { success: true, data: {} } });
 
     render(<Login />);
 

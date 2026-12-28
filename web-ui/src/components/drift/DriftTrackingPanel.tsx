@@ -18,6 +18,7 @@ import { DriftDetectionResult } from '../../types';
 import { Badge, Icon } from '@happy-technologies/design-system';
 import { toast } from 'sonner';
 import { formatDistanceToNow, format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, isToday, isSameMonth } from 'date-fns';
+import { useDateFormatter } from '../../lib/format-date';
 
 interface DriftTrackingPanelProps {
   ciId: string;
@@ -35,6 +36,7 @@ export const DriftTrackingPanel: React.FC<DriftTrackingPanelProps> = ({
   ciId,
   ciName,
 }) => {
+  const dates = useDateFormatter();
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [viewMode, setViewMode] = useState<'calendar' | 'timeline'>('calendar');
@@ -383,7 +385,7 @@ export const DriftTrackingPanel: React.FC<DriftTrackingPanelProps> = ({
                           )}
                         </div>
                         <p className="text-xs text-muted-foreground mt-1">
-                          {format(new Date(drift.detected_at), 'h:mm a')}
+                          {dates.pattern(drift.detected_at, 'h:mm a')}
                         </p>
                       </div>
                       {drift.has_drift && <Icon name="warning-circle" size={20} className="text-orange-500" />}
@@ -472,7 +474,7 @@ export const DriftTrackingPanel: React.FC<DriftTrackingPanelProps> = ({
                             )}
                           </div>
                           <p className="text-sm text-muted-foreground">
-                            {format(new Date(drift.detected_at), 'PPpp')}
+                            {dates.pattern(drift.detected_at, 'PPpp')}
                           </p>
                         </div>
                         {drift.has_drift && <Icon name="warning-circle" size={20} className="text-orange-500" />}

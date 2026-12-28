@@ -92,6 +92,17 @@ describe('SettingsController', () => {
     controller = new SettingsController();
   });
 
+  describe.each(['getGeneralSettings', 'getDiscoveryProviderSettings'] as const)('%s', handler => {
+    it('returns 401 without a caller, and queries nothing', async () => {
+      const res = mockRes();
+
+      await controller[handler](mockReq({ user: undefined, params: { provider: 'aws' } }), res);
+
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(mockPgQuery).not.toHaveBeenCalled();
+    });
+  });
+
   describe('updateGeneralSettings', () => {
     it('returns 401 when unauthenticated', async () => {
       const req = mockReq({ user: undefined });

@@ -3,6 +3,7 @@ import { Badge, Button, FieldList, SectionHeading, Separator, Tag } from '@happy
 import { RequirePermission } from '@/components/common/RequirePermission';
 import type { UnifiedCredential } from '@/services/credential.service';
 import { formatProtocol } from '@/lib/credential-display';
+import { useDateFormatter } from '../../lib/format-date';
 
 interface CredentialDetailProps {
   credential: UnifiedCredential;
@@ -27,11 +28,12 @@ export const CredentialDetail: React.FC<CredentialDetailProps> = ({
   onDelete,
   onTest,
 }) => {
+  const dates = useDateFormatter();
   const [showSecrets, setShowSecrets] = React.useState(false);
 
   const formatDate = (date?: string | Date) => {
     const dateObj = date ? new Date(date) : null;
-    return dateObj && !Number.isNaN(dateObj.getTime()) ? dateObj.toLocaleString() : null;
+    return dateObj && !Number.isNaN(dateObj.getTime()) ? dates.dateTime(dateObj) : null;
   };
 
   const credentialFields = (): Fields => {

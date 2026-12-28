@@ -348,6 +348,11 @@ describe('a public target', () => {
     await expect(test(url, { ca_bundle: certFile })).resolves.toMatchObject({ success: true });
     await expect(test(url, { verify_ssl: false })).resolves.toMatchObject({ success: true });
   });
+
+  it('verifies the certificate for a connector that passes no TLS options', async () => {
+    await expect(createConnectorHttpClient({}).get(`https://appliance.example:${secure.port}`))
+      .rejects.toMatchObject({ code: 'DEPTH_ZERO_SELF_SIGNED_CERT' });
+  });
 });
 
 describe('values placed into a host name or token URL', () => {

@@ -6,6 +6,8 @@ import { fork } from 'child_process';
 import { join } from 'path';
 import { getPostgresClient } from '@cmdb/database';
 import { ConnectorLoader } from '../connector-loader';
+import { sealConnection } from '../../../../common/src/security/connector-secrets';
+import { EncryptionService } from '../../../../common/src/services/encryption.service';
 
 jest.mock('fs');
 jest.mock('@cmdb/database', () => ({ getPostgresClient: jest.fn(() => ({})) }));
@@ -93,6 +95,46 @@ describe('connector registration', () => {
     expect(stored.homepage).toBe('https://example.test/');
     expect(stored.repository).toBe('https://api/v1/x');
     expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  // HAP-4188: the stored schema must keep the secret mark, or a password would be saved readable.
+  const CONFIGURATION_SCHEMA = 10;
+  const encryption = new EncryptionService('test-connector-secrets-key-0123456789abcdef');
+  function sealedWithStoredSchema(connection: Record<string, unknown>): { readable: unknown; secret: unknown } {
+    const sealed = sealConnection(connection, JSON.parse(insertedParams()[1][CONFIGURATION_SCHEMA] as string), encryption);
+    return { readable: sealed.connection, secret: encryption.decryptCredential(sealed.secrets!) };
+  }
+
+  it('stores the passwords of the bundled Nutanix and Dell EMC manifests encrypted', async () => {
+    const actualFs = jest.requireActual<typeof fs>('fs');
+    const bundled = [
+      ['nutanix', { prism_url: 'https://fake-prism.test:9440', username: 'test-user' }],
+      ['dell-emc', { username: 'test-user' }],
+    ] as const;
+    for (const [connector, readable] of bundled) {
+      query.mockClear();
+      await register(JSON.parse(actualFs.readFileSync(
+        join(__dirname, '../../../../connectors', connector, 'connector.json'), 'utf8')));
+
+      expect(sealedWithStoredSchema({ ...readable, password: 'test-password' }))
+        .toEqual({ readable, secret: { password: 'test-password' } });
+    }
+  });
+
+  it('keeps the secret mark of fields whose stored type is text', async () => {
+    await register({ ...BASE, authentication: { fields: [
+      { name: 'endpoint', type: 'string' },
+      { name: 'api_token', type: 'text', sensitive: true },
+      { name: 'passphrase', type: 'string', format: 'password' },
+      { name: 'pin', type: 'password' },
+    ] } });
+
+    expect(sealedWithStoredSchema({
+      endpoint: 'https://fake-host.test', api_token: 'test-token', passphrase: 'test-passphrase', pin: 'test-pin',
+    })).toEqual({
+      readable: { endpoint: 'https://fake-host.test' },
+      secret: { api_token: 'test-token', passphrase: 'test-passphrase', pin: 'test-pin' },
+    });
   });
 
   it('keeps absent URLs absent in the stored manifest and empty in the cache, without a warning', async () => {

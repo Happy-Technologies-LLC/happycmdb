@@ -6,6 +6,12 @@
  * three stores that hold one: credentials.credentials (JSONB envelope), discovery_provider_settings.encrypted_credentials
  * (base64 of the JSON envelope) and credentials.oauth_metadata->'bundle_ciphertext' (base64 of the JSON envelope).
  *
+ * HAP-4188: `--backfill-connectors` and `--rollback-connectors` are separate modes; both write, one transaction per row
+ * (SELECT ... FOR UPDATE). Backfill moves the secret fields of connector_configurations.connection into
+ * connection_secrets (a row with no secret field left in `connection` is not rewritten; a secret found in `connection`
+ * wins over the encrypted one). Rollback merges the encrypted values back into `connection` and empties the column. Both
+ * print one JSON line {mode, scanned, changed, failed, failures: [{id, reason}]} and keep the exit codes below.
+ *
  * Default is a DRY RUN: plain SELECTs only, it proves each legacy value decrypts and counts it `pending`. `--apply` is the
  * only accepted argument and writes: one transaction per row (SELECT ... FOR UPDATE, decrypt, re-encrypt, verify the new
  * value decrypts to the same plaintext, UPDATE that one column). v2 values are skipped without being decrypted, so a
@@ -29,7 +35,10 @@
 // and never imports oauth/cipher.ts. The class comes from the @cmdb/common barrel because a relative import of
 // common/src is not emitted by tsconfig.scripts.json (common is a project reference) and would not load under plain node;
 // the type-only import below is erased at emit.
-import { EncryptionService } from '@cmdb/common';
+import {
+  CONNECTOR_SECRETS_UNREADABLE, EncryptionService, connectionValues, isConnectionObject, openConnection, sealConnection,
+  selectConnectionForUpdate, splitConnection, type SealedConnection,
+} from '@cmdb/common';
 import type { EncryptedData } from '../../../common/src/services/encryption.service';
 import { PostgresClient } from '../../../database/src/postgres/client';
 import { isolateOperatorEnvironment, resolveOperatorPostgresTls } from './operator-tls';
@@ -247,6 +256,73 @@ export async function reencrypt(client: SqlClient, service: EncryptionService, a
   return summary;
 }
 
+export type ConnectorFailureReason = 'not_an_object' | 'decrypt_failed' | 'write_failed';
+export interface ConnectorSummary {
+  mode: 'backfill-connectors' | 'rollback-connectors';
+  scanned: number;
+  changed: number;
+  failed: number;
+  failures: Array<{ id: string; reason: ConnectorFailureReason }>;
+}
+
+/** What a row must become; null leaves it as it is. */
+type ConnectorChange = (row: Record<string, unknown>) => SealedConnection | ConnectorFailureReason | null;
+
+/** One transaction per configuration, in id order; a failing row is recorded, left unchanged and stops no other. */
+async function eachConnector(client: SqlClient, mode: ConnectorSummary['mode'], change: ConnectorChange): Promise<ConnectorSummary> {
+  const summary: ConnectorSummary = { mode, scanned: 0, changed: 0, failed: 0, failures: [] };
+  const ids = (await client.query('SELECT id FROM connector_configurations ORDER BY id')).rows.map(row => String(row['id']));
+  for (const id of ids) {
+    let outcome: 'changed' | 'unchanged' | ConnectorFailureReason;
+    try {
+      outcome = await client.transaction(async tx => {
+        const { rows } = await tx.query(selectConnectionForUpdate('c.id = $1'), [id]);
+        const next = rows[0] ? change(rows[0]) : null;
+        if (next === null) return 'unchanged';
+        if (typeof next === 'string') return next;
+        await tx.query(
+          `UPDATE connector_configurations SET connection = $2::jsonb, connection_secrets = $3,
+             connection_secrets_bytes = $4, connection_secrets_nodes = $5 WHERE id = $1`,
+          [id, ...connectionValues(next)],
+        );
+        return 'changed';
+      });
+    } catch (error) {
+      outcome = error instanceof Error && error.message === CONNECTOR_SECRETS_UNREADABLE ? 'decrypt_failed' : 'write_failed';
+    }
+    summary.scanned += 1;
+    if (outcome === 'changed') {
+      summary.changed += 1;
+    } else if (outcome !== 'unchanged') {
+      summary.failed += 1;
+      summary.failures.push({ id, reason: outcome });
+    }
+  }
+  return summary;
+}
+
+/** Moves secret fields still readable in `connection` into `connection_secrets`. */
+export function backfillConnectors(client: SqlClient, service: EncryptionService): Promise<ConnectorSummary> {
+  return eachConnector(client, 'backfill-connectors', row => {
+    const connection = row['connection'];
+    if (connection === null) return null;
+    if (!isConnectionObject(connection)) return 'not_an_object';
+    const schema = row['configuration_schema'];
+    if (Object.keys(splitConnection(connection, schema).secret).length === 0) return null;
+    const whole = openConnection(connection, row['connection_secrets'], service);
+    return sealConnection(whole, schema, service);
+  });
+}
+
+/** Restores rows to the pre-064 form: every value readable in `connection`, `connection_secrets` empty. */
+export function rollbackConnectors(client: SqlClient, service: EncryptionService): Promise<ConnectorSummary> {
+  return eachConnector(client, 'rollback-connectors', row => {
+    const secrets = row['connection_secrets'];
+    if (secrets === null) return null;
+    return { connection: openConnection(row['connection'], secrets, service), secrets: null, secretsBytes: 0, secretsNodes: 0 };
+  });
+}
+
 class UsageError extends Error {}
 
 const required = (env: NodeJS.ProcessEnv, name: string): string => {
@@ -287,8 +363,9 @@ export async function main(
 ): Promise<number> {
   // Fixed text only: never an argument, a key, a row value, a connection setting or an error message.
   const fail = (message: string, code: 1 | 2): number => (io.stderr(`reencrypt-credentials-v2: ${message}`), code);
-  if (argv.length > 1 || (argv.length === 1 && argv[0] !== '--apply')) {
-    return fail('usage: reencrypt-credentials-v2 [--apply] (no argument is a dry run)', 2);
+  const [mode] = argv;
+  if (argv.length > 1 || (mode !== undefined && !['--apply', '--backfill-connectors', '--rollback-connectors'].includes(mode))) {
+    return fail('usage: reencrypt-credentials-v2 [--apply | --backfill-connectors | --rollback-connectors] (no argument is a dry run)', 2);
   }
   const key = env['CREDENTIAL_ENCRYPTION_KEY'] ?? '';
   if (key.length < 32) {
@@ -305,7 +382,9 @@ export async function main(
   let client: SqlClient | undefined;
   try {
     client = open(config);
-    const summary = await reencrypt(client, service, argv.length === 1);
+    const summary = mode === '--backfill-connectors' ? await backfillConnectors(client, service)
+      : mode === '--rollback-connectors' ? await rollbackConnectors(client, service)
+        : await reencrypt(client, service, mode === '--apply');
     io.stdout(JSON.stringify(summary));
     return summary.failures.length === 0 ? 0 : 1;
   } catch (error) {

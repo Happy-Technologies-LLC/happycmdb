@@ -258,6 +258,25 @@ CMDB_REENCRYPT_POSTGRES_HOST=<host> CMDB_REENCRYPT_POSTGRES_PORT=5432 \
 - stdout is one JSON summary: `mode` (`dry-run` or `apply`), per store (`credentials`, `discovery_provider_settings`, `oauth_bundle`) the counts `scanned`, `already_v2`, `empty`, `pending`, `migrated`, `failed`, and `failures`, a list of `{store, id, reason}` (`undecodable`, `decrypt_failed`, `verify_failed`, `write_failed`). A failed row is left unchanged and listed by its `id` only; the output never holds a value, ciphertext, user id or the key.
 - Exit codes: `0` completed with no failed row (a dry run with `pending` rows is `0`), `1` a failed row or a runtime error, `2` refused usage or configuration (an unknown argument, a missing or short key, a missing connection setting), always before connecting.
 
+#### Connector connection secrets
+
+Secret fields of a connector's `connection` (those its schema marks `sensitive` or `password`, every field the schema does not declare, and every nested object) are stored encrypted in `connector_configurations.connection_secrets` under `CREDENTIAL_ENCRYPTION_KEY`. The API server, and any process that runs the integration hub or connectors, needs that key. Rows saved before this stay readable in `connection` until they are saved again or backfilled.
+
+`reencrypt-credentials-v2 --backfill-connectors` encrypts them in place. Run it after the new API server has started once, which refreshes the stored connector schemas the split is based on. Build, key and connection settings are the same as above:
+
+```bash
+CMDB_REENCRYPT_POSTGRES_HOST=<host> CMDB_REENCRYPT_POSTGRES_PORT=5432 \
+  CMDB_REENCRYPT_POSTGRES_DB=<db> CMDB_REENCRYPT_POSTGRES_USER=<user> \
+  CMDB_REENCRYPT_POSTGRES_PASSWORD=<password> \
+  node packages/api-server/dist/tenant-fixture/api-server/src/scripts/reencrypt-credentials-v2.js --backfill-connectors
+```
+
+Before running `rollback/064_connector_connection_secrets.down.sql`, or starting an older image, restore the readable form with `--rollback-connectors` (same command otherwise). The SQL file refuses while any row still holds `connection_secrets`, and an older image does not read that column.
+
+Both modes write (there is no dry run), one transaction per row. A second run changes nothing. stdout is one JSON line `{mode, scanned, changed, failed, failures}`; each failure is `{id, reason}` (`not_an_object`, `decrypt_failed`, `write_failed`) and leaves its row unchanged. Exit codes are those above.
+
+A key rotation must include this column: stop the writers, run `--rollback-connectors` with the old key, switch the key, then run `--backfill-connectors` with the new one. The values are readable in the database between the two runs.
+
 **Procedure**:
 
 ```bash

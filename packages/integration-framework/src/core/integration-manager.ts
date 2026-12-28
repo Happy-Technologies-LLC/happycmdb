@@ -3,7 +3,7 @@
 
 /** Connector lifecycle, ownership checks, and scheduling. */
 import * as cron from 'node-cron';
-import { logger } from '@cmdb/common';
+import { logger, openConnection } from '@cmdb/common';
 import { getPostgresClient } from '@cmdb/database';
 import { BaseIntegrationConnector } from './base-connector';
 import { getConnectorRegistry } from '../registry/connector-registry';
@@ -125,12 +125,20 @@ export class IntegrationManager {
       `SELECT * FROM connector_configurations WHERE id = $1 AND organization_id IS NOT DISTINCT FROM $2::uuid`,
       [configId, organizationId]
     );
-    if (!result.rows.length) throw new Error('CONNECTOR_NOT_FOUND');
+    const row = result.rows[0] as (ConnectorConfigurationRow & { connection_secrets?: string | null }) | undefined;
+    if (row === undefined) {
+      throw new Error('CONNECTOR_NOT_FOUND');
+    }
     // Refuse stored references even for disabled configurations, before creating
     // a connector or accessing any credential table.
-    if (result.rows[0].credential_id) throw new Error('CONNECTOR_CREDENTIAL_UNAVAILABLE');
-    if (!result.rows[0].enabled) throw new Error('CONNECTOR_NOT_FOUND');
-    return this.mapRowToConfig(result.rows[0]);
+    if (row.credential_id) {
+      throw new Error('CONNECTOR_CREDENTIAL_UNAVAILABLE');
+    }
+    if (!row.enabled) {
+      throw new Error('CONNECTOR_NOT_FOUND');
+    }
+    // Secrets are decrypted only here: after the owner, reference and enabled checks.
+    return this.mapRowToConfig({ ...row, connection: openConnection(row.connection, row.connection_secrets) });
   }
 
   private createConnector(config: OwnedConfig): BaseIntegrationConnector {

@@ -74,6 +74,23 @@ export * from './logging';
 // Export encryption service
 export { EncryptionService, getEncryptionService, resetEncryptionService } from './services/encryption.service';
 
+// HAP-4188: split-and-encrypt of connector connection secrets
+export {
+  CONNECTOR_SECRETS_UNREADABLE,
+  CONNECTION_COLUMNS,
+  isConnectionObject,
+  splitConnection,
+  sealConnection,
+  openConnection,
+  mergeConnectionPatch,
+  selectConnectionForUpdate,
+  sealConnectionUpdate,
+  connectionValues,
+  connectionAssignments,
+  type SealedConnection,
+  type ConnectorQuery,
+} from './security/connector-secrets';
+
 // Export credential protocol adapter
 export {
   CredentialProtocolAdapter,

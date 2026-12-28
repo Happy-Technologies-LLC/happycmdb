@@ -14,6 +14,7 @@ import type { TokenPayload } from '@cmdb/api-server/auth/types';
 import { ROLE_PERMISSIONS } from '@cmdb/api-server/auth/types';
 import { ConnectorJsonPatchBudget, ConnectorJsonPatchError, connectorJsonMerge, isConnectorJsonResultLimit, CONNECTOR_JSON_LIMIT_MESSAGE } from '@cmdb/api-server/services/connector-json-merge';
 import { publicInstalledConnector } from '@cmdb/api-server/services/public-installed-connector';
+import { isConnectionObject, sealConnection, sealConnectionUpdate, connectionValues, connectionAssignments } from '@cmdb/common';
 
 export const connectorsRouter = Router();
 const integrationManager = getIntegrationManager();
@@ -119,17 +120,27 @@ connectorsRouter.get('/:name', async (req, res) => {
 
 connectorsRouter.post('/', requireConnectorWrite, async (req, res) => {
   try {
-    const { name, type, enabled = true, schedule, schedule_enabled = Boolean(schedule), connection, options } = req.body;
+    const { name, type, enabled = true, schedule, schedule_enabled = Boolean(schedule), connection = {}, options } = req.body;
     if (!connectorRegistry.hasConnectorType(type)) return res.status(400).json({ error: 'Unknown connector type' });
     const organizationId = scope(req).organizationId;
     if (!organizationId) return res.status(403).json({ error: 'Organization required for creation' });
+    if (!isConnectionObject(connection)) {
+      return res.status(400).json({ error: 'Bad Request', message: 'Connection must be an object' });
+    }
     const budget = new ConnectorJsonPatchBudget();
-    const connectionJson = budget.add(connection ?? {});
+    budget.add(connection);
     const optionsJson = budget.add(options ?? {});
+    const installed = await postgresClient.query(
+      'SELECT configuration_schema FROM installed_connectors WHERE connector_type = $1', [type]
+    );
+    const [connectionJson, ...secretValues] = connectionValues(
+      sealConnection(connection, (installed.rows[0] as { configuration_schema?: unknown } | undefined)?.configuration_schema)
+    );
     const result = await postgresClient.query(
-      `INSERT INTO connector_configurations (organization_id, name, connector_type, enabled, schedule, schedule_enabled, connection, options)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${PUBLIC_CONFIG}`,
-      [organizationId, name, type, enabled, schedule, schedule_enabled, connectionJson, optionsJson]
+      `INSERT INTO connector_configurations (organization_id, name, connector_type, enabled, schedule, schedule_enabled, connection, options,
+         connection_secrets, connection_secrets_bytes, connection_secrets_nodes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING ${PUBLIC_CONFIG}`,
+      [organizationId, name, type, enabled, schedule, schedule_enabled, connectionJson, optionsJson, ...secretValues]
     );
     await registerCurrentConfig(result.rows[0].id, organizationId);
     return res.status(201).json({ connector: result.rows[0] });
@@ -145,16 +156,29 @@ connectorsRouter.put('/:name', requireConnectorWrite, async (req, res) => {
       'enabled = COALESCE($4, c.enabled)', 'schedule = COALESCE($5, c.schedule)',
       'schedule_enabled = COALESCE($6, c.schedule_enabled)',
     ];
-    for (const [column, patch] of [['connection', connection], ['options', options]] as const) {
-      if (patch && typeof patch === 'object' && !Array.isArray(patch) && Object.keys(patch).length > 0) {
-        fields.push(`${column} = ${connectorJsonMerge(`c.${column}`, patch, params, budget)}`);
-      }
+    // `connection` is merged and sealed in memory, never merged in SQL. A value that is not an object is ignored.
+    const patch = isConnectionObject(connection) && Object.keys(connection).length > 0 ? connection : undefined;
+    if (patch !== undefined) {
+      budget.add(patch); // bounds the patch before it is merged and encrypted
     }
-    const result = await postgresClient.query(
-      `UPDATE connector_configurations c SET ${fields.join(', ')}, updated_at = NOW()
-       WHERE c.name = $1 AND ${connectorPredicate('c', 2)} RETURNING ${configColumns}`,
-      params
-    );
+    if (isConnectionObject(options) && Object.keys(options).length > 0) {
+      fields.push(`options = ${connectorJsonMerge('c.options', options, params, budget)}`);
+    }
+    const update = (): string => `UPDATE connector_configurations c SET ${fields.join(', ')}, updated_at = NOW()
+       WHERE c.name = $1 AND ${connectorPredicate('c', 2)} RETURNING ${configColumns}`;
+    const result = patch !== undefined
+      ? await postgresClient.transaction(async client => {
+        const sealed = await sealConnectionUpdate(
+          (sql, sqlParams) => client.query(sql, sqlParams),
+          { column: 'name', value: req.params['name'], scope: values(req) }, patch
+        );
+        if (sealed === null) {
+          return { rows: [] };
+        }
+        fields.push(...connectionAssignments(sealed, params));
+        return client.query(update(), params);
+      })
+      : await postgresClient.query(update(), params);
     if (!result.rows.length) return res.status(404).json(CONFIG_NOT_FOUND);
     await integrationManager.unregisterConnector(result.rows[0].id);
     if (result.rows[0].organization_id) {

@@ -80,6 +80,8 @@ it('fails with a fixed message when the stored secrets cannot be decrypted', () 
   const other = new EncryptionService('test-connector-secrets-other-key-0123456789');
   expect(() => openConnection({}, sealed.secrets, other)).toThrow(new Error(CONNECTOR_SECRETS_UNREADABLE));
   expect(() => openConnection({}, 'test-not-an-envelope', service)).toThrow(new Error(CONNECTOR_SECRETS_UNREADABLE));
+  const notAnObject = service.encryptCredential(['test-value'] as never);
+  expect(() => openConnection({}, notAnObject, service)).toThrow(new Error(CONNECTOR_SECRETS_UNREADABLE));
 });
 
 it('prefers a readable value over the sealed one when a row holds both', () => {

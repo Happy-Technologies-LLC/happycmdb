@@ -3,8 +3,8 @@
 
 /**
  * HAP-4188 against real PostgreSQL (CI Testcontainers; every migration including 064 applied by the global setup): the
- * connector backfill and its rollback, and concurrent connection patches through REST, GraphQL and the hub, each of
- * which reads, merges, encrypts and writes one row and must not lose another's change.
+ * connector backfill and its rollback, concurrent connection patches through REST, GraphQL and the hub, and a backfill
+ * running beside other writers. Each reads, merges, encrypts and writes one row and must not lose another's change.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
@@ -71,6 +71,18 @@ afterAll(async () => {
   await sql('DELETE FROM installed_connectors WHERE connector_type = $1', [TYPE]);
 });
 
+/** Resolves once `count` sessions of this database wait for a lock. */
+async function lockWaiters(count: number): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  for (let waiting = 0; waiting < count;) {
+    expect(Date.now()).toBeLessThan(deadline);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const [row] = await sql(`SELECT count(*)::int AS waiting FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'`);
+    waiting = Number(row!['waiting']);
+  }
+}
+
 describe('connector connection secrets on PostgreSQL', () => {
   it('backfill encrypts stored secrets, a second run changes nothing and rollback restores them', async () => {
     expect(await script('--backfill-connectors')).toEqual({ code: 0,
@@ -129,14 +141,7 @@ describe('connector connection secrets on PostgreSQL', () => {
           undefined, { id, input: { connection: { graphql: 'test-graphql' } } }, { user } as never),
         request(hub).put('/hap4188-concurrent').send({ connection: { hub: 'test-hub' } }).then(result => result.status),
       ];
-      const deadline = Date.now() + 10_000;
-      for (let waiting = 0; waiting < writes.length;) {
-        expect(Date.now()).toBeLessThan(deadline);
-        await new Promise(resolve => setTimeout(resolve, 50));
-        const [row] = await sql(`SELECT count(*)::int AS waiting FROM pg_stat_activity
-          WHERE datname = current_database() AND wait_event_type = 'Lock'`);
-        waiting = Number(row!['waiting']);
-      }
+      await lockWaiters(writes.length);
       await blocker.query('COMMIT');
     } finally {
       await blocker.end();
@@ -148,5 +153,36 @@ describe('connector connection secrets on PostgreSQL', () => {
     expect(openConnection(row!['connection'], row!['connection_secrets']))
       .toEqual({ ...connection, rest: 'test-rest', graphql: 'test-graphql', hub: 'test-hub' });
     expect(row!['connection']).toEqual({ endpoint: connection.endpoint });
+  });
+
+  it('backfill keeps changes made to a row while it converts it', async () => {
+    await sql('DELETE FROM connector_configurations');
+    const connection = { endpoint: 'https://fake-host.test', api_token: SECRET };
+    const id = await insert('hap4188-busy', connection);
+    const add = (key: string) => `UPDATE connector_configurations
+      SET connection = connection || jsonb_build_object('${key}', 'test-${key}') WHERE id = $1`;
+
+    const first = new Client(database());
+    const second = new Client(database());
+    await Promise.all([first.connect(), second.connect()]);
+    let running: Array<Promise<unknown>> = [];
+    try {
+      // `first` holds an uncommitted change; the backfill and then `second` queue behind it.
+      await first.query('BEGIN');
+      await first.query(add('first'), [id]);
+      const backfill = script('--backfill-connectors');
+      await lockWaiters(1);
+      running = [backfill, second.query(add('second'), [id])];
+      await lockWaiters(2);
+      await first.query('COMMIT');
+      await Promise.all(running);
+    } finally {
+      await Promise.all([first.end(), second.end()]);
+    }
+
+    const [row] = await sql('SELECT connection, connection_secrets FROM connector_configurations WHERE id = $1', [id]);
+    expect(openConnection(row!['connection'], row!['connection_secrets']))
+      .toEqual({ ...connection, first: 'test-first', second: 'test-second' });
+    expect(row!['connection']).not.toHaveProperty('api_token');
   });
 });

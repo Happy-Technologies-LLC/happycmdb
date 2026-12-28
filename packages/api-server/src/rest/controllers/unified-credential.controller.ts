@@ -166,18 +166,21 @@ export class UnifiedCredentialController {
       const filters = {
         protocol: req.query['protocol'] as AuthProtocol | undefined,
         scope: req.query['scope'] as CredentialScope | undefined,
+        category: req.query['category'] as 'discovery' | 'connector' | undefined,
+        search: req.query['search'] as string | undefined,
         tags: req.query['tags'] ? (req.query['tags'] as string).split(',') : undefined,
         created_by: req.query['created_by'] as string | undefined,
         limit: req.query['limit'] ? parseInt(req.query['limit'] as string, 10) : undefined,
         offset: req.query['offset'] ? parseInt(req.query['offset'] as string, 10) : undefined,
       };
 
-      const credentials = await this.credentialService.list(...this.owner(req), filters);
+      const { data, total } = await this.credentialService.list(...this.owner(req), filters);
 
       res.status(200).json({
         success: true,
-        data: credentials,
-        count: credentials.length,
+        data,
+        count: data.length,
+        total,
       });
     } catch (error) {
       logger.error('Error listing credentials', { error: errorClassFields(error) });

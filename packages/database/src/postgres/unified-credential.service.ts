@@ -62,7 +62,7 @@ export class UnifiedCredentialService {
     createdBy: string,
     organizationId: string,
     filters?: CredentialFilters
-  ): Promise<UnifiedCredentialSummary[]> {
+  ): Promise<{ data: UnifiedCredentialSummary[]; total: number }> {
     return this.crudService.list(createdBy, organizationId, filters);
   }
 

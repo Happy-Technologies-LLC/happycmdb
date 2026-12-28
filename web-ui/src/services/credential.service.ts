@@ -127,15 +127,19 @@ export interface UnifiedCredentialUpdateInput {
   tags?: string[];
 }
 
+/** A protocol group the server filters the list by. */
+export type CredentialCategory = 'discovery' | 'connector';
+
 /**
  * Credential Filters
  */
 export interface CredentialFilters {
   protocol?: AuthProtocol;
+  category?: CredentialCategory;
   scope?: CredentialScope;
   tags?: string[];
   search?: string;
-  page?: number;
+  offset?: number;
   limit?: number;
 }
 
@@ -144,10 +148,8 @@ export interface CredentialFilters {
  */
 export interface CredentialListResponse {
   data: UnifiedCredentialSummary[];
+  /** Every row matching the filters, not only the rows of this page. */
   total: number;
-  page: number;
-  limit: number;
-  total_pages: number;
 }
 
 /**
@@ -265,35 +267,20 @@ class CredentialService {
   async listCredentials(filters?: CredentialFilters): Promise<CredentialListResponse> {
     const params = new URLSearchParams();
     if (filters?.protocol) params.append('protocol', filters.protocol);
+    if (filters?.category) params.append('category', filters.category);
     if (filters?.scope) params.append('scope', filters.scope);
     if (filters?.tags) params.append('tags', filters.tags.join(','));
     if (filters?.search) params.append('search', filters.search);
-    if (filters?.page) params.append('page', filters.page.toString());
+    if (filters?.offset) params.append('offset', filters.offset.toString());
     if (filters?.limit) params.append('limit', filters.limit.toString());
 
     const response = await this.axiosInstance.get<{
       success: boolean;
       data: UnifiedCredentialSummary[];
-      count?: number;
-      pagination?: {
-        total: number;
-        page: number;
-        limit: number;
-        totalPages: number;
-      };
+      total: number;
     }>(`/credentials?${params.toString()}`);
 
-    const data = response.data.data ?? [];
-    const pg = response.data.pagination;
-    const total = pg?.total ?? response.data.count ?? data.length;
-    const limit = pg?.limit ?? filters?.limit ?? data.length;
-    return {
-      data,
-      total,
-      page: pg?.page ?? filters?.page ?? 1,
-      limit,
-      total_pages: pg?.totalPages ?? (limit > 0 ? Math.ceil(total / limit) : 1),
-    };
+    return { data: response.data.data ?? [], total: response.data.total };
   }
 
   /**

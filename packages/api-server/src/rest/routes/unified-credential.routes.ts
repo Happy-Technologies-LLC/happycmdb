@@ -177,6 +177,9 @@ const credentialMatchContextSchema = Joi.object({
 const listCredentialsQuerySchema = Joi.object({
   protocol: authProtocolSchema.optional(),
   scope: credentialScopeSchema.optional(),
+  category: Joi.string().valid('discovery', 'connector').optional(),
+  // HAP-4187: matched against name and description. PostgreSQL text holds no NUL, so one is a 400, not a failed query.
+  search: Joi.string().trim().max(255).allow('').pattern(/\0/, { invert: true }).optional(),
   tags: Joi.string().optional(),
   created_by: Joi.string().optional(),
   limit: Joi.number().integer().min(1).max(1000).default(100),

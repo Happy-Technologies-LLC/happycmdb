@@ -4,6 +4,8 @@
 /**
  * Validation logic for connector configuration operations
  */
+import { connectionAssignments, type SealedConnection } from '@cmdb/common';
+
 import { PUBLIC_CONFIG } from '../../../auth/connector-scope';
 import { ConnectorJsonPatchBudget, connectorJsonMerge } from '../../../services/connector-json-merge';
 
@@ -23,23 +25,32 @@ export function validateConfiguration(config: any): string | null {
   return null;
 }
 
-export function buildUpdateQuery(id: string, updates: Record<string, unknown>, scope: [string | null, boolean]): { query: string | null; values: unknown[] } {
-  const fields: string[] = [];
+/**
+ * `connection` is never merged in SQL: the caller seals a non-empty patch (sealConnectionUpdate), passes the result as
+ * `sealed` and has already counted the patch in `budget`.
+ */
+export function buildUpdateQuery(
+  id: string,
+  updates: Record<string, unknown>,
+  scope: [string | null, boolean],
+  sealed?: SealedConnection,
+  budget = new ConnectorJsonPatchBudget()
+): { query: string | null; values: unknown[] } {
   const values: unknown[] = [];
-  const budget = new ConnectorJsonPatchBudget();
+  const fields: string[] = sealed === undefined ? [] : connectionAssignments(sealed, values);
 
   const allowedFields = [
     'name', 'description', 'enabled', 'schedule', 'schedule_enabled',
-    'connection', 'options', 'enabled_resources', 'resource_configs',
+    'options', 'enabled_resources', 'resource_configs',
     'max_retries', 'retry_delay_seconds', 'continue_on_error',
     'notification_channels', 'notification_on_success', 'notification_on_failure'
   ];
 
   for (const field of allowedFields) {
     if (updates[field] === undefined) continue;
-    if (['connection', 'options'].includes(field) && updates[field] !== null &&
+    if (field === 'options' && updates[field] !== null &&
       typeof updates[field] === 'object' && Object.keys(updates[field] as object).length === 0) continue;
-    if (['connection', 'options', 'resource_configs'].includes(field)) {
+    if (field === 'options' || field === 'resource_configs') {
       fields.push(`${field} = ${connectorJsonMerge(field, updates[field], values, budget)}`);
     } else {
       values.push(field === 'schedule' && updates[field] === '' ? null : updates[field]);

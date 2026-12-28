@@ -8,7 +8,8 @@
 
 import { Request, Response } from 'express';
 import { Pool } from 'pg';
-import { logger } from '@cmdb/common';
+import { logger, isConnectionObject, sealConnection, sealConnectionUpdate, connectionValues } from '@cmdb/common';
+import { getPostgresClient } from '@cmdb/database';
 import { validateConfiguration, buildUpdateQuery } from './validation';
 import { buildListQuery } from './queries';
 import { CONFIG_NOT_FOUND, PUBLIC_CONFIG } from '../../../auth/connector-scope';
@@ -139,7 +140,7 @@ export class ConnectorConfigCRUDController {
         notification_on_failure
       } = req.body;
       const budget = new ConnectorJsonPatchBudget();
-      const connectionJson = budget.add(connection);
+      budget.add(connection);
       const optionsJson = budget.add(options ?? {});
       const resourceConfigsJson = budget.add(resource_configs ?? {});
 
@@ -169,14 +170,19 @@ export class ConnectorConfigCRUDController {
         return;
       }
 
+      const [connectionJson, ...secretValues] = connectionValues(
+        sealConnection(connection, (connectorResult.rows[0] as { configuration_schema?: unknown }).configuration_schema)
+      );
+
       const result = await this.pool.query(
         `INSERT INTO connector_configurations (
           name, description, connector_type, enabled, schedule, schedule_enabled,
           connection, options, enabled_resources, resource_configs,
           max_retries, retry_delay_seconds, continue_on_error,
           notification_channels, notification_on_success, notification_on_failure,
-          organization_id, created_at, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW(), NOW())
+          organization_id, connection_secrets, connection_secrets_bytes, connection_secrets_nodes,
+          created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, NOW(), NOW())
         RETURNING ${PUBLIC_CONFIG}`,
         [
           name,
@@ -195,7 +201,8 @@ export class ConnectorConfigCRUDController {
           notification_channels || [],
           notification_on_success !== undefined ? notification_on_success : false,
           notification_on_failure !== undefined ? notification_on_failure : true,
-          organizationId
+          organizationId,
+          ...secretValues
         ]
       );
 
@@ -236,7 +243,7 @@ export class ConnectorConfigCRUDController {
         return;
       }
 
-      const updates = req.body;
+      const updates = req.body as Record<string, unknown>;
 
       // Check if exists
       const existingResult = await ownedConfig(this.pool, req, id);
@@ -246,18 +253,37 @@ export class ConnectorConfigCRUDController {
         return;
       }
 
-      const { query, values } = buildUpdateQuery(id, updates, requestScopeValues(req));
+      const scope = requestScopeValues(req);
+      const patch = updates['connection'];
+      let result: { rows: unknown[] };
 
-      if (!query) {
-        res.status(400).json({
-          success: false,
-          error: 'Bad Request',
-          message: 'No valid fields to update'
+      if (isConnectionObject(patch) && Object.keys(patch).length > 0) {
+        const budget = new ConnectorJsonPatchBudget();
+        budget.add(patch); // bounds the patch before it is merged and encrypted
+        result = await getPostgresClient().transaction(async client => {
+          const sealed = await sealConnectionUpdate(
+            (sql, params) => client.query(sql, params), { column: 'id', value: id, scope }, patch
+          );
+          if (sealed === null) {
+            return { rows: [] };
+          }
+          const { query, values } = buildUpdateQuery(id, updates, scope, sealed, budget);
+          return client.query(query, values);
         });
-        return;
-      }
+      } else {
+        const { query, values } = buildUpdateQuery(id, updates, scope);
 
-      const result = await this.pool.query(query as string, values);
+        if (query === null) {
+          res.status(400).json({
+            success: false,
+            error: 'Bad Request',
+            message: 'No valid fields to update'
+          });
+          return;
+        }
+
+        result = await this.pool.query(query, values);
+      }
       if (result.rows.length === 0) {
         res.status(404).json(CONFIG_NOT_FOUND);
         return;

@@ -17,6 +17,7 @@ Object.assign(process.env, {
   NEO4J_URI: 'bolt://127.0.0.1:1', NEO4J_USERNAME: 'unused', NEO4J_PASSWORD: 'unused',
   POSTGRES_HOST: '127.0.0.1', POSTGRES_DB: 'unused', POSTGRES_USER: 'unused', POSTGRES_PASSWORD: 'unused',
   REDIS_HOST: '127.0.0.1', KAFKA_CLIENT_ID: 'unused', KAFKA_GROUP_ID: 'unused',
+  CREDENTIAL_ENCRYPTION_KEY: 'test-connector-secrets-key-0123456789abcdef',
 });
 
 const host = fork(join(__dirname, 'fixtures/pglite-host.cjs'), [], { serialization: 'advanced' });
@@ -97,7 +98,9 @@ jest.mock('../../../auth/neo4j-auth.repository', () => ({
     updateApiKeyLastUsed: async () => undefined,
   })),
 }));
-import { loadConfig, logger } from '@cmdb/common';
+import {
+  loadConfig, logger, mergeConnectionPatch, openConnection, resetEncryptionService, sealConnection, sealConnectionUpdate, type ConnectorQuery,
+} from '@cmdb/common';
 import { JWTService } from '../../../auth/jwt.service';
 import { getAuthMiddleware } from '../../../auth/auth-bootstrap';
 import { connectorConfigRoutes } from '../connector-config.routes';
@@ -151,6 +154,7 @@ beforeAll(async () => {
   await exec(readFileSync(join(migrationDir, '018_connector_organization_scope.sql'), 'utf8'));
   await exec(readFileSync(join(migrationDir, '022_connector_jsonb_merge.sql'), 'utf8'));
   await exec(readFileSync(join(migrationDir, '023_connector_json_result_budget.sql'), 'utf8'));
+  await exec(readFileSync(join(migrationDir, '064_connector_connection_secrets.sql'), 'utf8'));
   ({ server: graphqlServer } = await createGraphQLServer(graphqlApp));
 });
 afterAll(async () => {
@@ -183,6 +187,14 @@ beforeEach(async () => {
   savedKey._enabled = true;
   apiKeys[createHash('sha256').update(API_KEY_A).digest('hex')] = savedKey;
 });
+
+/** The stored documents as they were saved: `connection` opened together with its encrypted part. */
+async function documents(id: string): Promise<{ connection: any; options: unknown; resource_configs: unknown }> {
+  const [row] = (await query(`SELECT connection, connection_secrets, options, resource_configs
+    FROM connector_configurations WHERE id = $1`, [id])).rows as Array<Record<string, any>>;
+  return { connection: openConnection(row!['connection'], row!['connection_secrets']),
+    options: row!['options'], resource_configs: row!['resource_configs'] };
+}
 
 it('uses current enabled roles for signed JWTs and caps stored API keys across mounted REST, GraphQL and hub writes', async () => {
   const oldA = bearer('a', ORG_B);
@@ -673,11 +685,10 @@ it('atomically merges hub write-only connection and options without erasing omit
   });
   expect([first.status, second.status, nestedEmpty.status]).toEqual([200, 200, 200]);
   expect(JSON.stringify([first.body, second.body, nestedEmpty.body])).not.toContain(SECRET);
-  expect((await query('SELECT connection, options FROM connector_configurations WHERE id = $1', [A])).rows)
-    .toEqual([{
-      connection: { auth: { client_secret: SECRET, account: 'new' }, endpoint: 'original' },
-      options: { nested: { token: SECRET, region: 'new' } },
-    }]);
+  expect(await documents(A)).toMatchObject({
+    connection: { auth: { client_secret: SECRET, account: 'new' }, endpoint: 'original' },
+    options: { nested: { token: SECRET, region: 'new' } },
+  });
 });
 
 it('refuses stored credential references before connector tests or run history creation', async () => {
@@ -727,12 +738,11 @@ it('atomically preserves nested write-only secrets on nonempty partial REST upda
     enabled_resources: ['items'], resource_configs: { items: { batch_size: 30 } },
   });
   expect(resources.status).toBe(200);
-  const saved = await query('SELECT connection, options, resource_configs FROM connector_configurations WHERE id = $1', [A]);
-  expect(saved.rows).toEqual([{
+  expect(await documents(A)).toEqual({
     connection: { auth: { token: SECRET, account: 'new' } },
     options: { nested: { secret: SECRET, retry: 3 } },
     resource_configs: { items: { password: SECRET, batch_size: 30 } },
-  }]);
+  });
   const replaced = await request(app).put(`${url}/${A}/resources`).set(bearer('a')).send({
     enabled_resources: ['items'], resource_configs: { items: { password: 'replacement' } },
   });
@@ -756,12 +766,11 @@ it('keeps stored secrets when REST and GraphQL send nested empty editors', async
   await connectorResolvers.Mutation.updateConnectorConfiguration(null, { id: A, input: {
     connection: { auth: {} }, options: { nested: {} }, resourceConfigs: { items: {} },
   } }, context);
-  expect((await query('SELECT connection, options, resource_configs FROM connector_configurations WHERE id = $1', [A])).rows)
-    .toEqual([{
-      connection: { auth: { token: SECRET } },
-      options: { nested: { secret: SECRET } },
-      resource_configs: { items: { password: SECRET } },
-    }]);
+  expect(await documents(A)).toEqual({
+    connection: { auth: { token: SECRET } },
+    options: { nested: { secret: SECRET } },
+    resource_configs: { items: { password: SECRET } },
+  });
 });
 
 it('keeps nested secrets on a nonempty partial GraphQL configuration update', async () => {
@@ -776,12 +785,11 @@ it('keeps nested secrets on a nonempty partial GraphQL configuration update', as
     } }, context
   );
   expect(JSON.stringify(updated)).not.toContain(SECRET);
-  expect((await query('SELECT connection, options, resource_configs FROM connector_configurations WHERE id = $1', [A])).rows)
-    .toEqual([{
-      connection: { auth: { token: SECRET, account: 'graphql' } },
-      options: { nested: { secret: SECRET, retry: 2 } },
-      resource_configs: { items: { password: SECRET, batch_size: 50 } },
-    }]);
+  expect(await documents(A)).toEqual({
+    connection: { auth: { token: SECRET, account: 'graphql' } },
+    options: { nested: { secret: SECRET, retry: 2 } },
+    resource_configs: { items: { password: SECRET, batch_size: 50 } },
+  });
 });
 
 it('atomically merges object patches over root and nested JSON null/scalars through each public write path', async () => {
@@ -798,9 +806,8 @@ it('atomically merges object patches over root and nested JSON null/scalars thro
     variables: { id: A, input: { resourceConfigs: { items: { batch_size: 4 } } } },
   });
   expect(graphql.body.errors).toBeUndefined();
-  expect((await query('SELECT connection, options, resource_configs FROM connector_configurations WHERE id = $1', [A])).rows)
-    .toEqual([{ connection: { auth: { token: 'rest', region: 'hub' } },
-      options: { nested: { retry: 2 } }, resource_configs: { items: { batch_size: 4 } } }]);
+  expect(await documents(A)).toEqual({ connection: { auth: { token: 'rest', region: 'hub' } },
+    options: { nested: { retry: 2 } }, resource_configs: { items: { batch_size: 4 } } });
 });
 
 it('deploys the largest bundled Azure wizard mappings through REST and GraphQL create and update', async () => {
@@ -845,7 +852,9 @@ it('refuses cumulative stored JSON growth across REST, GraphQL, and hub without 
       .send({ connection: { [`chunk_${index}`]: 'x'.repeat(9000) } });
     expect(result.status).toBe(200);
   }
-  const before = (await query('SELECT connection FROM connector_configurations WHERE id = $1', [A])).rows;
+  const stored = () => query(`SELECT connection, connection_secrets, connection_secrets_bytes, connection_secrets_nodes
+    FROM connector_configurations WHERE id = $1`, [A]).then(result => result.rows);
+  const before = await stored();
   const rest = await request(app).put(`${url}/${A}`).set(bearer('a'))
     .send({ connection: { next_rest: 'y'.repeat(9000) } });
   expect(rest.status).toBe(400);
@@ -860,8 +869,14 @@ it('refuses cumulative stored JSON growth across REST, GraphQL, and hub without 
   const hub = await request(app).put('/api/v1/hub/connectors/alpha').set(bearer('a'))
     .send({ connection: { next_hub: 'y'.repeat(9000) } });
   expect(hub.status).toBe(400);
-  expect((await query('SELECT connection FROM connector_configurations WHERE id = $1', [A])).rows).toEqual(before);
-  expect(JSON.stringify([rest.body, resources.body, graphql.body, hub.body])).not.toContain(SECRET);
+  const graphqlConnection = await request(graphqlApp).post('/graphql').set(bearer('a')).send({
+    query: 'mutation($id: ID!, $input: UpdateConnectorConfigInput!) { updateConnectorConfiguration(id: $id, input: $input) { id } }',
+    variables: { id: A, input: { connection: { next_graphql_connection: 'y'.repeat(9000) } } },
+  });
+  expect(graphqlConnection.body.errors[0].extensions.code).toBe('BAD_USER_INPUT');
+  expect(await stored()).toEqual(before);
+  expect((await documents(A)).connection).toMatchObject({ auth: { token: SECRET }, chunk_6: 'x'.repeat(9000) });
+  expect(JSON.stringify([rest.body, resources.body, graphql.body, hub.body, graphqlConnection.body])).not.toContain(SECRET);
 });
 
 it('never logs stored secrets, SQL text or pg DETAIL when the result CHECK rejects a real client query', async () => {
@@ -929,14 +944,12 @@ it('bounds stored JSON even when optional columns are SQL NULL', async () => {
 it('merges 48 sibling objects with bounded SQL and preserves unrelated stored keys', async () => {
   const patch = Object.fromEntries(Array.from({ length: 48 }, (_, index) =>
     [`item_${index}`, { value: index }]));
-  const { query: sql, values } = buildUpdateQuery(A, { connection: patch }, [ORG_A, false]);
+  const { query: sql, values } = buildUpdateQuery(A, { options: patch }, [ORG_A, false]);
   expect(sql!.length).toBeLessThan(512);
   expect(values).toHaveLength(4);
   const updated = await request(app).put(`${url}/${A}`).set(bearer('a')).send({ connection: patch });
   expect(updated.status).toBe(200);
-  const stored = (await query('SELECT connection FROM connector_configurations WHERE id = $1', [A])).rows[0] as
-    { connection: Record<string, unknown> };
-  expect(stored.connection).toMatchObject({ auth: { token: SECRET }, item_0: { value: 0 }, item_47: { value: 47 } });
+  expect((await documents(A)).connection).toMatchObject({ auth: { token: SECRET }, item_0: { value: 0 }, item_47: { value: 47 } });
 });
 
 it('rejects oversized, over-wide and over-deep JSON patches at REST, GraphQL and hub boundaries', async () => {
@@ -953,8 +966,7 @@ it('rejects oversized, over-wide and over-deep JSON patches at REST, GraphQL and
   const hub = await request(app).put('/api/v1/hub/connectors/alpha').set(bearer('a'))
     .send({ connection: { oversized: 'x'.repeat(66_000) } });
   expect(hub.status).toBe(400);
-  expect((await query('SELECT connection, options FROM connector_configurations WHERE id = $1', [A])).rows)
-    .toEqual([{ connection: { auth: { token: SECRET } }, options: { nested: { secret: SECRET } } }]);
+  expect(await documents(A)).toMatchObject({ connection: { auth: { token: SECRET } }, options: { nested: { secret: SECRET } } });
 });
 
 it('mounted GraphQL explicitly clears nonempty resource configs with a root empty object', async () => {
@@ -1084,5 +1096,186 @@ it('serves installed template fields and safe resource mappings for connector de
     expect(template.configurationSchema.properties.password.required).toBe(true);
     expect(template.resources[0].field_mappings).toEqual({ name: 'hostname' });
     expect(JSON.stringify(template)).not.toContain(SECRET);
+  }
+});
+
+const MARKER = 'test-connector-secret-HAP4188';
+const createDocument = 'mutation($input: CreateConnectorConfigInput!) { createConnectorConfiguration(input: $input) { id } }';
+const updateDocument = 'mutation($id: ID!, $input: UpdateConnectorConfigInput!) { updateConnectorConfiguration(id: $id, input: $input) { id } }';
+const graphqlWrite = (document: string, variables: Record<string, unknown>) =>
+  request(graphqlApp).post('/graphql').set(bearer('a')).send({ query: document, variables });
+const everyRow = () => query('SELECT * FROM connector_configurations ORDER BY id').then(result => result.rows);
+
+it('keeps a submitted secret out of every stored column, response and log on each create and update path', async () => {
+  await query(`UPDATE installed_connectors SET configuration_schema = $1::jsonb WHERE connector_type = 'test'`,
+    [JSON.stringify({ endpoint: { type: 'text' }, api_token: { type: 'text', sensitive: true } })]);
+  const manager = getIntegrationManager();
+  const knownType = jest.spyOn(getConnectorRegistry(), 'hasConnectorType').mockReturnValue(true);
+  const logs = (['error', 'warn', 'info', 'debug'] as const)
+    .map(level => jest.spyOn(logger, level).mockImplementation(() => logger));
+  const submitted = (path: string) => ({
+    endpoint: `https://fake-${path}.test`, api_token: `${MARKER}-${path}-token`,
+    undeclared: `${MARKER}-${path}-unknown`, nested: { value: `${MARKER}-${path}-nested` },
+  });
+  const responses: unknown[] = [];
+  const expectSealed = async (id: string, connection: ReturnType<typeof submitted>) => {
+    const [row] = (await query('SELECT row_to_json(c)::text AS row, connection FROM connector_configurations c WHERE id = $1',
+      [id])).rows as Array<{ row: string; connection: unknown }>;
+    expect(row!.row).not.toContain(MARKER);
+    expect(row!.connection).toEqual({ endpoint: connection.endpoint });
+    expect((await documents(id)).connection).toEqual(connection);
+  };
+  const created: string[] = [];
+  try {
+    const rest = await request(app).post(url).set(bearer('a'))
+      .send({ name: 'sealed-rest', connector_type: 'test', connection: submitted('rest') });
+    const graphql = await graphqlWrite(createDocument,
+      { input: { name: 'sealed-graphql', connectorType: 'test', connection: submitted('graphql') } });
+    const hub = await request(app).post('/api/v1/hub/connectors').set(bearer('a'))
+      .send({ name: 'sealed-hub', type: 'test', connection: submitted('hub') });
+    responses.push(rest.body, graphql.body, hub.body);
+    expect([rest.status, hub.status, graphql.body.errors]).toEqual([201, 201, undefined]);
+    created.push(rest.body.data.id, graphql.body.data.createConnectorConfiguration.id, hub.body.connector.id);
+    await expectSealed(created[0]!, submitted('rest'));
+    await expectSealed(created[1]!, submitted('graphql'));
+    await expectSealed(created[2]!, submitted('hub'));
+
+    const rotated = (path: string) => ({ ...submitted(path), api_token: `${MARKER}-${path}-rotated` });
+    const patch = (path: string) => ({ api_token: rotated(path).api_token });
+    const restUpdate = await request(app).put(`${url}/${created[0]}`).set(bearer('a')).send({ connection: patch('rest') });
+    const graphqlUpdate = await graphqlWrite(updateDocument, { id: created[1], input: { connection: patch('graphql') } });
+    const hubUpdate = await request(app).put('/api/v1/hub/connectors/sealed-hub').set(bearer('a'))
+      .send({ connection: patch('hub') });
+    responses.push(restUpdate.body, graphqlUpdate.body, hubUpdate.body);
+    expect([restUpdate.status, hubUpdate.status, graphqlUpdate.body.errors]).toEqual([200, 200, undefined]);
+    await expectSealed(created[0]!, rotated('rest'));
+    await expectSealed(created[1]!, rotated('graphql'));
+    await expectSealed(created[2]!, rotated('hub'));
+
+    expect(JSON.stringify(responses)).not.toContain(MARKER);
+    expect(JSON.stringify(responses)).not.toContain('connection_secrets');
+    expect(JSON.stringify(logs.flatMap(spy => spy.mock.calls))).not.toContain(MARKER);
+  } finally {
+    for (const id of created) await manager.unregisterConnector(id);
+    for (const spy of logs) spy.mockRestore();
+    knownType.mockRestore();
+  }
+});
+
+it('fails every save that holds a secret when the encryption key is missing, writing nothing', async () => {
+  const key = process.env['CREDENTIAL_ENCRYPTION_KEY'];
+  const knownType = jest.spyOn(getConnectorRegistry(), 'hasConnectorType').mockReturnValue(true);
+  delete process.env['CREDENTIAL_ENCRYPTION_KEY'];
+  resetEncryptionService();
+  try {
+    const before = await everyRow();
+    const connection = { password: 'test-password-without-key' };
+    const saves = [
+      await request(app).post(url).set(bearer('a')).send({ name: 'keyless', connector_type: 'test', connection }),
+      await request(app).put(`${url}/${A}`).set(bearer('a')).send({ connection, enabled: false }),
+      await request(app).post('/api/v1/hub/connectors').set(bearer('a')).send({ name: 'keyless-hub', type: 'test', connection }),
+      await request(app).put('/api/v1/hub/connectors/alpha').set(bearer('a')).send({ connection, enabled: false }),
+    ];
+    expect(saves.map(save => save.status)).toEqual([500, 500, 500, 500]);
+    const create = await graphqlWrite(createDocument, { input: { name: 'keyless-graphql', connectorType: 'test', connection } });
+    const update = await graphqlWrite(updateDocument, { id: A, input: { connection, enabled: false } });
+    expect([create.body.errors?.length, update.body.errors?.length]).toEqual([1, 1]);
+    expect(await everyRow()).toEqual(before);
+  } finally {
+    process.env['CREDENTIAL_ENCRYPTION_KEY'] = key;
+    resetEncryptionService();
+    knownType.mockRestore();
+  }
+});
+
+it('refuses a connection that is not an object on each write path', async () => {
+  const before = await everyRow();
+  const knownType = jest.spyOn(getConnectorRegistry(), 'hasConnectorType').mockReturnValue(true);
+  try {
+    for (const connection of [['test-array'], null]) {
+      const statuses = [
+        (await request(app).post(url).set(bearer('a')).send({ name: 'shape', connector_type: 'test', connection })).status,
+        (await request(app).put(`${url}/${A}`).set(bearer('a')).send({ connection })).status,
+        (await request(app).post('/api/v1/hub/connectors').set(bearer('a')).send({ name: 'shape', type: 'test', connection })).status,
+      ];
+      expect(statuses).toEqual([400, 400, 400]);
+      const update = await graphqlWrite(updateDocument, { id: A, input: { connection } });
+      expect(update.body.errors[0].extensions.code).toBe('BAD_USER_INPUT');
+    }
+    const create = await graphqlWrite(createDocument, { input: { name: 'shape', connectorType: 'test', connection: 'test-string' } });
+    expect(create.body.errors[0].extensions.code).toBe('BAD_USER_INPUT');
+    expect(await everyRow()).toEqual(before);
+  } finally {
+    knownType.mockRestore();
+  }
+});
+
+it('counts encrypted values against the stored byte and node limits', async () => {
+  const before = await everyRow();
+  const knownType = jest.spyOn(getConnectorRegistry(), 'hasConnectorType').mockReturnValue(true);
+  try {
+    // Under the 64 KiB patch limit as compact JSON, over the stored limit as jsonb text.
+    const connection = Object.fromEntries(Array.from({ length: 1800 }, (_, index) =>
+      [`k${String(index).padStart(4, '0')}`, 'x'.repeat(24)]));
+    const rest = await request(app).post(url).set(bearer('a')).send({ name: 'large', connector_type: 'test', connection });
+    const hub = await request(app).post('/api/v1/hub/connectors').set(bearer('a')).send({ name: 'large', type: 'test', connection });
+    const graphql = await graphqlWrite(createDocument, { input: { name: 'large', connectorType: 'test', connection } });
+    expect([rest.status, hub.status, graphql.body.errors[0].extensions.code]).toEqual([400, 400, 'BAD_USER_INPUT']);
+    // Within the node limit on its own; over it with the documents already stored.
+    const points = await request(app).put(`${url}/${A}`).set(bearer('a')).send({ connection: { points: Array(4090).fill(0) } });
+    expect(points.status).toBe(400);
+    expect(await everyRow()).toEqual(before);
+  } finally {
+    knownType.mockRestore();
+  }
+});
+
+it('records encrypted values at the size PostgreSQL would have counted', async () => {
+  const values: Array<Record<string, unknown>> = [
+    { nested: { list: [1, [true, false, null], {}], empty: {}, none: [] } },
+    { 'clé "quoted" \\ key': 'naïve 漢字 😀 \u2028 \u007f', control: 'a\b\f\n\r\t\u0001\u001f"\\/' },
+    { numbers: [0, -0, 1.5, -12.25, 1e20, 1e21, -1.5e22, 1e-6, 1e-7, -1.25e-10, 9007199254740991] },
+  ];
+  for (const value of values) {
+    const sealed = sealConnection(value, {});
+    const [measured] = (await query(
+      'SELECT octet_length($1::jsonb::text) AS bytes, public.connector_jsonb_nodes($1::jsonb) - 1 AS nodes',
+      [JSON.stringify(value)])).rows;
+    expect({ bytes: sealed.secretsBytes, nodes: sealed.secretsNodes }).toEqual(measured);
+  }
+  // connector_jsonb_nodes refuses a document nested deeper than 12 by reporting more than the limit.
+  let deep: unknown = 'leaf';
+  for (let depth = 0; depth < 13; depth++) deep = { child: deep };
+  expect(sealConnection({ deep }, {}).secretsNodes).toBeGreaterThan(4096);
+});
+
+it('neither locks nor opens another organization\'s connection for an update', async () => {
+  const run = query as ConnectorQuery;
+  for (const [column, value] of [['id', B], ['name', 'beta'], ['name', 'legacy']] as const) {
+    await expect(sealConnectionUpdate(run, { column, value, scope: [ORG_A, false] }, { added: 'test-added' }))
+      .resolves.toBeNull();
+  }
+  const own = await sealConnectionUpdate(run, { column: 'name', value: 'beta', scope: [ORG_B, false] }, { added: 'test-added' });
+  expect(openConnection(own!.connection, own!.secrets)).toEqual({ client_secret: SECRET, added: 'test-added' });
+  const before = await everyRow();
+  const foreign = await graphqlWrite(updateDocument, { id: B, input: { connection: { added: 'test-added' } } });
+  expect(foreign.body.errors[0].extensions.code).toBe('NOT_FOUND');
+  expect(await everyRow()).toEqual(before);
+});
+
+it('merges a connection patch in memory exactly as connector_jsonb_merge does in SQL', async () => {
+  const cases: Array<[unknown, unknown]> = [
+    [{ auth: { token: 'test-t', user: 'old' }, keep: 1 }, { auth: { user: 'new' } }],
+    [{ auth: { token: 'test-t' } }, { auth: {}, added: {}, deeper: { inner: {} } }],
+    [{ list: [1, 2], auth: { token: 'test-t' }, flag: true }, { list: [{}], auth: null, flag: {} }],
+    [{ auth: 'test-old', list: [1] }, { auth: { user: 'new' }, list: { user: 'new' } }],
+    [null, { user: 'new' }],
+    ['test-scalar', { user: 'new' }],
+    [{ keep: 1 }, {}],
+  ];
+  for (const [base, patch] of cases) {
+    const [row] = (await query('SELECT public.connector_jsonb_merge($1::jsonb, $2::jsonb) AS merged',
+      [JSON.stringify(base), JSON.stringify(patch)])).rows as Array<{ merged: unknown }>;
+    expect(mergeConnectionPatch(base, patch)).toEqual(row!.merged);
   }
 });

@@ -10,11 +10,13 @@
 import { fork } from 'child_process';
 import { createCipheriv, pbkdf2Sync, randomBytes } from 'crypto';
 import { Console } from 'console';
+import { readFileSync } from 'fs';
 import { join } from 'path';
 import { inspect } from 'util';
 
 import { EncryptionService, getEncryptionService, type EncryptedData } from '../../../../common/src/services/encryption.service';
 import { logger } from '../../../../common/src/utils/logger';
+import { openConnection, sealConnection } from '../../../../common/src/security/connector-secrets';
 import { getCmdbSecretCipher } from '../../../../database/src/oauth/cipher';
 import { classifyValue, main, type SqlClient, type Summary } from '../reencrypt-credentials-v2';
 
@@ -407,5 +409,118 @@ describe('classifyValue', () => {
     ['oauth_bundle', 'test-reencsentinel-text', 'failed'],
   ] as const)('%s %#', (store, value, kind) => {
     expect(classifyValue(store, value).kind).toBe(kind);
+  });
+});
+
+describe('connector connection secrets', () => {
+  const SCHEMA = { properties: { endpoint: { type: 'string' }, api_token: { type: 'string', sensitive: true } } };
+  const connection = (n: number) => ({ endpoint: `https://fake-host-${n}.test`,
+    api_token: `test-reencsentinel-token-${n}`, undeclared: `test-reencsentinel-extra-${n}` });
+  const insertConnector = (n: number, value: unknown, sealed: ReturnType<typeof sealConnection> | null = null) => send('query',
+    `INSERT INTO connector_configurations
+       (id, name, connector_type, connection, connection_secrets, connection_secrets_bytes, connection_secrets_nodes)
+     VALUES ($1, $2, 'test', $3::jsonb, $4, $5, $6)`,
+    [uuid(n), `config-${n}`, JSON.stringify(value), sealed?.secrets ?? null, sealed?.secretsBytes ?? 0, sealed?.secretsNodes ?? 0]);
+  const stored = () => send('query', `SELECT connection, connection_secrets, connection_secrets_bytes,
+    connection_secrets_nodes, xmin::text AS version FROM connector_configurations ORDER BY id`);
+  const opened = (row: Record<string, unknown>) =>
+    openConnection(row['connection'], row['connection_secrets'] as string | null, service);
+  const values = (rows: Array<Record<string, unknown>>) => rows.map(({ version: _version, ...row }) => row);
+
+  beforeAll(async () => {
+    const migrations = join(__dirname, '../../../../database/src/postgres/migrations');
+    const migration = (name: string) => readFileSync(join(migrations, name), 'utf8');
+    const ddl = ['installed_connectors', 'connector_configurations', 'connector_run_history'].map(table =>
+      migration('001_complete_schema.sql').match(new RegExp(`CREATE TABLE IF NOT EXISTS ${table} \\([\\s\\S]*?\\n\\);`))![0]);
+    await send('exec', `${ddl.join('\n')}
+      CREATE UNIQUE INDEX idx_connector_configs_name ON connector_configurations(name);`);
+    for (const name of ['018_connector_organization_scope.sql', '022_connector_jsonb_merge.sql',
+      '023_connector_json_result_budget.sql', '064_connector_connection_secrets.sql']) {
+      await send('exec', migration(name));
+    }
+    await send('query', `INSERT INTO installed_connectors
+      (connector_type, category, name, installed_version, install_path, metadata, configuration_schema)
+      VALUES ('test', 'connector', 'Test', '1.0', '/unused', '{}', $1::jsonb)`, [JSON.stringify(SCHEMA)]);
+  }, 30000);
+  beforeEach(async () => { await send('exec', 'DELETE FROM connector_configurations'); });
+
+  it('backfill encrypts the secret fields, a second run changes nothing and rollback restores the stored values', async () => {
+    await insertConnector(1, connection(1));
+    await insertConnector(2, connection(2));
+    await insertConnector(3, { endpoint: 'https://fake-public.test' });
+    const original = await stored();
+
+    const first = await run(['--backfill-connectors']);
+    expect([first.code, first.summary]).toEqual([0,
+      { mode: 'backfill-connectors', scanned: 3, changed: 2, failed: 0, failures: [] }]);
+    const sealed = await stored();
+    for (const n of [1, 2]) {
+      const row = sealed[n - 1]!;
+      expect(row['connection']).toEqual({ endpoint: connection(n).endpoint });
+      expect(row['connection_secrets']).not.toContain('test-reencsentinel');
+      expect(Number(row['connection_secrets_bytes'])).toBeGreaterThan(0);
+      expect(Number(row['connection_secrets_nodes'])).toBe(2);
+      expect(opened(row)).toEqual(connection(n));
+    }
+    expect(sealed[2]).toEqual(original[2]);
+    expect(first.stdout + first.stderr).not.toContain('test-reencsentinel');
+
+    const second = await run(['--backfill-connectors']);
+    expect([second.code, second.summary]).toEqual([0,
+      { mode: 'backfill-connectors', scanned: 3, changed: 0, failed: 0, failures: [] }]);
+    expect(await stored()).toEqual(sealed);
+
+    const back = await run(['--rollback-connectors']);
+    expect([back.code, back.summary]).toEqual([0,
+      { mode: 'rollback-connectors', scanned: 3, changed: 2, failed: 0, failures: [] }]);
+    expect(values(await stored())).toEqual(values(original));
+  });
+
+  it.each(['--backfill-connectors', '--rollback-connectors'])('%s succeeds with zero configurations', async mode => {
+    const { code, summary } = await run([mode]);
+    expect([code, summary]).toEqual([0, { mode: mode.slice(2), scanned: 0, changed: 0, failed: 0, failures: [] }]);
+  });
+
+  it('keeps already encrypted fields when an older writer left a newer secret readable', async () => {
+    await insertConnector(1, { endpoint: 'https://fake-host.test', api_token: 'test-reencsentinel-newer' },
+      sealConnection({ api_token: 'test-reencsentinel-older', undeclared: 'test-reencsentinel-kept' }, SCHEMA, service));
+    expect((await run(['--backfill-connectors'])).code).toBe(0);
+    const [row] = await stored();
+    expect(row!['connection']).toEqual({ endpoint: 'https://fake-host.test' });
+    expect(opened(row!)).toEqual({ endpoint: 'https://fake-host.test',
+      api_token: 'test-reencsentinel-newer', undeclared: 'test-reencsentinel-kept' });
+  });
+
+  it('reports each row it cannot convert, leaves it unchanged and converts the others', async () => {
+    const foreignKey = sealConnection({ undeclared: 'test-reencsentinel-foreign' }, SCHEMA, new EncryptionService(OTHER_KEY));
+    await insertConnector(1, ['test-reencsentinel-array']);
+    await insertConnector(2, connection(2), foreignKey);
+    await insertConnector(3, connection(3));
+    await insertConnector(4, connection(4));
+    const before = await stored();
+    hooks.before = async (sql, params) => {
+      if (sql.startsWith('UPDATE connector_configurations') && params[0] === uuid(3)) throw new Error('test write failure');
+    };
+
+    const { code, summary, stdout } = await run(['--backfill-connectors']);
+    expect([code, summary]).toEqual([1, { mode: 'backfill-connectors', scanned: 4, changed: 1, failed: 3, failures: [
+      { id: uuid(1), reason: 'not_an_object' },
+      { id: uuid(2), reason: 'decrypt_failed' },
+      { id: uuid(3), reason: 'write_failed' },
+    ] }]);
+    expect(stdout).not.toContain('test-reencsentinel');
+    const after = await stored();
+    expect(after.slice(0, 3)).toEqual(before.slice(0, 3));
+    expect(after[3]!['connection']).toEqual({ endpoint: connection(4).endpoint });
+  });
+
+  it('leaves a row it cannot decrypt untouched on rollback', async () => {
+    await insertConnector(1, { endpoint: 'https://fake-host.test' },
+      sealConnection({ undeclared: 'test-reencsentinel-foreign' }, SCHEMA, new EncryptionService(OTHER_KEY)));
+    const before = await stored();
+    const { code, summary } = await run(['--rollback-connectors']);
+    expect([code, summary]).toEqual([1, { mode: 'rollback-connectors', scanned: 1, changed: 0, failed: 1,
+      failures: [{ id: uuid(1), reason: 'decrypt_failed' }] }]);
+    expect(await stored()).toEqual(before);
   });
 });

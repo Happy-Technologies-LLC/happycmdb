@@ -167,7 +167,11 @@ export class ConnectorLoader {
       const config_schema: any = {};
 
       for (const field of metadata.authentication.fields) {
+        // HAP-4188: the secret mark decides what is stored encrypted; `type` above does not carry it for every field.
+        const { sensitive, type, format } = field as { sensitive?: unknown; type?: unknown; format?: unknown };
+        const secret = sensitive === true || type === 'password' || format === 'password';
         config_schema[field.name] = {
+          ...(secret ? { sensitive: true } : {}),
           label: field.label || field.name,
           type: field.type === 'string' && field.sensitive ? 'password' : 'text',
           required: field.required || false,

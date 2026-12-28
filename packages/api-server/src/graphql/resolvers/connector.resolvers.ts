@@ -4,6 +4,7 @@
 // packages/api-server/src/graphql/resolvers/connector.resolvers.ts
 
 import { GraphQLError } from 'graphql';
+import { isConnectionObject, sealConnection, sealConnectionUpdate, connectionValues, connectionAssignments } from '@cmdb/common';
 import { getPostgresClient } from '@cmdb/database';
 import { getIntegrationManager } from '@cmdb/integration-framework/dist/core/integration-manager';
 import { GraphQLContext } from './index';
@@ -26,6 +27,9 @@ function scopedUser(context: GraphQLContext) {
 function configNotFound(): GraphQLError {
   return new GraphQLError('Configuration not found', { extensions: { code: 'NOT_FOUND' } });
 }
+
+const connectionNotObject = (): GraphQLError =>
+  new GraphQLError('Connection must be an object', { extensions: { code: 'BAD_USER_INPUT' } });
 
 function mapConfigRow(row: Record<string, unknown>): Record<string, unknown> {
   return {
@@ -482,18 +486,30 @@ const ConnectorMutationResolvers = {
     // NULL ownership has no caller authority until the dedicated platform flag is available.
     if (!scope.organizationId) throw new GraphQLError('Organization claim required', { extensions: { code: 'FORBIDDEN' } });
     const input = args.input;
+    const connection = input.connection === undefined ? {} : input.connection;
+    if (!isConnectionObject(connection)) {
+      throw connectionNotObject();
+    }
     const budget = new ConnectorJsonPatchBudget();
     try {
-      const connectionJson = budget.add(input.connection ?? {});
+      budget.add(connection);
       const optionsJson = budget.add(input.options ?? {});
       const resourceConfigsJson = budget.add(input.resourceConfigs ?? {});
+      const connector = await getPostgresClient().query(
+        'SELECT configuration_schema FROM installed_connectors WHERE connector_type = $1',
+        [input.connectorType]
+      );
+      const [connectionJson, ...secretValues] = connectionValues(
+        sealConnection(connection, (connector.rows[0] as { configuration_schema?: unknown } | undefined)?.configuration_schema)
+      );
       const result = await getPostgresClient().query(
         `INSERT INTO connector_configurations (
            organization_id, name, description, connector_type, enabled, schedule, schedule_enabled,
            connection, options, enabled_resources, resource_configs, max_retries, retry_delay_seconds,
-           continue_on_error, notification_channels, notification_on_success, notification_on_failure, created_by
+           continue_on_error, notification_channels, notification_on_success, notification_on_failure, created_by,
+           connection_secrets, connection_secrets_bytes, connection_secrets_nodes
          ) VALUES (
-           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18
+           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21
          ) RETURNING ${PUBLIC_CONFIG}`,
         [scope.organizationId, input.name, input.description, input.connectorType,
          input.enabled ?? true, input.schedule, input.scheduleEnabled ?? false,
@@ -501,7 +517,7 @@ const ConnectorMutationResolvers = {
          input.enabledResources ?? [], resourceConfigsJson,
          input.maxRetries ?? 3, input.retryDelaySeconds ?? 300, input.continueOnError ?? false,
          input.notificationChannels ?? [], input.notificationOnSuccess ?? false,
-         input.notificationOnFailure ?? true, user._username]
+         input.notificationOnFailure ?? true, user._username, ...secretValues]
       );
       return mapConfigRow(result.rows[0]);
     } catch (error) {
@@ -520,20 +536,29 @@ const ConnectorMutationResolvers = {
     scopedUser(context);
     const columns: Record<string, string> = {
       name: 'name', description: 'description', enabled: 'enabled', schedule: 'schedule',
-      scheduleEnabled: 'schedule_enabled', connection: 'connection', options: 'options',
+      scheduleEnabled: 'schedule_enabled', options: 'options',
       enabledResources: 'enabled_resources', resourceConfigs: 'resource_configs',
       maxRetries: 'max_retries', retryDelaySeconds: 'retry_delay_seconds',
       continueOnError: 'continue_on_error', notificationChannels: 'notification_channels',
       notificationOnSuccess: 'notification_on_success', notificationOnFailure: 'notification_on_failure',
     };
-    const jsonColumns: Record<string, true> = { connection: true, options: true, resourceConfigs: true };
+    const jsonColumns: Record<string, true> = { options: true, resourceConfigs: true };
+    // `connection` is merged and sealed in memory, never merged in SQL.
+    const connection = args.input.connection;
+    if (connection !== undefined && !isConnectionObject(connection)) {
+      throw connectionNotObject();
+    }
+    const patch = isConnectionObject(connection) && Object.keys(connection).length > 0 ? connection : undefined;
     const updates: string[] = [];
     const values: unknown[] = [args.id, ...scopeValues(context.user)];
     const budget = new ConnectorJsonPatchBudget();
     try {
+      if (patch !== undefined) {
+        budget.add(patch); // bounds the patch before it is merged and encrypted
+      }
       for (const [key, column] of Object.entries(columns)) {
-        // An empty resourceConfigs object clears the root; only connection and
-        // options empty editors preserve saved secrets.
+        // An empty resourceConfigs object clears the root; empty connection and
+        // options editors preserve saved secrets.
         const value = args.input[key];
         if (value === undefined || ((jsonColumns[key] || key === 'notificationChannels') &&
           (key !== 'resourceConfigs' || Array.isArray(value)) &&
@@ -547,11 +572,22 @@ const ConnectorMutationResolvers = {
       }
       values.push(user._username);
       updates.push(`updated_at = NOW()`, `updated_by = $${values.length}`);
-      const result = await getPostgresClient().query(
-        `UPDATE connector_configurations cc SET ${updates.join(', ')}
-         WHERE cc.id = $1 AND ${connectorPredicate('cc', 2)} RETURNING ${PUBLIC_CONFIG}`,
-        values
-      );
+      const update = (): string => `UPDATE connector_configurations cc SET ${updates.join(', ')}
+         WHERE cc.id = $1 AND ${connectorPredicate('cc', 2)} RETURNING ${PUBLIC_CONFIG}`;
+      const pg = getPostgresClient();
+      const result = patch !== undefined
+        ? await pg.transaction(async client => {
+          const sealed = await sealConnectionUpdate(
+            (sql, params) => client.query(sql, params),
+            { column: 'id', value: args.id, scope: scopeValues(context.user) }, patch
+          );
+          if (sealed === null) {
+            return { rows: [] };
+          }
+          updates.push(...connectionAssignments(sealed, values));
+          return client.query(update(), values);
+        })
+        : await pg.query(update(), values);
       if (!result.rows.length) throw configNotFound();
       return mapConfigRow(result.rows[0]);
     } catch (error) {

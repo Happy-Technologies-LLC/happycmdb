@@ -704,6 +704,7 @@ async extract(): Promise<ExtractedData[]> {
 - Inline connection secrets are write-only and confined to organization-scoped execution.
 - Stored credential references currently fail closed before lookup or decryption.
 - Secrets and raw provider errors never appear in connector API responses or logs.
+- A saved secret is never carried to a new target. An update (REST, GraphQL or integration hub) that changes any `connection` field not marked secret in the connector's schema must supply every saved secret again in the same request, fields the schema does not declare included. This covers addresses, tenant and account names, `verify_ssl`, `ca_bundle` and filters; only `sync_direction` is exempt, and sending a saved value again is not a change. Otherwise the request is refused with `Changing where this connector connects requires its saved secrets to be supplied again` and nothing is written. Renaming, rescheduling and rotating one secret need no other secret.
 
 ### Outbound network targets
 

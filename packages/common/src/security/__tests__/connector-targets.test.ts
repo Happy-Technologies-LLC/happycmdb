@@ -155,14 +155,14 @@ it('refuses after 5 seconds in total when a name does not resolve', async () => 
   }
 });
 
-it('runs two lookups at a time and starts none after the deadline', async () => {
+it('runs one lookup at a time and starts none after the deadline', async () => {
   jest.useFakeTimers();
   try {
     const names = [1, 2, 3, 4, 5].map(n => `https://slow${n}.example`);
     const check = refused({}, { names });
     await jest.advanceTimersByTimeAsync(20000);
     await check;
-    expect(mockLookups).toHaveLength(2);
+    expect(mockLookups).toHaveLength(1);
   } finally {
     jest.useRealTimers();
   }

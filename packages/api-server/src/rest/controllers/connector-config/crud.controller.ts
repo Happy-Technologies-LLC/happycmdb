@@ -11,6 +11,7 @@ import { Pool } from 'pg';
 import {
   logger, isConnectionObject, sealConnection, sealConnectionUpdate, connectionValues,
   assertConnectorTargets, ConnectorTargetError, CONNECTOR_TARGET_REFUSED,
+  ConnectorSecretsRequiredError, CONNECTOR_SECRETS_REQUIRED,
 } from '@cmdb/common';
 import { getPostgresClient } from '@cmdb/database';
 import { validateConfiguration, buildUpdateQuery } from './validation';
@@ -18,7 +19,7 @@ import { buildListQuery } from './queries';
 import { CONFIG_NOT_FOUND, PUBLIC_CONFIG } from '../../../auth/connector-scope';
 import { ownedConfig, requestScopeValues } from './ownership';
 import { sendForbidden } from '../../../middleware/forbidden-response';
-import { ConnectorJsonPatchBudget, ConnectorJsonPatchError, isConnectorJsonResultLimit, CONNECTOR_JSON_LIMIT_MESSAGE } from '../../../services/connector-json-merge';
+import { assertConnectorJsonBudget, ConnectorJsonPatchBudget, ConnectorJsonPatchError, isConnectorJsonResultLimit, CONNECTOR_JSON_LIMIT_MESSAGE } from '../../../services/connector-json-merge';
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -261,6 +262,7 @@ export class ConnectorConfigCRUDController {
         return;
       }
 
+      assertConnectorJsonBudget(updates['connection'], updates['options'], updates['resource_configs']);
       await assertConnectorTargets(updates['connection'], updates['options'], updates['resource_configs']);
 
       const scope = requestScopeValues(req);
@@ -313,6 +315,10 @@ export class ConnectorConfigCRUDController {
       }
       if (error instanceof ConnectorTargetError) {
         res.status(400).json({ success: false, error: 'Bad Request', message: CONNECTOR_TARGET_REFUSED });
+        return;
+      }
+      if (error instanceof ConnectorSecretsRequiredError) {
+        res.status(400).json({ success: false, error: 'Bad Request', message: CONNECTOR_SECRETS_REQUIRED });
         return;
       }
       if (isUniqueViolation(error) && typeof req.body?.name === 'string') {

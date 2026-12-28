@@ -84,11 +84,14 @@ export class ConnectorConfigResourcesController {
           res.status(404).json(CONFIG_NOT_FOUND);
           return;
         }
-        await assertConnectorTargets(undefined, undefined, resource_configs);
       }
+      // The size budget is applied before the targets are walked.
       const configs = resource_configs === undefined
         ? 'resource_configs'
         : connectorJsonMerge('resource_configs', resource_configs, values, new ConnectorJsonPatchBudget());
+      if (resource_configs !== undefined) {
+        await assertConnectorTargets(undefined, undefined, resource_configs);
+      }
       const idParam = values.length + 1;
       const result = await this.pool.query(
         `UPDATE connector_configurations

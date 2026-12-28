@@ -7,6 +7,7 @@ import { GraphQLError } from 'graphql';
 import {
   isConnectionObject, sealConnection, sealConnectionUpdate, connectionValues, connectionAssignments,
   assertConnectorTargets, ConnectorTargetError, CONNECTOR_TARGET_REFUSED,
+  ConnectorSecretsRequiredError, CONNECTOR_SECRETS_REQUIRED,
 } from '@cmdb/common';
 import { getPostgresClient } from '@cmdb/database';
 import { getIntegrationManager } from '@cmdb/integration-framework/dist/core/integration-manager';
@@ -14,7 +15,7 @@ import { GraphQLContext } from './index';
 import { checkGraphQLPermission as requirePermission } from '../../middleware/auth.middleware';
 import { denyPlatformAdminGraphQL } from '../../middleware/platform-admin-unavailable';
 import { publicInstalledConnectorGraphQL } from '../../services/public-installed-connector';
-import { ConnectorJsonPatchBudget, ConnectorJsonPatchError, connectorJsonMerge, isConnectorJsonResultLimit, CONNECTOR_JSON_LIMIT_MESSAGE } from '../../services/connector-json-merge';
+import { assertConnectorJsonBudget, ConnectorJsonPatchBudget, ConnectorJsonPatchError, connectorJsonMerge, isConnectorJsonResultLimit, CONNECTOR_JSON_LIMIT_MESSAGE } from '../../services/connector-json-merge';
 import { connectorScope, connectorPredicate, scopeValues, PUBLIC_CONFIG, PUBLIC_RUN } from '../../auth/connector-scope';
 import { GRAPHQL_PAGE_DEFAULTS } from '../pagination';
 import { sanitizeRegistryRowUrls } from '../../utils/safe-manifest-url';
@@ -563,6 +564,7 @@ const ConnectorMutationResolvers = {
       if (patch !== undefined) {
         budget.add(patch); // bounds the patch before it is merged and encrypted
       }
+      assertConnectorJsonBudget(args.input.connection, args.input.options, args.input.resourceConfigs);
       await assertConnectorTargets(args.input.connection, args.input.options, args.input.resourceConfigs);
       for (const [key, column] of Object.entries(columns)) {
         // An empty resourceConfigs object clears the root; empty connection and
@@ -601,6 +603,9 @@ const ConnectorMutationResolvers = {
     } catch (error) {
       if (error instanceof ConnectorTargetError) {
         throw new GraphQLError(CONNECTOR_TARGET_REFUSED, { extensions: { code: 'BAD_USER_INPUT' } });
+      }
+      if (error instanceof ConnectorSecretsRequiredError) {
+        throw new GraphQLError(CONNECTOR_SECRETS_REQUIRED, { extensions: { code: 'BAD_USER_INPUT' } });
       }
       if (error instanceof ConnectorJsonPatchError || isConnectorJsonResultLimit(error)) {
         throw new GraphQLError(CONNECTOR_JSON_LIMIT_MESSAGE, { extensions: { code: 'BAD_USER_INPUT' } });

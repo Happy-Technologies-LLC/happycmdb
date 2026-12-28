@@ -12,11 +12,12 @@ import {
 } from '@cmdb/api-server/auth/connector-scope';
 import type { TokenPayload } from '@cmdb/api-server/auth/types';
 import { ROLE_PERMISSIONS } from '@cmdb/api-server/auth/types';
-import { ConnectorJsonPatchBudget, ConnectorJsonPatchError, connectorJsonMerge, isConnectorJsonResultLimit, CONNECTOR_JSON_LIMIT_MESSAGE } from '@cmdb/api-server/services/connector-json-merge';
+import { assertConnectorJsonBudget, ConnectorJsonPatchBudget, ConnectorJsonPatchError, connectorJsonMerge, isConnectorJsonResultLimit, CONNECTOR_JSON_LIMIT_MESSAGE } from '@cmdb/api-server/services/connector-json-merge';
 import { publicInstalledConnector } from '@cmdb/api-server/services/public-installed-connector';
 import {
   isConnectionObject, sealConnection, sealConnectionUpdate, connectionValues, connectionAssignments,
   assertConnectorTargets, ConnectorTargetError, CONNECTOR_TARGET_REFUSED,
+  ConnectorSecretsRequiredError, CONNECTOR_SECRETS_REQUIRED,
 } from '@cmdb/common';
 
 export const connectorsRouter = Router();
@@ -33,6 +34,9 @@ function values(req: Request): [string | null, boolean] {
 const invalidPatch = (res: Response, error: unknown) => {
   if (error instanceof ConnectorTargetError) {
     return res.status(400).json({ error: 'Bad Request', message: CONNECTOR_TARGET_REFUSED });
+  }
+  if (error instanceof ConnectorSecretsRequiredError) {
+    return res.status(400).json({ error: 'Bad Request', message: CONNECTOR_SECRETS_REQUIRED });
   }
   return error instanceof ConnectorJsonPatchError || isConnectorJsonResultLimit(error)
     ? res.status(400).json({ error: 'Bad Request', message: CONNECTOR_JSON_LIMIT_MESSAGE })
@@ -173,6 +177,7 @@ connectorsRouter.put('/:name', requireConnectorWrite, async (req, res) => {
     if (!(await ownedConfig(req))) {
       return res.status(404).json(CONFIG_NOT_FOUND);
     }
+    assertConnectorJsonBudget(connection, options);
     await assertConnectorTargets(connection, options, undefined);
     if (isConnectionObject(options) && Object.keys(options).length > 0) {
       fields.push(`options = ${connectorJsonMerge('c.options', options, params, budget)}`);

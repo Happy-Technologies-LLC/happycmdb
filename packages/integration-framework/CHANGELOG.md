@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Breaking:** Changing a connector's address now needs its saved secrets again. An update that changes any `connection` field not marked secret (address, host, tenant, `verify_ssl`, `ca_bundle`, filters; all but `sync_direction`) while keeping a saved secret is refused with `400` (GraphQL `BAD_USER_INPUT`) and writes nothing.
 - **Breaking:** The SCCM connector now verifies the SQL Server certificate and host name before sending its login (it previously accepted any certificate). **SCCM servers with self-signed certificates now need `ca_bundle` or an explicit opt-out (`verify_ssl: false`).** A server that does not agree to encrypt the connection is refused.
 - A connector run in which a connection target is refused is recorded as `failed` instead of `completed`; other per-resource errors, including a DNS lookup that itself fails, are counted as before.
 - `BaseIntegrationConnector.run()` now resolves `{ recordsExtracted, recordsTransformed, recordsFailed }` instead of `void`, and `IntegrationManager.runConnector` writes them to `connector_run_history`, the returned `ConnectorRunResult` (new `records_failed`) and `connector.run.completed` (optional `records_failed`). Previously every run reported 0. `records_loaded` stays 0 until a loader exists; connector output is still not persisted.

@@ -77,6 +77,8 @@ export { EncryptionService, getEncryptionService, resetEncryptionService } from 
 
 // HAP-4188: split-and-encrypt of connector connection secrets
 export {
+  CONNECTOR_SECRETS_REQUIRED,
+  ConnectorSecretsRequiredError,
   CONNECTOR_SECRETS_UNREADABLE,
   CONNECTION_COLUMNS,
   isConnectionObject,

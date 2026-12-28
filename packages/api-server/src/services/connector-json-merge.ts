@@ -38,6 +38,16 @@ export class ConnectorJsonPatchBudget {
   }
 }
 
+/** Refuses an oversized request before anything else walks it; what is written is counted again as it is written. */
+export function assertConnectorJsonBudget(...documents: unknown[]): void {
+  const budget = new ConnectorJsonPatchBudget();
+  for (const document of documents) {
+    if (document !== undefined) {
+      budget.add(document);
+    }
+  }
+}
+
 /** Atomic single-parameter JSONB patch. Nested empty objects are no-ops;
  * an empty top-level resource_configs object still deliberately clears it. */
 export function connectorJsonMerge(column: string, patch: unknown, values: unknown[], budget: ConnectorJsonPatchBudget): string {

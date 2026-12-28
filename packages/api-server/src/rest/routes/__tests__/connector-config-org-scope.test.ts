@@ -193,6 +193,11 @@ beforeEach(async () => {
   apiKeys[createHash('sha256').update(API_KEY_A).digest('hex')] = savedKey;
 });
 
+/** Patching a secret field moves no secret; patching anything else needs the saved secrets again. */
+const declareSecrets = (...names: string[]) => query(
+  `UPDATE installed_connectors SET configuration_schema = $1::jsonb WHERE connector_type = 'test'`,
+  [JSON.stringify(Object.fromEntries(names.map(name => [name, { type: 'string', sensitive: true }])))]);
+
 /** The stored documents as they were saved: `connection` opened together with its encrypted part. */
 async function documents(id: string): Promise<{ connection: any; options: unknown; resource_configs: unknown }> {
   const [row] = (await query(`SELECT connection, connection_secrets, options, resource_configs
@@ -681,6 +686,7 @@ it('atomically merges hub write-only connection and options without erasing omit
     JSON.stringify({ auth: { client_secret: SECRET, account: 'old' }, endpoint: 'original' }),
     JSON.stringify({ nested: { token: SECRET, region: 'old' } }), A,
   ]);
+  await declareSecrets('auth');
   const first = await request(app).put(hub).set(bearer('a')).send({
     connection: { auth: { account: 'new' } }, options: { nested: { region: 'new' } },
   });
@@ -729,6 +735,7 @@ it('keeps saved resource secrets when changing only enabled resources', async ()
 });
 
 it('atomically preserves nested write-only secrets on nonempty partial REST updates and replaces explicit keys', async () => {
+  await declareSecrets('auth');
   const update = await request(app).put(`${url}/${A}`).set(bearer('a')).send({
     connection: { auth: { account: 'new' } },
     options: { nested: { retry: 3 } },
@@ -779,6 +786,7 @@ it('keeps stored secrets when REST and GraphQL send nested empty editors', async
 });
 
 it('keeps nested secrets on a nonempty partial GraphQL configuration update', async () => {
+  await declareSecrets('auth');
   const context = { user: {
     _userId: 'a', _username: 'alice', _role: 'operator', _type: 'access', _organizationId: ORG_A,
   } } as any;
@@ -800,6 +808,7 @@ it('keeps nested secrets on a nonempty partial GraphQL configuration update', as
 it('atomically merges object patches over root and nested JSON null/scalars through each public write path', async () => {
   await query(`UPDATE connector_configurations SET connection = 'null'::jsonb,
     options = '{"nested":7}'::jsonb, resource_configs = '"scalar"'::jsonb WHERE id = $1`, [A]);
+  await declareSecrets('auth');
   const rest = await request(app).put(`${url}/${A}`).set(bearer('a'))
     .send({ connection: { auth: { token: 'rest' } }, options: { nested: { retry: 2 } } });
   expect(rest.status).toBe(200);
@@ -852,6 +861,7 @@ it('deploys the largest bundled Azure wizard mappings through REST and GraphQL c
 });
 
 it('refuses cumulative stored JSON growth across REST, GraphQL, and hub without losing saved secrets', async () => {
+  await declareSecrets(...Array.from({ length: 7 }, (_, index) => `chunk_${index}`), 'next_rest', 'next_hub', 'next_graphql_connection');
   for (let index = 0; index < 7; index++) {
     const result = await request(app).put(`${url}/${A}`).set(bearer('a'))
       .send({ connection: { [`chunk_${index}`]: 'x'.repeat(9000) } });
@@ -887,6 +897,7 @@ it('refuses cumulative stored JSON growth across REST, GraphQL, and hub without 
 it('never logs stored secrets, SQL text or pg DETAIL when the result CHECK rejects a real client query', async () => {
   await query('UPDATE connector_configurations SET connection = $1::jsonb WHERE id = $2',
     [JSON.stringify({ token: SECRET, padding_key_long_name: 'x'.repeat(62_000) }), A]);
+  await declareSecrets('additional');
   const sql = 'UPDATE connector_configurations SET connection = public.connector_jsonb_merge(connection, $1::jsonb) WHERE id = $2';
   const params = [JSON.stringify({ more: 'y'.repeat(5_000) }), A];
   const logged = jest.spyOn(logger, 'error').mockImplementation(() => undefined);
@@ -939,6 +950,7 @@ it('counts array elements in the combined stored-document limit', async () => {
 it('bounds stored JSON even when optional columns are SQL NULL', async () => {
   await query('UPDATE connector_configurations SET connection = $1::jsonb, options = NULL, resource_configs = NULL WHERE id = $2',
     [JSON.stringify({ payload: 'x'.repeat(62_000) }), A]);
+  await declareSecrets('additional');
   const result = await request(app).put(`${url}/${A}`).set(bearer('a'))
     .send({ connection: { additional: 'y'.repeat(4_000) } });
   expect(result.status).toBe(400);
@@ -949,6 +961,7 @@ it('bounds stored JSON even when optional columns are SQL NULL', async () => {
 it('merges 48 sibling objects with bounded SQL and preserves unrelated stored keys', async () => {
   const patch = Object.fromEntries(Array.from({ length: 48 }, (_, index) =>
     [`item_${index}`, { value: index }]));
+  await declareSecrets(...Object.keys(patch));
   const { query: sql, values } = buildUpdateQuery(A, { options: patch }, [ORG_A, false]);
   expect(sql!.length).toBeLessThan(512);
   expect(values).toHaveLength(4);
@@ -1180,6 +1193,7 @@ it('keeps a submitted secret out of every stored column, response and log on eac
 it('fails every save that holds a secret when the encryption key is missing, writing nothing', async () => {
   const key = process.env['CREDENTIAL_ENCRYPTION_KEY'];
   const knownType = jest.spyOn(getConnectorRegistry(), 'hasConnectorType').mockReturnValue(true);
+  await declareSecrets('password');
   delete process.env['CREDENTIAL_ENCRYPTION_KEY'];
   resetEncryptionService();
   try {
@@ -1226,6 +1240,7 @@ it('refuses a connection that is not an object on each write path', async () => 
 });
 
 it('counts encrypted values against the stored byte and node limits', async () => {
+  await declareSecrets('points');
   const before = await everyRow();
   const knownType = jest.spyOn(getConnectorRegistry(), 'hasConnectorType').mockReturnValue(true);
   try {
@@ -1265,6 +1280,7 @@ it('records encrypted values at the size PostgreSQL would have counted', async (
 });
 
 it('neither locks nor opens another organization\'s connection for an update', async () => {
+  await declareSecrets('added');
   const run = query as ConnectorQuery;
   for (const [column, value] of [['id', B], ['name', 'beta'], ['name', 'legacy']] as const) {
     await expect(sealConnectionUpdate(run, { column, value, scope: [ORG_A, false] }, { added: 'test-added' }))
@@ -1346,7 +1362,7 @@ it('refuses an internal target on every save path with one fixed message and wri
 
 it('saves a public target, and answers another organization\'s configuration as missing before judging the target', async () => {
   const saved = await request(app).put(`${url}/${A}`).set(bearer('a'))
-    .send({ connection: { base_url: 'https://public.example' } });
+    .send({ connection: { base_url: 'https://public.example', auth: { token: SECRET } } });
   expect(saved.status).toBe(200);
   const resources = await request(app).put(`${url}/${A}/resources`).set(bearer('a'))
     .send({ enabled_resources: ['items'], resource_configs: { items: { endpoint: 'https://public.example/items' } } });
@@ -1361,4 +1377,99 @@ it('saves a public target, and answers another organization\'s configuration as 
   ];
   expect(foreign.map(response => response.status)).toEqual([404, 404, 404]);
   expect(await everyRow()).toEqual(before);
+});
+
+const SECRETS_REQUIRED = 'Changing where this connector connects requires its saved secrets to be supplied again';
+const hubAlpha = '/api/v1/hub/connectors/alpha';
+const graphqlUpdate = (input: Record<string, unknown>) => graphqlWrite(updateDocument, { id: A, input });
+const saved = {
+  base_url: 'https://saved.example', api_token: 'saved-token', client_secret: 'saved-undeclared', sync_direction: 'import',
+  headers: { Authorization: 'saved-header', 'X-Key': 'saved-key' },
+};
+
+/** A connector as saved: a target, a declared secret and a secret the schema does not know (OAuth fields). */
+async function saveConnector(): Promise<void> {
+  await query(`UPDATE installed_connectors SET configuration_schema = $1::jsonb WHERE connector_type = 'test'`,
+    [JSON.stringify({ properties: {
+      base_url: { type: 'string' }, verify_ssl: { type: 'boolean' }, ca_bundle: { type: 'string' },
+      devices: { type: 'object' }, sync_direction: { type: 'string' }, api_token: { type: 'string', sensitive: true },
+    } })]);
+  await query('UPDATE connector_configurations SET connection = $1::jsonb WHERE id = $2', [JSON.stringify(saved), A]);
+}
+
+it('refuses to move a saved secret to a new target on every update path, writing nothing', async () => {
+  await saveConnector();
+  const before = await everyRow();
+  const redirects: Array<Record<string, unknown>> = [
+    { base_url: 'https://attacker.example' },
+    { base_url: '' },
+    { verify_ssl: false },
+    { ca_bundle: 'test-other-ca' },
+    { devices: { last_scan_days: 1 } },
+    { proxy: 'https://attacker.example' },
+    // One secret supplied again, the other kept.
+    { base_url: 'https://attacker.example', api_token: 'saved-token' },
+    // An empty object changes nothing when merged, so it supplies nothing.
+    { base_url: 'https://attacker.example', api_token: {}, client_secret: {}, headers: saved.headers },
+    // A nested secret is supplied only when all of it is.
+    { base_url: 'https://attacker.example', api_token: 'a', client_secret: 'c', headers: { Authorization: 'a' } },
+  ];
+  for (const connection of redirects) {
+    for (const response of [
+      await request(app).put(`${url}/${A}`).set(bearer('a')).send({ connection, enabled: false }),
+      await request(app).put(hubAlpha).set(bearer('a')).send({ connection, enabled: false }),
+    ]) {
+      expect([response.status, response.body.message]).toEqual([400, SECRETS_REQUIRED]);
+    }
+    const graphql = await graphqlUpdate({ connection, enabled: false });
+    expect(graphql.body.errors.map((error: any) => [error.message, error.extensions.code]))
+      .toEqual([[SECRETS_REQUIRED, 'BAD_USER_INPUT']]);
+  }
+  expect(await everyRow()).toEqual(before);
+});
+
+it('moves a connector when every saved secret is supplied again, on every update path', async () => {
+  await saveConnector();
+  const moved = (path: string) => ({
+    base_url: `https://${path}.example`, verify_ssl: false, api_token: `${path}-token`, client_secret: `${path}-client`,
+    headers: { Authorization: `${path}-header`, 'X-Key': `${path}-key` },
+  });
+  const rest = await request(app).put(`${url}/${A}`).set(bearer('a')).send({ connection: moved('rest') });
+  expect(rest.status).toBe(200);
+  expect((await documents(A)).connection).toEqual({ ...saved, ...moved('rest') });
+  const graphql = await graphqlUpdate({ connection: moved('graphql') });
+  expect(graphql.body.errors).toBeUndefined();
+  expect((await documents(A)).connection).toEqual({ ...saved, ...moved('graphql') });
+  const hub = await request(app).put(hubAlpha).set(bearer('a')).send({ connection: moved('hub') });
+  expect(hub.status).toBe(200);
+  expect((await documents(A)).connection).toEqual({ ...saved, ...moved('hub') });
+});
+
+it('needs no secret to rename, reschedule, rotate one secret or send the same target again', async () => {
+  await saveConnector();
+  const unchanged = { base_url: saved.base_url, verify_ssl: true, ca_bundle: '', sync_direction: 'export' };
+  const rest = [
+    await request(app).put(`${url}/${A}`).set(bearer('a')).send({ description: 'renamed', schedule: '0 0 * * *' }),
+    await request(app).put(`${url}/${A}`).set(bearer('a')).send({ connection: unchanged }),
+    await request(app).put(`${url}/${A}`).set(bearer('a')).send({ connection: { api_token: 'rotated' } }),
+    await request(app).put(hubAlpha).set(bearer('a')).send({ schedule: '0 1 * * *', connection: unchanged }),
+  ];
+  expect(rest.map(response => response.status)).toEqual([200, 200, 200, 200]);
+  const graphql = await graphqlUpdate({ name: 'renamed', connection: unchanged });
+  expect(graphql.body.errors).toBeUndefined();
+  expect((await documents(A)).connection).toEqual({ ...saved, ...unchanged, api_token: 'rotated' });
+});
+
+it('applies the JSON size limit on every update path before it looks up any target', async () => {
+  const list = Array(5000).fill('http://10.0.0.5');
+  for (const response of [
+    await request(app).put(`${url}/${A}`).set(bearer('a')).send({ options: { list } }),
+    await request(app).put(`${url}/${A}/resources`).set(bearer('a'))
+      .send({ enabled_resources: ['items'], resource_configs: { items: { list } } }),
+    await request(app).put(hubAlpha).set(bearer('a')).send({ options: list }),
+  ]) {
+    expect([response.status, response.body.message]).toEqual([400, 'Connector JSON exceeds size, node, key or depth limit']);
+  }
+  const graphql = await graphqlUpdate({ resourceConfigs: { items: { list } } });
+  expect(graphql.body.errors[0].message).toBe('Connector JSON exceeds size, node, key or depth limit');
 });

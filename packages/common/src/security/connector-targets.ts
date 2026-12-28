@@ -26,9 +26,6 @@ const MAX_CONNECTOR_TARGET_HOSTS = 32;
 /** All lookups of one request share this; a name that has not resolved by then is refused. */
 const TARGET_CHECK_DEADLINE_MS = 5000;
 
-/** Half of libuv's default thread pool, where lookups run: hung ones cannot fill it. */
-const TARGET_CHECK_CONCURRENCY = 2;
-
 /** `connection` fields that name a target, bare or as a URL, in the connector manifests. */
 const ADDRESS_FIELDS: ReadonlySet<string> = new Set([
   'controller_url', 'tenant_url', 'server_url', 'base_url', 'site', 'management_url', 'host',
@@ -121,10 +118,10 @@ export async function assertConnectorTargets(
   }
   let timer: NodeJS.Timeout | undefined;
   let settled = false;
-  const pending = hosts.values();
-  // Each worker takes the next host; none starts once the request has its answer.
-  const worker = async (): Promise<void> => {
-    for (const host of pending) {
+  // One at a time: libuv runs at most half its pool of lookups at once (2 by default), so hung names
+  // from one request hold one of those slots, never both. None starts once the request has its answer.
+  const lookups = async (): Promise<void> => {
+    for (const host of hosts) {
       if (settled) {
         return;
       }
@@ -133,7 +130,7 @@ export async function assertConnectorTargets(
   };
   try {
     await Promise.race([
-      Promise.all(Array.from({ length: TARGET_CHECK_CONCURRENCY }, worker)),
+      lookups(),
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(reject, TARGET_CHECK_DEADLINE_MS);
       }),

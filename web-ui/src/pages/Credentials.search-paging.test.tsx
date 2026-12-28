@@ -56,7 +56,7 @@ describe('Credentials list', () => {
     await showing('Showing 11–20 of 25');
     next();
     await showing('Showing 21–25 of 25');
-    expect(screen.getByText('cred-25')).toBeInTheDocument();
+    expect(await screen.findByText('cred-25')).toBeInTheDocument();
     expect(asked()).toEqual([{ limit: '10' }, { limit: '10', offset: '10' }, { limit: '10', offset: '20' }]);
   });
 
@@ -84,8 +84,9 @@ describe('Credentials list', () => {
     next();
     await showing('Showing 11–20 of 25');
     change();
+    // The pager turns to the first page before the request is sent: wait for the request itself.
+    await waitFor(() => expect(asked().slice(2)).toEqual([expected]), { timeout: 3000 });
     await showing('Showing 1–10 of 25');
-    expect(asked().slice(2)).toEqual([expected]);
   });
 
   it('keeps the newer search when an earlier request answers last', async () => {

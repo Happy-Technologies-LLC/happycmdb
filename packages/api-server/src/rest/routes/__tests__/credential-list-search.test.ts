@@ -119,7 +119,10 @@ it('pages 25 credentials by 10 into 10, 10 and 5 distinct rows, each page report
   const pages = [];
   for (const offset of [0, 10, 20]) pages.push(await list({ limit: 10, offset }));
   expect(pages.map((page) => [page.body.data.length, page.body.count, page.body.total])).toEqual([[10, 10, 25], [10, 10, 25], [5, 5, 25]]);
-  expect(new Set(pages.flatMap((page) => page.body.data.map((row: { id: string }) => row.id))).size).toBe(25);
+  const ids: string[] = pages.flatMap((page) => page.body.data.map((row: { id: string }) => row.id));
+  expect(new Set(ids).size).toBe(25);
+  // Equal creation times are ordered by id, so no page boundary depends on the query plan.
+  expect(ids).toEqual([...ids].sort());
   const beyond = await list({ limit: 10, offset: 30 });
   expect([beyond.body.data, beyond.body.total]).toEqual([[], 25]);
 });

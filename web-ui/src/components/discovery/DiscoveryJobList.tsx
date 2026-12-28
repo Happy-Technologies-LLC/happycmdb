@@ -13,7 +13,6 @@ import {
   DataTable,
   NativeSelect,
   Pagination,
-  ProgressBar,
   type BadgeVariant,
   type Column,
 } from '@happy-technologies/design-system';
@@ -45,7 +44,7 @@ export const DiscoveryJobList: React.FC = () => {
     filters,
   } = useDiscoveryJobs({}, true);
 
-  const { retryJob, cancelJob } = useDiscovery();
+  const { cancelJob } = useDiscovery();
 
   const handleProviderChange = (providers: string[]) => {
     setFilters({
@@ -95,15 +94,6 @@ export const DiscoveryJobList: React.FC = () => {
         <Badge variant={STATUS_CONFIG[job.status].variant} dot>
           {STATUS_CONFIG[job.status].label}
         </Badge>
-      ),
-    },
-    {
-      header: 'Progress',
-      render: (job) => (
-        <div className="flex w-full max-w-[150px] items-center gap-2">
-          <ProgressBar value={job.progress} aria-label={`Progress of job ${job.id}`} />
-          <span className="text-xs">{job.progress}%</span>
-        </div>
       ),
     },
     // A job that reports no count shows a dash, not a zero.
@@ -189,7 +179,7 @@ export const DiscoveryJobList: React.FC = () => {
             emptyLabel="No jobs found"
             caption="Discovery jobs"
             renderExpanded={(job) => (
-              <DiscoveryJobStatus job={job} onRetry={retryJob} onCancel={cancelJob} />
+              <DiscoveryJobStatus job={job} onCancel={cancelJob} />
             )}
             footer={
               totalPages > 1 ? (

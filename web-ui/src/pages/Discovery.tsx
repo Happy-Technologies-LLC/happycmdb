@@ -4,6 +4,7 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
+  Banner,
   ConfirmDialog,
   IconButton,
   PageHeader,
@@ -42,9 +43,6 @@ export const Discovery: React.FC = () => {
     createDefinition,
     updateDefinition,
     deleteDefinition,
-    runDefinition,
-    enableSchedule,
-    disableSchedule,
   } = useDiscoveryDefinitions();
 
   // The hook loads in an effect, so `loading` is false on the first render and again after each load. Until one
@@ -87,18 +85,6 @@ export const Discovery: React.FC = () => {
     }
   };
 
-  const handleToggleSchedule = async (id: string, enabled: boolean): Promise<void> => {
-    if (enabled) {
-      await enableSchedule(id);
-    } else {
-      await disableSchedule(id);
-    }
-  };
-
-  const handleRunDefinition = async (id: string): Promise<void> => {
-    await runDefinition(id);
-  };
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -115,6 +101,11 @@ export const Discovery: React.FC = () => {
           />
         }
       />
+
+      {/* The server runs no discovery, for any role (discovery-orchestrator.ts only drains the queues). */}
+      <Banner tone="info" icon="info">
+        Discovery is not switched on. Definitions can be saved, but they do not run.
+      </Banner>
 
       <ConfirmDialog
         open={showHelpDialog}
@@ -161,15 +152,13 @@ export const Discovery: React.FC = () => {
               onCreateDefinition={createDefinition}
               onUpdateDefinition={updateDefinition}
               onDeleteDefinition={deleteDefinition}
-              onRunDefinition={handleRunDefinition}
-              onToggleSchedule={handleToggleSchedule}
             />
           </TabPanel>
         )}
 
         {tabValue === 'adhoc' && (
           <TabPanel tabsId={TABS_ID} value="adhoc" selected>
-            <DiscoveryJobTrigger key={`adhoc-${tabValue}`} />
+            <DiscoveryJobTrigger key={`adhoc-${tabValue}`} onCreateDefinition={createDefinition} />
           </TabPanel>
         )}
 

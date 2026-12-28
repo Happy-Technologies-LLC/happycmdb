@@ -147,6 +147,9 @@ services:
       BCRYPT_ROUNDS: 10
       CREDENTIAL_ENCRYPTION_KEY: ${ENCRYPTION_KEY:?ENCRYPTION_KEY is required}
       METRICS_SCRAPE_TOKEN: ${METRICS_SCRAPE_TOKEN:-}
+      # HAP-4190: internal addresses connectors may reach (comma-separated IPs and CIDRs); empty allows none.
+      # WARNING: listing a range that holds the platform's own databases lets connectors reach them.
+      CMDB_CONNECTOR_INTERNAL_ALLOWLIST: ${CMDB_CONNECTOR_INTERNAL_ALLOWLIST:-}
       # HAP-1842: every RATE_LIMIT_* the config loader reads (packages/common/src/config/config.loader.ts, rateLimit block),
       # forwarded so the deployer's environment can tune the limiter. Defaults equal the Joi defaults in
       # `configSchema.rateLimit` in packages/common/src/config/config.schema.ts, so an unset deployer environment changes nothing.

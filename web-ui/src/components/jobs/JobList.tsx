@@ -139,7 +139,7 @@ export const JobList: React.FC<JobListProps> = ({
           {job.status === 'failed' && (
             <JobRetryButton job={job} onRetry={onRetry} variant="ghost" size="sm" />
           )}
-          {(job.status === 'active' || job.status === 'waiting') && (
+          {job.status === 'waiting' && (
             <JobCancelButton job={job} onCancel={onCancel} variant="ghost" size="sm" />
           )}
         </div>

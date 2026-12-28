@@ -47,6 +47,14 @@ export function assertDiscoveryAddress(address: string): void {
 }
 
 export function assertDiscoveryHostname(host: string): void {
+  assertCheckedHostname(host, assertDiscoveryAddress);
+}
+
+/**
+ * The hostname rules, with the address rule for a literal supplied by the caller. This and the two
+ * other `*Checked*` helpers are for `connector-egress`; the package index does not export them.
+ */
+export function assertCheckedHostname(host: string, assertAddress: (address: string) => void): void {
   const name = typeof host === 'string' ? host.toLowerCase().replace(/\.$/, '') : '';
   if (typeof host !== 'string' || host.length > 253 || !host ||
     /[^a-zA-Z0-9.\-:]/.test(host) || host.startsWith('-') ||
@@ -55,7 +63,7 @@ export function assertDiscoveryHostname(host: string): void {
     name.endsWith('.local') || name.endsWith('.svc')) {
     throw new Error(DISCOVERY_TARGET_REFUSED);
   }
-  if (isIP(host)) assertDiscoveryAddress(host);
+  if (isIP(host)) assertAddress(host);
   else if (!/^(?=.{1,253}$)[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)*\.?$/.test(host)) {
     throw new Error(DISCOVERY_TARGET_REFUSED);
   }
@@ -66,7 +74,17 @@ export function assertDiscoveryHostname(host: string): void {
  * A refusal because the lookup itself failed carries the lookup error as `cause`; a policy refusal has none.
  */
 export async function resolveDiscoveryHost(host: string): Promise<string> {
-  assertDiscoveryHostname(host);
+  return resolveCheckedHost(host, assertDiscoveryAddress);
+}
+
+/** Recheck DNS immediately at the socket boundary, then pin the original IP. */
+export async function connectDiscoveryHost(host: string, pinned: string): Promise<string> {
+  return connectCheckedHost(host, pinned, assertDiscoveryAddress);
+}
+
+/** `resolveDiscoveryHost` with the address rule supplied by the caller; every DNS answer must pass it. */
+export async function resolveCheckedHost(host: string, assertAddress: (address: string) => void): Promise<string> {
+  assertCheckedHostname(host, assertAddress);
   if (isIP(host)) return host;
   let results;
   try {
@@ -75,15 +93,19 @@ export async function resolveDiscoveryHost(host: string): Promise<string> {
     throw new Error(DISCOVERY_TARGET_REFUSED, { cause: error });
   }
   if (!results.length) throw new Error(DISCOVERY_TARGET_REFUSED);
-  for (const result of results) assertDiscoveryAddress(result.address);
+  for (const result of results) assertAddress(result.address);
   return results[0]!.address;
 }
 
-/** Recheck DNS immediately at the socket boundary, then pin the original IP. */
-export async function connectDiscoveryHost(host: string, pinned: string): Promise<string> {
-  assertDiscoveryAddress(pinned);
+/** `connectDiscoveryHost` with the address rule supplied by the caller. */
+export async function connectCheckedHost(
+  host: string,
+  pinned: string,
+  assertAddress: (address: string) => void
+): Promise<string> {
+  assertAddress(pinned);
   if (!isIP(host)) {
-    const current = await resolveDiscoveryHost(host);
+    const current = await resolveCheckedHost(host, assertAddress);
     if (current !== pinned) throw new Error(DISCOVERY_TARGET_REFUSED);
   }
   return pinned;

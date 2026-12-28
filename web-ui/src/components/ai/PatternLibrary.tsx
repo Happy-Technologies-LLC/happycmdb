@@ -17,7 +17,6 @@ import {
 import { useAIPatterns } from '@/hooks/useAIPatterns';
 import { AIPattern } from '@/services/ai-pattern.service';
 import { QueryState } from '@/components/estate/SurfaceState';
-import { RequirePermission } from '@/components/common/RequirePermission';
 import { EMPTY_VALUE, isKnown } from '@/lib/dashboardValue';
 import { PatternDetailModal } from './PatternDetailModal';
 import { readFailure, useReadRefusal } from './readState';
@@ -50,8 +49,7 @@ const successRateOf = (pattern: AIPattern): number | null =>
   pattern.usageCount > 0 ? (pattern.successCount / pattern.usageCount) * 100 : null;
 
 export const PatternLibrary: React.FC = () => {
-  const { patterns, loading, error, loadPatterns, activatePattern, deactivatePattern, approvePattern, deletePattern } =
-    useAIPatterns();
+  const { patterns, loading, error, loadPatterns } = useAIPatterns();
   const refusal = useReadRefusal();
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -114,30 +112,6 @@ export const PatternLibrary: React.FC = () => {
     );
   };
 
-  const handleActivate = async (pattern: AIPattern) => {
-    if (pattern.status === 'approved') {
-      await activatePattern(pattern.patternId);
-    }
-  };
-
-  const handleDeactivate = async (pattern: AIPattern) => {
-    if (pattern.isActive) {
-      await deactivatePattern(pattern.patternId);
-    }
-  };
-
-  const handleApprove = async (pattern: AIPattern) => {
-    if (pattern.status === 'review') {
-      await approvePattern(pattern.patternId);
-    }
-  };
-
-  const handleDelete = async (pattern: AIPattern) => {
-    if (confirm(`Are you sure you want to delete pattern "${pattern.name}"?`)) {
-      await deletePattern(pattern.patternId);
-    }
-  };
-
   const handleViewDetails = (pattern: AIPattern) => {
     setSelectedPattern(pattern);
     setDetailModalOpen(true);
@@ -195,29 +169,10 @@ export const PatternLibrary: React.FC = () => {
     {
       header: 'Actions',
       className: 'text-right',
+      // The library is shared and every lifecycle route refuses every request (ai-pattern.routes.ts).
       render: (pattern) => (
         <div className="flex justify-end gap-1">
-          {pattern.status === 'review' && (
-            <RequirePermission permission="admin">
-              {rowAction('check-circle', 'Approve', () => handleApprove(pattern))}
-            </RequirePermission>
-          )}
-          {pattern.status === 'approved' && !pattern.isActive && (
-            <RequirePermission permission="admin">
-              {rowAction('play', 'Activate', () => handleActivate(pattern))}
-            </RequirePermission>
-          )}
-          {pattern.isActive && (
-            <RequirePermission permission="write">
-              {rowAction('pause', 'Deactivate', () => handleDeactivate(pattern))}
-            </RequirePermission>
-          )}
           {rowAction('eye', 'View Details', () => handleViewDetails(pattern))}
-          {pattern.status === 'draft' && (
-            <RequirePermission permission="write">
-              {rowAction('trash', 'Delete', () => handleDelete(pattern))}
-            </RequirePermission>
-          )}
         </div>
       ),
     },

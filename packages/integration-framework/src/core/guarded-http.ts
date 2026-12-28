@@ -3,8 +3,8 @@
 
 /**
  * The only outbound clients connectors use (HAP-4189). Every socket goes to an address that passed
- * the discovery egress rule at the moment of connecting, so a name that was public when the
- * configuration was saved cannot later be pointed inside.
+ * the connector egress rule at the moment of connecting, so a name that was allowed when the
+ * configuration was saved cannot later be pointed at an address that is not.
  */
 
 import { AsyncLocalStorage } from 'async_hooks';
@@ -13,7 +13,7 @@ import https from 'https';
 import net from 'net';
 import type { Duplex } from 'stream';
 
-import { connectDiscoveryHost, resolveDiscoveryHost } from '@cmdb/common';
+import { connectConnectorHost, resolveConnectorHost } from '@cmdb/common';
 import axios, { type AxiosInstance, type CreateAxiosDefaults } from 'axios';
 
 /** Connector API pages are far larger than discovery's 1 MiB. A code constant, never configuration. */
@@ -38,14 +38,14 @@ function noteRefusal(error: Error): never {
 }
 
 /**
- * The address a connection to `host` may use. `connectDiscoveryHost` gets the address twice on
+ * The address a connection to `host` may use. `connectConnectorHost` gets the address twice on
  * purpose: given the name, it would require a second DNS answer to match the first, which rotating
  * SaaS DNS fails.
  */
 async function checkedAddress(host: string): Promise<string> {
   try {
-    const address = await resolveDiscoveryHost(host);
-    return await connectDiscoveryHost(address, address);
+    const address = await resolveConnectorHost(host);
+    return await connectConnectorHost(address, address);
   } catch (error) {
     return noteRefusal(error as Error);
   }
@@ -80,7 +80,7 @@ function checkLiteralHosts<T extends http.Agent>(agent: T): T {
     if (host === undefined || host === null || net.isIP(host) === 0) {
       return connect(options);
     }
-    connectDiscoveryHost(host, host).catch(noteRefusal).then(
+    connectConnectorHost(host, host).catch(noteRefusal).then(
       () => callback?.(null, connect(options)),
       (error: Error) => callback?.(error)
     );

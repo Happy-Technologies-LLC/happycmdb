@@ -40,9 +40,9 @@ jest.mock('@cmdb/common', () => {
   const actual = jest.requireActual('@cmdb/common');
   return {
     ...actual,
-    connectDiscoveryHost: async (host: string, pinned: string) => {
+    connectConnectorHost: async (host: string, pinned: string) => {
       mockChecked.push([host, pinned]);
-      const address: string = await actual.connectDiscoveryHost(host, pinned);
+      const address: string = await actual.connectConnectorHost(host, pinned);
       return mockRedirectFixtures && address.startsWith('93.184.216.') ? '127.0.0.1' : address;
     },
   };

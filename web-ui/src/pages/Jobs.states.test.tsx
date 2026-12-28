@@ -183,4 +183,24 @@ describe('Jobs write controls by role', () => {
     await waitFor(() => expect(retryJob).toHaveBeenCalledExactlyOnceWith('discovery-aws', 'job-9'));
     expect(requests).toContain('post /jobs/discovery-aws/job-9/retry');
   });
+
+  it('says why an exhausted job cannot be retried, offers no Cancel on an active job, and shows one schedules-and-workers notice', async () => {
+    const user = userEvent.setup();
+    listReply = (url, params) => {
+      if (url !== '/jobs/discovery-aws') return listing([]);
+      if (params.state === 'active') return listing([raw({ id: 'job-1', name: 'running-scan', state: 'active' })]);
+      return params.state === 'failed' ? listing([raw({ attemptsMade: 3 })]) : listing([]);
+    };
+    mount();
+
+    expect(await screen.findByText('running-scan')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Failed' }));
+    expect(await screen.findByText(/used all its attempts .* cannot be retried/)).toBeInTheDocument();
+
+    expect(screen.queryByRole('tab', { name: /^(Schedules|Worker Status)$/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Schedules and workers' }));
+    expect(screen.getAllByText(/schedule controls are unavailable/i)).toHaveLength(1);
+  });
 });

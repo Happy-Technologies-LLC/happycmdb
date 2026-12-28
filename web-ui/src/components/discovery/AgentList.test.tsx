@@ -316,9 +316,16 @@ describe('AgentSelector', () => {
     expect(apiClient.post).toHaveBeenCalledWith('/agents/find-best', { targetNetworks: [target], provider: 'ssh' });
   });
 
+  it('sends no request for a hostname target and says that hostnames are not looked up', async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ success: true, data: [alpha] });
+    render(selector(['host.example.com']));
+
+    expect(await screen.findByText(/hostnames are not looked up/)).toBeVisible();
+    expect(apiClient.post).not.toHaveBeenCalled();
+  });
+
   it.each([
     [[], /Enter a target to get a recommended agent/],
-    [['host.example.com'], /hostnames are not looked up/],
     [['8.8.8.8', '2001:db8::1'], /needs IPv4 addresses or CIDR ranges/],
     [['8.8.8.1-8.8.8.9'], /needs IPv4 addresses or CIDR ranges/],
     [['999.8.8.8'], /needs IPv4 addresses or CIDR ranges/],

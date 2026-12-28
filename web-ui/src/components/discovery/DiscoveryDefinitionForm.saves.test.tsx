@@ -113,10 +113,7 @@ describe('field mappings', () => {
     expect(formSubmitted).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    ['only a source field', async (user: User) => user.type(screen.getByLabelText('Source Field'), 'sys_id')],
-    ['only a target field', async (user: User) => user.selectOptions(screen.getByLabelText('Target Field'), 'name')],
-  ])('blocks the save and says why when a row has %s', async (_case, fill) => {
+  const expectIncompleteRowRefused = async (fill: (user: User) => Promise<void>) => {
     const user = renderForm(definition());
 
     await addRow(user);
@@ -125,6 +122,14 @@ describe('field mappings', () => {
 
     expect(screen.getByText('Each field mapping needs both a source field and a target field')).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
+  };
+
+  it('blocks the save and says why when a row has only a source field', async () => {
+    await expectIncompleteRowRefused((user) => user.type(screen.getByLabelText('Source Field'), 'sys_id'));
+  });
+
+  it('blocks the save and says why when a row has only a target field', async () => {
+    await expectIncompleteRowRefused((user) => user.selectOptions(screen.getByLabelText('Target Field'), 'name'));
   });
 
   it('blocks the save and says why when two rows have the same target field', async () => {
@@ -203,6 +208,21 @@ describe('agent', () => {
     await pick(user, /discovery agent/i, /alpha\.example\.invalid/);
     await save(user);
     expect(submitted()).toMatchObject({ method: 'agent', agentId: 'agent-alpha' });
+  });
+
+  it('forgets the chosen agent when the provider changes', async () => {
+    const user = renderForm();
+    await fillRequired(user);
+    await pick(user, /discovery method/i, /agent-based/i);
+    await screen.findByText('alpha.example.invalid', { selector: 'code' });
+    await pick(user, /discovery agent/i, /alpha\.example\.invalid/);
+
+    await pick(user, /provider/i, /snmp/i);
+    await waitFor(() => expect(agentSelect()).toHaveTextContent('Choose an agent'));
+    await save(user);
+
+    expect(screen.getByText('Choose an agent for agent-based discovery')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });
 

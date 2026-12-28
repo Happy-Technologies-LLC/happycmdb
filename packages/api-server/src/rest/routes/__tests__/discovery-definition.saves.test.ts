@@ -120,7 +120,7 @@ it('a definition created with an agent reads back with method agent and that age
   expect(await listed(id)).toMatchObject({ method: 'agent', agent_id: 'agent-a2' });
 });
 
-it("another organization's agent_id is refused exactly as an unknown one, on create and update, and nothing is written", async () => {
+it('an agent_id of another organization is refused exactly as an unknown one, on create and update, and nothing is written', async () => {
   const id = await created({ method: 'agent', agent_id: 'agent-a1', description: 'kept' });
   const before = await stored(id);
   const count = await storedCount();

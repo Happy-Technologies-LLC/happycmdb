@@ -6,7 +6,7 @@
  */
 
 import { apiClient } from '../lib/api-client';
-import { DriftDetectionResult, BaselineSnapshot } from '../types';
+import { DriftDetectionResult, BaselineSnapshot, BaselineSummary } from '../types';
 
 interface ApiResponse<T> {
   success: boolean;
@@ -52,6 +52,12 @@ export const driftApi = {
     const response = await apiClient.post<ApiResponse<BaselineSnapshot>>(
       `/drift/baseline/${baselineId}/approve`
     );
+    return response.data;
+  },
+
+  // List a CI's baselines, pending and approved, newest first
+  listBaselines: async (ciId: string): Promise<BaselineSummary[]> => {
+    const response = await apiClient.get<ApiResponse<BaselineSummary[]>>(`/drift/baselines/${ciId}`);
     return response.data;
   },
 

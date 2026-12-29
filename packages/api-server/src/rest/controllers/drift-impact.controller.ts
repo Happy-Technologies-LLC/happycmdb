@@ -263,6 +263,38 @@ export class DriftImpactController {
   }
 
   /**
+   * List a CI's baselines without snapshot data; a foreign or unknown CI has an empty list
+   * GET /drift/baselines/:ciId
+   */
+  async listBaselines(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      const { ciId } = req.params;
+      if (ciId === undefined) {
+        res.status(400).json({
+          success: false,
+          error: 'Bad Request',
+          message: 'CI ID is required',
+        });
+        return;
+      }
+
+      const baselines = await this.driftDetector.listBaselines(ciId, requestOrganizationId(req));
+
+      res.json({
+        success: true,
+        data: baselines,
+      });
+    } catch (error) {
+      logger.error('Error listing baselines', error);
+      res.status(500).json({
+        success: false,
+        error: 'Failed to list baselines',
+        message: 'Internal error',
+      });
+    }
+  }
+
+  /**
    * Get the currently approved baseline for a CI
    * GET /drift/baseline/:ciId
    */

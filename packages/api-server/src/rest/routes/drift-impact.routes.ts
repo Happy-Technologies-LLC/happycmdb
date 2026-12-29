@@ -116,6 +116,9 @@ driftRoutes.post(
   controller.approveBaseline.bind(controller)
 );
 
+// List a CI's baselines, pending and approved, without snapshot data
+driftRoutes.get('/baselines/:ciId', (req, res) => void controller.listBaselines(req, res));
+
 // Get the currently approved baseline for a CI
 driftRoutes.get(
   '/baseline/:ciId',

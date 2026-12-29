@@ -217,10 +217,10 @@ console.log(`Detected ${detectedAnomalies.length} anomalies`);
 
 ### Event Integration
 
-High-severity anomalies (CRITICAL and HIGH) automatically emit Kafka events:
+Each scan records the CI's organization and incarnation on the anomaly and keeps one open (`detected` or `investigating`) row per CI and type. A Kafka event is emitted when a new anomaly is stored as CRITICAL or HIGH, and when an open one rises to HIGH or CRITICAL; a repeat scan at the same or a lower severity emits none. A resolved anomaly that is still detected opens a new row; `false_positive` suppresses that type for that CI incarnation.
 
 ```typescript
-// Event emitted for CRITICAL/HIGH anomalies
+// Event emitted for a new CRITICAL/HIGH anomaly, or an open one that rises to HIGH or CRITICAL
 {
   "event_type": "anomaly_detected",
   "source": "anomaly-detection-engine",

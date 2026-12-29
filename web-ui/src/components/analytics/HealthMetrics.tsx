@@ -7,7 +7,7 @@
  */
 
 import React, { useState } from 'react';
-import { Input } from '@happy-technologies/design-system';
+import { DataTable, Input } from '@happy-technologies/design-system';
 import {
   LineChart,
   Line,
@@ -70,15 +70,39 @@ export const HealthMetrics: React.FC<HealthMetricsProps> = ({ dateRange }) => {
       Disk: metric.disk_usage,
     }));
 
+    const header = (count: string, rows: object[]) => (
+      <div className="flex justify-between items-center mb-4">
+        <p className="text-sm text-muted-foreground font-medium">{count}</p>
+        <ExportButton data={rows} filename={`health_metrics_${ciId}`} />
+      </div>
+    );
+
+    // Rows without a CPU, memory or disk figure (anomaly detections) have nothing to chart: list them.
+    const hasFigures = metrics.some(
+      (metric) =>
+        metric.cpu_usage !== undefined || metric.memory_usage !== undefined || metric.disk_usage !== undefined,
+    );
+    if (!hasFigures) {
+      const rows = metrics.map(({ timestamp, status }) => ({ timestamp, status }));
+      return (
+        <>
+          {header(`${rows.length} anomaly ${rows.length === 1 ? 'detection' : 'detections'}`, rows)}
+          <DataTable
+            rows={rows.map((row, index) => ({ ...row, key: String(index) }))}
+            columns={[
+              { header: 'Detected', render: (row) => formatTimestamp(row.timestamp) },
+              { header: 'Status', render: (row) => row.status.replace('_', ' ') },
+            ]}
+            rowKey={(row) => row.key}
+            caption="Anomaly detections for this CI"
+          />
+        </>
+      );
+    }
+
     return (
       <>
-        <div className="flex justify-between items-center mb-4">
-          <p className="text-sm text-muted-foreground font-medium">
-            {metrics.length} data points
-          </p>
-          <ExportButton data={metrics} filename={`health_metrics_${ciId}`} />
-        </div>
-
+        {header(`${metrics.length} data points`, metrics)}
         <ResponsiveContainer width="100%" height={350}>
           <LineChart
             data={chartData}

@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Request, Response } from 'express';
+import type { QueryResult } from 'pg';
 import { getPostgresClient, getNeo4jClient } from '@cmdb/database';
 import { logger, ciIncarnationId, CIAnalyticsLimitError } from '@cmdb/common';
 import { requestOrganizationId, type AuthenticatedRequest } from '../../middleware/auth.middleware';
 import { executeBoundedAnalysis } from '../../middleware/analysis-admission';
 
-import type { Anomaly, AnomalyStatus } from '@cmdb/ai-ml-engine';
+import { lockAnomalyKey, type Anomaly, type AnomalyStatus } from '@cmdb/ai-ml-engine';
 
 export class AnomalyController {
   private postgresClient = getPostgresClient();
@@ -20,6 +21,9 @@ export class AnomalyController {
   async getRecentAnomalies(req: Request, res: Response): Promise<void> {
     await this.executeAggregate(req, res, async organizationId => {
       const limit = Number(req.query['limit'] ?? 100);
+      const status = req.query['status'];
+      // null matches every status; no parameter means the open ones.
+      const statuses = status === 'all' ? null : status === undefined ? ['detected', 'investigating'] : [status];
       const anomalies: Anomaly[] = [];
       for await (const current of this.neo4jClient.iterateScopedAnomalyIncarnationPages(organizationId)) {
         const result = await this.queryAggregate(
@@ -27,9 +31,9 @@ export class AnomalyController {
            JOIN jsonb_to_recordset($2::jsonb) AS ci("ciId" text, "incarnationId" uuid)
              ON ci."ciId" = a.ci_id AND ci."incarnationId" = a.ci_incarnation_id
            WHERE a.organization_id = $1 AND a.detected_at >= NOW() - ($3 * INTERVAL '1 hour')
-             AND a.status IN ('detected', 'investigating')
+             AND ($5::text[] IS NULL OR a.status = ANY($5::text[]))
            ORDER BY a.detected_at DESC, a.id LIMIT $4`,
-          [organizationId, JSON.stringify(current), Number(req.query['hours'] ?? 24), limit]
+          [organizationId, JSON.stringify(current), Number(req.query['hours'] ?? 24), limit, statuses]
         );
         for (const row of result.rows) anomalies.push(this.mapRowToAnomaly(row));
       }
@@ -98,27 +102,47 @@ export class AnomalyController {
       // graph CI before applying all provenance predicates in one SQL UPDATE.
       const organizationId = requestOrganizationId(req);
       const owned = await this.postgresClient.query(
-        `SELECT ci_id, ci_incarnation_id FROM anomalies
+        `SELECT ci_id, ci_incarnation_id, anomaly_type FROM anomalies
          WHERE id = $1 AND organization_id = $2 AND ci_incarnation_id IS NOT NULL`,
         [id, organizationId]
       );
-      const ciId: string | undefined = owned.rows[0]?.ci_id;
-      const incarnationId = ciId
-        ? ciIncarnationId(await this.neo4jClient.getCI(ciId, organizationId)) : null;
-      if (!incarnationId || incarnationId !== owned.rows[0].ci_incarnation_id) {
+      const [anomaly] = owned.rows as Array<{ ci_id: string; ci_incarnation_id: string; anomaly_type: string }>;
+      const incarnationId = anomaly === undefined
+        ? null : ciIncarnationId(await this.neo4jClient.getCI(anomaly.ci_id, organizationId));
+      if (anomaly === undefined || incarnationId === null || incarnationId !== anomaly.ci_incarnation_id) {
         res.status(404).json({ success: false, error: 'Not Found', message: 'Anomaly not found' });
         return;
       }
-      const result = await this.postgresClient.query(
-        `UPDATE anomalies a
+      const update = `UPDATE anomalies a
          SET status = $1::varchar,
              resolved_at = CASE WHEN $1::varchar IN ('resolved', 'false_positive') THEN NOW() ELSE a.resolved_at END,
              resolved_by = CASE WHEN $1::varchar IN ('resolved', 'false_positive') THEN $2 ELSE a.resolved_by END
          WHERE a.id = $3 AND a.organization_id = $4 AND a.ci_id = $5
            AND a.ci_incarnation_id = $6::uuid
-         RETURNING a.*`,
-        [status, resolvedBy, id, organizationId, ciId, incarnationId]
-      );
+         RETURNING a.*`;
+      const { ci_id: ciId, anomaly_type: anomalyType } = anomaly;
+      const params = [status, resolvedBy, id, organizationId, ciId, incarnationId];
+      let result: QueryResult;
+      if (status === 'investigating') {
+        // Reopening must not add a second open row for the key, also against a concurrent scan.
+        const reopened = await this.postgresClient.transaction(async client => {
+          await lockAnomalyKey(client, organizationId, ciId, incarnationId, anomalyType);
+          const other = await client.query(
+            `SELECT 1 FROM anomalies
+             WHERE organization_id = $1 AND ci_id = $2 AND ci_incarnation_id = $3::uuid AND anomaly_type = $4
+               AND status IN ('detected', 'investigating') AND id <> $5 LIMIT 1`,
+            [organizationId, ciId, incarnationId, anomalyType, id]
+          );
+          return other.rows.length > 0 ? null : client.query(update, params);
+        });
+        if (reopened === null) {
+          res.status(409).json({ success: false, error: 'Conflict' });
+          return;
+        }
+        result = reopened;
+      } else {
+        result = await this.postgresClient.query(update, params);
+      }
 
       if (result.rows.length === 0) {
         res.status(404).json({
@@ -187,8 +211,7 @@ export class AnomalyController {
    * POST /anomalies/detect
    */
   async runAnomalyDetection(_req: Request, res: Response): Promise<void> {
-    // The scheduled producer scans across organizations and does not stamp
-    // trustworthy owner/incarnation provenance. It cannot be exposed to tenants.
+    // A detection run scans every organization's CIs, so no tenant may start one; it runs on the server schedule only.
     res.status(403).json({ success: false, error: 'Forbidden' });
   }
 

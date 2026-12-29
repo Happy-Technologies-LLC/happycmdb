@@ -13,10 +13,10 @@
  * organization, never counts.
  *
  * ## Signals not used
- * Anomalies and health-metric rows carry only a `ci_id`, with no tenant or incarnation provenance, so they cannot be
- * attributed to an organization after an id is reused (GET /analytics/health-metrics/:ciId answers 403 for the same
- * reason). Drift is a configuration signal, not a health one. Both stay out of this definition until they can be
- * attributed.
+ * Anomalies record the organization and CI incarnation that own them (GET /analytics/health-metrics/:ciId answers
+ * from those rows), but this definition does not use them: health state comes from open incidents only. Drift is a
+ * configuration signal, not a health one. The time-series health-metric rows (GraphQL `getCIHealthMetrics`) carry
+ * only a `ci_id` and cannot be attributed to an organization after an id is reused.
  *
  * Incidents carry no CI incarnation (`itil_incidents` has no `ci_incarnation_id`), so an open incident follows the CI
  * id: when a CI is deleted and re-created under the same id in the same organization, the open incident marks the new

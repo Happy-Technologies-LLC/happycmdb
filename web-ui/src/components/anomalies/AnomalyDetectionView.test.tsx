@@ -20,14 +20,14 @@ vi.mock('@contexts/AuthContext', () => ({ useAuth: () => ({ user: { role: auth.r
 type Reply = { status?: number; data?: unknown };
 const net = vi.hoisted(() => ({
   seen: [] as InternalAxiosRequestConfig[],
-  routes: {} as Record<string, () => Reply | Promise<Reply>>,
+  routes: {} as Record<string, (config: InternalAxiosRequestConfig) => Reply | Promise<Reply>>,
 }));
 vi.mock('axios', async (importOriginal) => {
   const actual = await importOriginal<typeof import('axios')>();
   actual.default.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
     net.seen.push(config);
     const route = net.routes[`${(config.method ?? 'get').toUpperCase()} ${config.url}`];
-    const reply = route ? await route() : { data: { success: true, data: [] } };
+    const reply = route ? await route(config) : { data: { success: true, data: [] } };
     const status = reply.status ?? 200;
     const response = { status, statusText: String(status), data: reply.data, headers: {}, config };
     if (status >= 400) {
@@ -59,6 +59,13 @@ const stats = (over: Record<string, unknown> = {}) => ({
 const serve = (list: Anomaly[]) => {
   net.routes['GET /anomalies/recent'] = () => ({ data: { success: true, data: list } });
 };
+/** Answers the list as the server does: only the requested status, everything for `all`. */
+const serveByStatus = (list: Anomaly[]) => {
+  net.routes['GET /anomalies/recent'] = ({ params }) => ({
+    data: { success: true, data: list.filter((entry) => params.status === 'all' || entry.status === params.status) },
+  });
+};
+const requestedStatus = () => net.seen.filter((c) => c.url === '/anomalies/recent').at(-1)?.params.status;
 const patches = () => net.seen.filter((c) => c.method === 'patch');
 
 beforeEach(() => {
@@ -142,7 +149,7 @@ describe('AnomalyDetectionView actions by role', () => {
 
 describe('AnomalyDetectionView filters', () => {
   it('lists only detected anomalies at first and narrows by severity and status on request', async () => {
-    serve([
+    serveByStatus([
       anomaly('a1', { severity: 'critical' }),
       anomaly('a2', { severity: 'low' }),
       anomaly('a3', { status: 'resolved' }),
@@ -159,7 +166,25 @@ describe('AnomalyDetectionView filters', () => {
 
     await user.click(filter('Severity', 'All'));
     await user.click(filter('Status', 'All'));
+    expect(await screen.findByText('description of a3')).toBeInTheDocument();
+  });
+
+  it('asks the server for the selected status, `all` included', async () => {
+    serveByStatus([anomaly('a1'), anomaly('a3', { status: 'resolved' })]);
+    const user = userEvent.setup();
+    renderView();
+    await screen.findByText('description of a1');
+    expect(requestedStatus()).toBe('detected');
+
+    await user.click(filter('Status', 'Resolved'));
+    expect(await screen.findByText('description of a3')).toBeInTheDocument();
+    expect(screen.queryByText('description of a1')).toBeNull();
+    expect(requestedStatus()).toBe('resolved');
+
+    await user.click(filter('Status', 'All'));
+    expect(await screen.findByText('description of a1')).toBeInTheDocument();
     expect(screen.getByText('description of a3')).toBeInTheDocument();
+    expect(requestedStatus()).toBe('all');
   });
 });
 

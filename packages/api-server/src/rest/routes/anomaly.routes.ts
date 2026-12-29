@@ -17,6 +17,9 @@ anomalyRoutes.use(authMiddleware.requireOrganization());
 const recentAnomaliesSchema = Joi.object({
   hours: Joi.number().integer().min(1).max(168).default(24), // Max 1 week
   limit: Joi.number().integer().min(1).max(1000).default(100),
+  // Absent: detected and investigating.
+  status: Joi.string()
+    .valid('detected', 'investigating', 'confirmed', 'false_positive', 'resolved', 'ignored', 'all'),
 });
 
 const ciAnomaliesSchema = Joi.object({

@@ -20,6 +20,7 @@ import {
   Tabs,
 } from '@happy-technologies/design-system';
 import { QueryState } from '@/components/estate/SurfaceState';
+import { ChartTooltipContent, chartLegendProps } from '@/components/common/chartText';
 import { RequirePermission } from '@/components/common/RequirePermission';
 import {
   connectorService,
@@ -512,8 +513,8 @@ export default function ConnectorConfigDetail() {
                   <XAxis dataKey="name" />
                   <YAxis yAxisId="left" />
                   <YAxis yAxisId="right" orientation="right" />
-                  <Tooltip />
-                  <Legend />
+                  <Tooltip content={<ChartTooltipContent />} />
+                  <Legend {...chartLegendProps} />
                   <Line
                     yAxisId="left"
                     type="monotone"

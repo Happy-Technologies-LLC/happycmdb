@@ -15,6 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert';
 import { Separator } from '../ui/separator';
 import { brand, ciTypeColors } from '@/lib/brandColors';
+import { ChartTooltipContent } from '../common/chartText';
 
 interface ImpactChartProps {
   data: ImpactAnalysis;
@@ -26,6 +27,7 @@ interface TreemapData {
   type: string;
   status: string;
   environment: string;
+  fill: string;
 }
 
 const IMPACT_COLORS: Record<string, string> = {
@@ -49,6 +51,7 @@ export const ImpactChart: React.FC<ImpactChartProps> = ({ data }) => {
     type: ci.type,
     status: ci.status,
     environment: ci.environment,
+    fill: ciTypeColors[ci.type] || brand.inkSoft,
   }));
 
   const downstreamTreemapData: TreemapData[] = data.downstream.map((ci) => ({
@@ -57,14 +60,14 @@ export const ImpactChart: React.FC<ImpactChartProps> = ({ data }) => {
     type: ci.type,
     status: ci.status,
     environment: ci.environment,
+    fill: ciTypeColors[ci.type] || brand.inkSoft,
   }));
 
   const CustomTreemapContent = (props: any) => {
-    const { x, y, width, height, name, type, status } = props;
+    const { x, y, width, height, name, fill, status } = props;
 
     if (width < 60 || height < 30 || !name) return null;
 
-    const bgColor = ciTypeColors[type] || brand.inkSoft;
     const borderColor = status === 'active' ? brand.success : brand.danger;
 
     return (
@@ -75,7 +78,7 @@ export const ImpactChart: React.FC<ImpactChartProps> = ({ data }) => {
           width={width}
           height={height}
           style={{
-            fill: bgColor,
+            fill,
             stroke: borderColor,
             strokeWidth: 2,
             opacity: 0.8,
@@ -95,6 +98,21 @@ export const ImpactChart: React.FC<ImpactChartProps> = ({ data }) => {
       </g>
     );
   };
+
+  const tileTooltip = (
+    <ChartTooltipContent
+      line={(entry) => <span className="text-sm font-bold">{entry.payload.name}</span>}
+      details={(tile) => (
+        <>
+          <div className="my-1 flex gap-2">
+            <CITypeBadge type={tile.type} size="small" />
+            <CIStatusBadge status={tile.status} size="small" />
+          </div>
+          <div>Environment: {tile.environment}</div>
+        </>
+      )}
+    />
+  );
 
   return (
     <div className="space-y-6">
@@ -191,28 +209,7 @@ export const ImpactChart: React.FC<ImpactChartProps> = ({ data }) => {
                   stroke="white"
                   content={<CustomTreemapContent />}
                 >
-                  <RechartsTooltip
-                    content={({ active, payload }) => {
-                      if (active && payload && payload.length) {
-                        const data = payload[0].payload;
-                        return (
-                          <Card className="p-3 shadow-lg">
-                            <p className="text-sm font-bold mb-2">
-                              {data.name}
-                            </p>
-                            <div className="flex gap-2 mb-1">
-                              <CITypeBadge type={data.type} size="small" />
-                              <CIStatusBadge status={data.status} size="small" />
-                            </div>
-                            <p className="text-xs text-muted-foreground">
-                              Environment: {data.environment}
-                            </p>
-                          </Card>
-                        );
-                      }
-                      return null;
-                    }}
-                  />
+                  <RechartsTooltip content={tileTooltip} />
                 </Treemap>
               </ResponsiveContainer>
 
@@ -255,28 +252,7 @@ export const ImpactChart: React.FC<ImpactChartProps> = ({ data }) => {
                   stroke="white"
                   content={<CustomTreemapContent />}
                 >
-                  <RechartsTooltip
-                    content={({ active, payload }) => {
-                      if (active && payload && payload.length) {
-                        const data = payload[0].payload;
-                        return (
-                          <Card className="p-3 shadow-lg">
-                            <p className="text-sm font-bold mb-2">
-                              {data.name}
-                            </p>
-                            <div className="flex gap-2 mb-1">
-                              <CITypeBadge type={data.type} size="small" />
-                              <CIStatusBadge status={data.status} size="small" />
-                            </div>
-                            <p className="text-xs text-muted-foreground">
-                              Environment: {data.environment}
-                            </p>
-                          </Card>
-                        );
-                      }
-                      return null;
-                    }}
-                  />
+                  <RechartsTooltip content={tileTooltip} />
                 </Treemap>
               </ResponsiveContainer>
 

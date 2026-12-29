@@ -7,6 +7,7 @@ import { CostBreakdownChart } from '@/components/dashboard/CostBreakdownChart';
 import { RiskMatrix } from '@/components/dashboard/RiskMatrix';
 import { QueryState } from '@/components/estate/SurfaceState';
 import { brand } from '@/lib/brandColors';
+import { ChartTooltipContent, chartLegendProps } from '@/components/common/chartText';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { UnavailableNotice } from '@/components/dashboard/UnavailableNotice';
 import { DashboardHeader, DashboardSection, type RangeOption } from './dashboardChrome';
@@ -141,8 +142,8 @@ const ExecutiveContent: React.FC<{ data: ExecutiveSummaryData; timeRange: TimeRa
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="tier" tick={{ fontSize: 12 }} />
               <YAxis domain={[0, 100]} tick={{ fontSize: 12 }} />
-              <Tooltip />
-              <Legend />
+              <Tooltip content={<ChartTooltipContent />} />
+              <Legend {...chartLegendProps} />
               <Bar
                 dataKey="averageHealthScore"
                 fill="var(--hh-chart-4)"
@@ -181,7 +182,7 @@ const ExecutiveContent: React.FC<{ data: ExecutiveSummaryData; timeRange: TimeRa
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis type="number" tickFormatter={formatCurrency} tick={{ fontSize: 12 }} />
                 <YAxis dataKey="serviceName" type="category" width={150} tick={{ fontSize: 12 }} />
-                <Tooltip formatter={(value: number) => formatCurrency(value)} />
+                <Tooltip content={<ChartTooltipContent />} formatter={(value: number) => formatCurrency(value)} />
                 <Bar dataKey="monthlyCost" fill={brand.sky} name="Monthly Cost" radius={[0, 8, 8, 0]}>
                 </Bar>
               </BarChart>

@@ -16,6 +16,7 @@ import {
 } from 'recharts';
 import { LiquidGlass } from '@/components/ui/liquid-glass';
 import { brand } from '@/lib/brandColors';
+import { ChartTooltipContent, chartLegendProps } from '@/components/common/chartText';
 
 export interface CostDataPoint {
   month: string;
@@ -55,21 +56,9 @@ export const CostTrendChart: React.FC<CostTrendChartProps> = ({
     return `$${value.toFixed(0)}`;
   };
 
-  const CustomTooltip = ({ active, payload, label }: any) => {
-    if (active && payload && payload.length) {
-      return (
-        <div className="bg-background border border-border p-3 rounded-lg shadow-lg">
-          <p className="font-semibold mb-2">{label}</p>
-          {payload.map((entry: any, index: number) => (
-            <p key={index} style={{ color: entry.color }} className="text-sm">
-              {entry.name}: {formatCurrency(entry.value)}
-            </p>
-          ))}
-        </div>
-      );
-    }
-    return null;
-  };
+  const tooltip = (
+    <ChartTooltipContent line={(entry) => `${entry.name}: ${formatCurrency(entry.value)}`} />
+  );
 
   if (stacked) {
     return (
@@ -84,8 +73,8 @@ export const CostTrendChart: React.FC<CostTrendChartProps> = ({
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="month" />
               <YAxis tickFormatter={formatCurrency} />
-              <Tooltip content={<CustomTooltip />} />
-              <Legend />
+              <Tooltip content={tooltip} />
+              <Legend {...chartLegendProps} />
               <Area
                 type="monotone"
                 dataKey="compute"
@@ -153,8 +142,8 @@ export const CostTrendChart: React.FC<CostTrendChartProps> = ({
             <CartesianGrid strokeDasharray="3 3" />
             <XAxis dataKey="month" />
             <YAxis tickFormatter={formatCurrency} />
-            <Tooltip content={<CustomTooltip />} />
-            <Legend />
+            <Tooltip content={tooltip} />
+            <Legend {...chartLegendProps} />
             <Line
               type="monotone"
               dataKey="total"

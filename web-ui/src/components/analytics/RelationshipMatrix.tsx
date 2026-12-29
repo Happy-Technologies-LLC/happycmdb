@@ -12,6 +12,7 @@ import { useRelationshipMatrix } from '../../hooks/useAnalytics';
 import { ExportButton } from './ExportButton';
 import { AnalyticsPanel } from './MetricCard';
 import { brand } from '@/lib/brandColors';
+import { CHART_TEXT } from '../common/chartText';
 
 export const RelationshipMatrix: React.FC = () => {
   const { data, loading, error, refetch } = useRelationshipMatrix();
@@ -132,7 +133,7 @@ export const RelationshipMatrix: React.FC = () => {
 
           {/* Legend */}
           <div className="mt-5 pt-5 border-t border-border">
-            <p className="text-sm font-semibold mb-2">
+            <p className={`text-sm font-semibold mb-2 ${CHART_TEXT}`}>
               Intensity
             </p>
             <div className="flex h-6 mb-1">
@@ -145,10 +146,10 @@ export const RelationshipMatrix: React.FC = () => {
               ))}
             </div>
             <div className="flex justify-between">
-              <span className="text-xs text-muted-foreground">
+              <span className={`text-xs ${CHART_TEXT}`}>
                 0
               </span>
-              <span className="text-xs text-muted-foreground">
+              <span className={`text-xs ${CHART_TEXT}`}>
                 Max: {matrixData.maxCount}
               </span>
             </div>

@@ -12,6 +12,7 @@ import { useCICountsByType } from '../../hooks/useAnalytics';
 import { ExportButton } from './ExportButton';
 import { AnalyticsPanel } from './MetricCard';
 import { brand } from '@/lib/brandColors';
+import { ChartLegendItem, ChartTooltipContent } from '../common/chartText';
 import { CHART_COLORS } from '@happy-technologies/design-system';
 
 const COLORS = CHART_COLORS;
@@ -28,39 +29,16 @@ export const TypeDistribution: React.FC = () => {
 
   const totalCIs = rows.reduce((sum, item) => sum + item.count, 0);
 
-  const CustomTooltip = ({ active, payload }: any) => {
-    if (active && payload && payload.length) {
-      const percentage = ((payload[0].value / totalCIs) * 100).toFixed(1);
-      return (
-        <div className="rounded-lg border bg-card p-3 shadow-md">
-          <p className="text-sm font-semibold">
-            {payload[0].name}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {payload[0].value.toLocaleString()} ({percentage}%)
-          </p>
-        </div>
-      );
-    }
-    return null;
-  };
-
   const renderLegend = (props: any) => {
     const { payload } = props;
     return (
-      <div className="flex flex-wrap justify-center mt-5 gap-4">
+      <div className="flex flex-wrap justify-center mt-5 gap-4 text-xs">
         {payload.map((entry: any, index: number) => {
           const percentage = ((entry.payload.value / totalCIs) * 100).toFixed(1);
           return (
-            <div key={`legend-${index}`} className="flex items-center gap-2">
-              <div
-                className="w-3 h-3 rounded-full"
-                style={{ backgroundColor: entry.color }}
-              />
-              <span className="text-xs">
-                {entry.value}: {entry.payload.value.toLocaleString()} ({percentage}%)
-              </span>
-            </div>
+            <ChartLegendItem key={`legend-${index}`} color={entry.color}>
+              {entry.value}: {entry.payload.value.toLocaleString()} ({percentage}%)
+            </ChartLegendItem>
           );
         })}
       </div>
@@ -104,7 +82,16 @@ export const TypeDistribution: React.FC = () => {
                   />
                 ))}
               </Pie>
-              <Tooltip content={<CustomTooltip />} />
+              <Tooltip
+                content={
+                  <ChartTooltipContent
+                    heading={(slice) => slice.name}
+                    line={(entry) =>
+                      `${entry.value.toLocaleString()} (${((entry.value / totalCIs) * 100).toFixed(1)}%)`
+                    }
+                  />
+                }
+              />
               <Legend content={renderLegend} />
             </PieChart>
           </ResponsiveContainer>

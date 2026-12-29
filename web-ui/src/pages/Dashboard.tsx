@@ -23,6 +23,7 @@ import { useOrganizationId } from '@/contexts/OrganizationContext';
 import { orgScopedKey } from '@/lib/queryKeys';
 import ciService from '../services/ci.service';
 import CITypeBadge from '../components/ci/CITypeBadge';
+import { ChartTooltipContent, chartLegendProps } from '../components/common/chartText';
 import CIStatusBadge from '../components/ci/CIStatusBadge';
 import { RequirePermission } from '../components/common/RequirePermission';
 import { EstateHub } from '../components/estate/EstateHub';
@@ -138,7 +139,7 @@ const DashboardBreakdown: React.FC = () => {
                   <Cell key={`cell-${index}`} fill={entry.color} />
                 ))}
               </Pie>
-              <RechartsTooltip />
+              <RechartsTooltip content={<ChartTooltipContent />} />
             </PieChart>
           </ResponsiveContainer>
         </Card>
@@ -162,7 +163,7 @@ const DashboardBreakdown: React.FC = () => {
                   <Cell key={`cell-${index}`} fill={entry.color} />
                 ))}
               </Pie>
-              <RechartsTooltip />
+              <RechartsTooltip content={<ChartTooltipContent />} />
             </PieChart>
           </ResponsiveContainer>
         </Card>
@@ -183,8 +184,8 @@ const DashboardBreakdown: React.FC = () => {
                 tick={{ fontSize: 12 }}
               />
               <YAxis tick={{ fontSize: 12 }} />
-              <RechartsTooltip />
-              <Legend />
+              <RechartsTooltip content={<ChartTooltipContent />} />
+              <Legend {...chartLegendProps} />
               <Bar
                 dataKey="count"
                 fill={brand.sky}

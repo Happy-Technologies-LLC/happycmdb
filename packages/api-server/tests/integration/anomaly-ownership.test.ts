@@ -9,7 +9,7 @@ import { randomUUID } from 'crypto';
 import express from 'express';
 import request from 'supertest';
 import { getNeo4jClient, getPostgresClient } from '@cmdb/database';
-import { loadConfig } from '@cmdb/common';
+import { loadConfig, logger } from '@cmdb/common';
 
 const mockUsers = new Map<string, unknown>();
 jest.mock('../../src/auth/neo4j-auth.repository', () => ({
@@ -163,6 +163,7 @@ const withInsertsHeld = async (ciId: string, during: () => Promise<void>) => {
   }
 };
 
+let firstScan: Array<{ ci_id: string }>;
 let firstEvents: string[];
 let legacy: string[];
 let legacyBefore: unknown[];
@@ -240,7 +241,7 @@ beforeAll(async () => {
   legacyBefore = await stored(legacy);
 
   mockEmit.mockClear();
-  await engine.detectAnomalies();
+  firstScan = await engine.detectAnomalies();
   firstEvents = events();
 }, 120_000);
 
@@ -282,6 +283,9 @@ it('stamps every detector row with the organization and incarnation of its CI no
 });
 
 it('stores no anomaly for a CI without a proven organization and incarnation', async () => {
+  // The scan does not report one either: it never reaches the store, whose column types would merely reject some.
+  expect(firstScan.filter(anomaly => unowned.includes(anomaly.ci_id) || anomaly.ci_id.startsWith(`${P}flood-`)))
+    .toEqual([]);
   const found = await sql.query('SELECT ci_id FROM anomalies WHERE ci_id = ANY($1::text[]) OR ci_id LIKE $2',
     [unowned, `${P}flood-%`]);
   expect(found.rows).toEqual([]);
@@ -583,4 +587,59 @@ it('refuses manual detection for every organization', async () => {
     expect((await request(app).post('/api/v1/anomalies/detect').set(auth(org))).status).toBe(403);
   }
   expect(await count()).toBe(before);
+});
+
+it('stores the anomaly of a CI whose name exceeds the column, cut to 500 characters, and of a CI without one', async () => {
+  const long = `${P}a-long`;
+  const nameless = `${P}a-nameless`;
+  // The 500th character lies outside the basic plane: it is kept whole, as the column counts characters.
+  const kept = `${'n'.repeat(499)}\u{1F5A5}`;
+  await cypher(`CREATE (:CI {id:$long, name:$name, ci_type:'server', organization_id:$org, incarnation_id:$first}),
+    (:CI {id:$nameless, ci_type:'server', organization_id:$org, incarnation_id:$second})`,
+  { long, name: `${kept}tail`, nameless, org: A, first: randomUUID(), second: randomUUID() });
+  try {
+    await engine.detectAnomalies();
+
+    expect((await onlyRow(long, 'missing_required_attribute')).ci_name).toBe(kept);
+    expect((await onlyRow(nameless, 'missing_required_attribute')).ci_name).toBeNull();
+  } finally {
+    await cypher('MATCH (ci:CI) WHERE ci.id IN $ids DETACH DELETE ci', { ids: [long, nameless] });
+  }
+});
+
+it('keeps storing other anomalies when one cannot be stored or announced', async () => {
+  await sql.query('DELETE FROM anomalies WHERE ci_id = ANY($1::text[])', [[a.busy, b.cyc1, b.cyc2, b.lonely]]);
+  await sql.query(`CREATE FUNCTION ao_refuse_${RUN}() RETURNS trigger LANGUAGE plpgsql AS
+    $f$ BEGIN RAISE EXCEPTION 'refused by the test'; END $f$`);
+  await sql.query(`CREATE TRIGGER ao_refuse_${RUN} BEFORE INSERT ON anomalies FOR EACH ROW
+    WHEN (NEW.ci_id = '${a.busy}') EXECUTE FUNCTION ao_refuse_${RUN}()`);
+  mockEmit.mockRejectedValueOnce(new Error('broker unavailable'));
+  const logged = jest.spyOn(logger, 'error');
+  try {
+    // Change-frequency anomalies are stored first, so A's refused row precedes every row asserted below.
+    await engine.detectAnomalies();
+  } finally {
+    await sql.query(`DROP TRIGGER ao_refuse_${RUN} ON anomalies`);
+    await sql.query(`DROP FUNCTION ao_refuse_${RUN}()`);
+  }
+
+  expect(logged).toHaveBeenCalledWith('Anomaly could not be stored or announced',
+    expect.objectContaining({ ci_id: a.busy, anomaly_type: 'excessive_changes', error_code: 'P0001' }));
+
+  expect(await rows(a.busy)).toEqual([]);
+  // The first announcement fails; the second cycle row, and the rows stored after it, are unaffected.
+  const cycles = [await onlyRow(b.cyc1, 'circular_dependency'), await onlyRow(b.cyc2, 'circular_dependency')];
+  expect(events().sort()).toEqual(cycles.map(row => row.id).sort());
+  expect((await rows(b.lonely)).map(row => row.anomaly_type).sort())
+    .toEqual(['missing_required_attribute', 'orphaned_ci']);
+});
+
+it('reopens an anomaly although an earlier incarnation of the CI still has an open one of its type', async () => {
+  const key = { ciId: quiet, org: A, type: 'unusual_dependency_count' };
+  const earlier = await plant({ ...key, incarnation: randomUUID() });
+  const current = await plant({ ...key, incarnation: await incarnationOf(quiet), status: 'resolved' });
+  const before = await stored([earlier]);
+
+  expect((await patch(A, current, 'investigating')).status).toBe(200);
+  expect(await stored([earlier])).toEqual(before);
 });

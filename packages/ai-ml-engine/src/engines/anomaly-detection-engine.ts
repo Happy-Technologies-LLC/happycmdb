@@ -22,6 +22,16 @@ import { v4 as uuidv4 } from 'uuid';
 /** Any UUID-shaped organization id, the nil internal organization included (the shape the API accepts in a token). */
 const ORGANIZATION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** `anomalies.ci_name` is VARCHAR(500), counted in code points; a CI name in the graph is unbounded. */
+const CI_NAME_MAX = 500;
+
+function storedCIName(name: string): string {
+  // A node may carry no name. Two UTF-16 units per code point bound the slice that has to be split.
+  return typeof name === 'string' && name.length > CI_NAME_MAX
+    ? Array.from(name.slice(0, 2 * CI_NAME_MAX)).slice(0, CI_NAME_MAX).join('')
+    : name;
+}
+
 /** The owner a CI node carried when an anomaly was detected on it; either part may be missing on the node. */
 type CIOwner = { organization_id: string | null; incarnation_id: string | null };
 type DetectedAnomaly = Anomaly & CIOwner;
@@ -119,13 +129,26 @@ export class AnomalyDetectionEngine {
       ...configurationAnomalies,
     ].filter(isOwned);
 
-    // Store detected anomalies
+    // Store detected anomalies. One that cannot be stored or announced must not cost any other CI, of this or
+    // another organization, its anomaly.
+    let failed = 0;
     for (const anomaly of anomalies) {
-      await this.storeAnomaly(anomaly);
+      try {
+        await this.storeAnomaly(anomaly);
+      } catch (error) {
+        failed += 1;
+        logger.error('Anomaly could not be stored or announced', {
+          ci_id: anomaly.ci_id,
+          anomaly_type: anomaly.anomaly_type,
+          error_class: error instanceof Error ? error.constructor.name : typeof error,
+          error_code: (error as { code?: unknown } | null)?.code,
+        });
+      }
     }
 
     logger.info('Anomaly detection completed', {
       total_anomalies: anomalies.length,
+      failed,
       by_severity: this.groupBySeverity(anomalies),
     });
 
@@ -396,7 +419,7 @@ export class AnomalyDetectionEngine {
     const sameKey = `organization_id = $1::uuid AND ci_id = $2 AND ci_incarnation_id = $3::uuid AND anomaly_type = $4`;
     const current = [
       anomaly.detected_at,
-      anomaly.ci_name,
+      storedCIName(anomaly.ci_name),
       anomaly.severity,
       anomaly.confidence_score,
       anomaly.description,

@@ -4631,6 +4631,14 @@ paths:
             minimum: 1
             maximum: 1000
             default: 100
+        - name: status
+          in: query
+          description: >-
+            Return anomalies of this status, or of every status with `all`. Absent means `detected` and
+            `investigating`. Applied before `limit`.
+          schema:
+            type: string
+            enum: [detected, investigating, confirmed, false_positive, resolved, ignored, all]
       responses:
         '200':
           description: Recent anomalies
@@ -4758,6 +4766,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: >-
+            `investigating` was requested while another anomaly of the same CI and type is already `detected` or
+            `investigating`. Nothing changes. The body is `{success: false, error: 'Conflict'}`.
         '500':
           description: >-
             Unexpected failure. The body is the fixed `{success: false, error: 'Failed to update anomaly
@@ -4767,7 +4779,8 @@ paths:
     post:
       tags: [Anomalies]
       summary: Run anomaly detection
-      description: Refused for all callers until anomaly production can prove tenant and CI-incarnation provenance.
+      description: >-
+        Refused for all callers: there is no tenant-triggered detection. Detection runs only on the server schedule.
       operationId: runAnomalyDetection
       responses:
         '403':
@@ -7226,8 +7239,8 @@ components:
             most severe open incident is priority 3 to 5; `healthy`: no open incident. An incident is open while its
             status is not `resolved`, `closed` or `cancelled`. Incidents of another organization, or with no
             organization, never count. Null (never `healthy`) when the signal is unavailable: the ITIL incident tables
-            do not exist, or the incident read failed. Anomalies and health metrics are not used: they carry no
-            tenant provenance. See services/ci-health.ts.
+            do not exist, or the incident read failed. Anomalies and health metrics are not used. See
+            services/ci-health.ts.
 
     CIInput:
       type: object
@@ -8279,7 +8292,7 @@ components:
           format: date-time
         status:
           type: string
-          enum: [investigating, resolved, false_positive, confirmed, ignored]
+          enum: [detected, investigating, resolved, false_positive, confirmed, ignored]
         resolved_by:
           type: string
         resolved_at:

@@ -14,6 +14,7 @@ import {
 import {
   mockChangeStatistics,
   mockCIs,
+  mockOwner,
   createMockNeo4jSession,
   createMockPgClient,
   createMockEventProducer,
@@ -109,13 +110,13 @@ describe('AnomalyDetectionEngine', () => {
     const relationship = {
       run: jest.fn()
         .mockResolvedValueOnce({ records: [createMockNeo4jRecordLocal({
-          ci_id: 'ci-orphan', ci_name: 'orphan', ci_type: 'server',
+          ...mockOwner, ci_id: 'ci-orphan', ci_name: 'orphan', ci_type: 'server',
         })] })
         .mockResolvedValue({ records: [] }),
       close: jest.fn().mockResolvedValue(undefined),
     };
     const configuration = createMockNeo4jSession([{
-      ci_id: 'ci-misconfigured', ci_name: 'missing hostname', ci_type: 'server',
+      ...mockOwner, ci_id: 'ci-misconfigured', ci_name: 'missing hostname', ci_type: 'server',
     }]);
     mockNeo4jClient.getSession.mockReturnValueOnce(relationship).mockReturnValueOnce(configuration);
     mockPgClient.query.mockResolvedValue({ rows: [] });
@@ -172,7 +173,7 @@ describe('AnomalyDetectionEngine', () => {
 
     it('should skip detection if sample size is too small', async () => {
       mockPgClient.query.mockResolvedValueOnce({
-        rows: [{ ci_id: 'ci-001', change_count: '10', ci_name: 'server-01' }],
+        rows: [{ ...mockOwner, ci_id: 'ci-001', change_count: '10', ci_name: 'server-01' }],
       });
 
       const anomalies = await engine.detectAnomalies();
@@ -192,6 +193,7 @@ describe('AnomalyDetectionEngine', () => {
 
       // Need enough normal data points so the extreme outlier has Z-score > 4 (CRITICAL)
       const normalRows = Array.from({ length: 20 }, (_, i) => ({
+        ...mockOwner,
         ci_id: `ci-${String(i + 1).padStart(3, '0')}`,
         change_count: String(10 + (i % 5)), // 10-14 range
         ci_name: `server-${String(i + 1).padStart(2, '0')}`,
@@ -200,7 +202,7 @@ describe('AnomalyDetectionEngine', () => {
         .mockResolvedValueOnce({
           rows: [
             ...normalRows,
-            { ci_id: 'ci-critical', change_count: '500', ci_name: 'critical-server' },
+            { ...mockOwner, ci_id: 'ci-critical', change_count: '500', ci_name: 'critical-server' },
           ],
         })
         .mockResolvedValue({ rows: [] });
@@ -222,6 +224,7 @@ describe('AnomalyDetectionEngine', () => {
           // First call: orphaned CIs query
           .mockResolvedValueOnce({
             records: [createMockNeo4jRecordLocal({
+              ...mockOwner,
               ci_id: mockCIs.orphanedCI.id,
               ci_name: mockCIs.orphanedCI.name,
               ci_type: 'server',
@@ -264,6 +267,7 @@ describe('AnomalyDetectionEngine', () => {
           // Second call: unusual dependency count query
           .mockResolvedValueOnce({
             records: [createMockNeo4jRecordLocal({
+              ...mockOwner,
               ci_id: 'ci-high-deps',
               ci_name: 'server-with-many-deps',
               dep_count: 75,
@@ -299,9 +303,14 @@ describe('AnomalyDetectionEngine', () => {
           .mockResolvedValueOnce({ records: [] })
           // Second call: unusual dependency count query
           .mockResolvedValueOnce({ records: [] })
-          // Third call: circular dependency query
+          // Third call: organizations that have dependencies
+          .mockResolvedValueOnce({
+            records: [createMockNeo4jRecordLocal({ organization_id: mockOwner.organization_id })],
+          })
+          // Fourth call: that organization's circular dependency query
           .mockResolvedValueOnce({
             records: [createMockNeo4jRecordLocal({
+              ...mockOwner,
               ci_id: 'ci-circular',
               ci_name: 'circular-dependency-server',
               cycle_length: 3,
@@ -343,6 +352,7 @@ describe('AnomalyDetectionEngine', () => {
       // Second session for configuration anomalies
       const configSession = createMockNeo4jSession([
         {
+          ...mockOwner,
           ci_id: 'ci-incomplete',
           ci_name: 'incomplete-server',
           ci_type: 'server',
@@ -406,6 +416,7 @@ describe('AnomalyDetectionEngine', () => {
         run: jest.fn()
           .mockResolvedValueOnce({
             records: [createMockNeo4jRecordLocal({
+              ...mockOwner,
               ci_id: 'ci-low',
               ci_name: 'low-severity-ci',
               ci_type: 'server',
@@ -424,7 +435,11 @@ describe('AnomalyDetectionEngine', () => {
 
       await engine.detectAnomalies();
 
-      // Should not emit event for MEDIUM severity
+      // Stored, but MEDIUM severity is not announced
+      expect(mockPgClient.query).toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO anomalies'),
+        expect.any(Array)
+      );
       expect(mockEventProducer.emit).not.toHaveBeenCalled();
     });
   });

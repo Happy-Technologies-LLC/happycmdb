@@ -8,7 +8,7 @@
 
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { anomaliesApi } from '../../api/anomalies';
+import { anomaliesApi, type AnomalyStatusFilter } from '../../api/anomalies';
 import { Anomaly } from '../../types';
 import {
   Badge,
@@ -27,7 +27,7 @@ import { QueryState } from '@/components/estate/SurfaceState';
 
 export const AnomalyDetectionView: React.FC = () => {
   const [selectedSeverity, setSelectedSeverity] = useState<string>('all');
-  const [selectedStatus, setSelectedStatus] = useState<string>('detected');
+  const [selectedStatus, setSelectedStatus] = useState<AnomalyStatusFilter>('detected');
   const queryClient = useQueryClient();
 
   const {
@@ -36,8 +36,8 @@ export const AnomalyDetectionView: React.FC = () => {
     error: anomaliesError,
     refetch: refetchAnomalies,
   } = useQuery({
-    queryKey: ['anomalies', 'recent'],
-    queryFn: () => anomaliesApi.getRecent(24, 100),
+    queryKey: ['anomalies', 'recent', selectedStatus],
+    queryFn: () => anomaliesApi.getRecent(24, 100, selectedStatus),
     refetchInterval: 30000, // Auto-refresh every 30s
   });
 
@@ -73,11 +73,9 @@ export const AnomalyDetectionView: React.FC = () => {
     }
   };
 
-  const filteredAnomalies = anomalies?.filter((anomaly) => {
-    const severityMatch = selectedSeverity === 'all' || anomaly.severity === selectedSeverity;
-    const statusMatch = selectedStatus === 'all' || anomaly.status === selectedStatus;
-    return severityMatch && statusMatch;
-  });
+  const filteredAnomalies = anomalies?.filter(
+    (anomaly) => selectedSeverity === 'all' || anomaly.severity === selectedSeverity,
+  );
 
   return (
     <div className="space-y-6">
@@ -136,7 +134,7 @@ export const AnomalyDetectionView: React.FC = () => {
           </div>
           <div className="flex gap-2 flex-wrap items-center" role="group" aria-label="Status">
             <span className="text-sm font-medium">Status:</span>
-            {['all', 'detected', 'investigating', 'resolved', 'false_positive'].map((status) => (
+            {(['all', 'detected', 'investigating', 'resolved', 'false_positive'] as const).map((status) => (
               <Button
                 key={status}
                 onClick={() => setSelectedStatus(status)}

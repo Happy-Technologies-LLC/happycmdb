@@ -63,9 +63,7 @@ it('returns 403 before any store access for tenantless REST analytics', async ()
   expect((await request(app).get('/api/v1/analytics/dashboard').set(bearer('invalid'))).status).toBe(403);
 });
 
-it('refuses unproven health readers for own organization through real HTTP and GraphQL execution', async () => {
-  const rest = await request(app).get('/api/v1/analytics/health-metrics/analytics-own').set(bearer('own'));
-  expect(rest.status).toBe(403);
+it('refuses unproven GraphQL health readers for every caller through real execution', async () => {
   const query = '{ analytics { getCIHealthMetrics(ciId:"analytics-own", startTime:"2026-01-01", endTime:"2026-01-02") { _avgCpu } } }';
   const graphql = await request(app).post('/graphql').set(bearer('own')).send({ query });
   expect(graphql.body.errors?.[0].extensions.code).toBe('FORBIDDEN');

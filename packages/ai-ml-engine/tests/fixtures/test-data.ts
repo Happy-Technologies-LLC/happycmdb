@@ -56,42 +56,48 @@ export const mockCIs = {
   },
 };
 
+/** The owner a CI node carries; the engine stores no anomaly without both parts. */
+export const mockOwner = {
+  organization_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  incarnation_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+};
+
 // Mock Change Statistics (for anomaly detection)
 // Note: We need enough normal data points so the outlier has a Z-score > 2
 // and confidence (abs(z) * 30) >= min_confidence_score (default 70).
 export const mockChangeStatistics = {
   normal: [
-    { ci_id: 'ci-001', change_count: '10', ci_name: 'server-01' },
-    { ci_id: 'ci-002', change_count: '12', ci_name: 'server-02' },
-    { ci_id: 'ci-003', change_count: '8', ci_name: 'server-03' },
-    { ci_id: 'ci-004', change_count: '15', ci_name: 'server-04' },
-    { ci_id: 'ci-005', change_count: '11', ci_name: 'server-05' },
-    { ci_id: 'ci-006', change_count: '9', ci_name: 'server-06' },
-    { ci_id: 'ci-007', change_count: '13', ci_name: 'server-07' },
-    { ci_id: 'ci-008', change_count: '10', ci_name: 'server-08' },
+    { ...mockOwner, ci_id: 'ci-001', change_count: '10', ci_name: 'server-01' },
+    { ...mockOwner, ci_id: 'ci-002', change_count: '12', ci_name: 'server-02' },
+    { ...mockOwner, ci_id: 'ci-003', change_count: '8', ci_name: 'server-03' },
+    { ...mockOwner, ci_id: 'ci-004', change_count: '15', ci_name: 'server-04' },
+    { ...mockOwner, ci_id: 'ci-005', change_count: '11', ci_name: 'server-05' },
+    { ...mockOwner, ci_id: 'ci-006', change_count: '9', ci_name: 'server-06' },
+    { ...mockOwner, ci_id: 'ci-007', change_count: '13', ci_name: 'server-07' },
+    { ...mockOwner, ci_id: 'ci-008', change_count: '10', ci_name: 'server-08' },
   ],
   withAnomalies: [
-    { ci_id: 'ci-001', change_count: '10', ci_name: 'server-01' },
-    { ci_id: 'ci-002', change_count: '12', ci_name: 'server-02' },
-    { ci_id: 'ci-003', change_count: '8', ci_name: 'server-03' },
-    { ci_id: 'ci-004', change_count: '15', ci_name: 'server-04' },
-    { ci_id: 'ci-005', change_count: '11', ci_name: 'server-05' },
-    { ci_id: 'ci-006', change_count: '9', ci_name: 'server-06' },
-    { ci_id: 'ci-007', change_count: '13', ci_name: 'server-07' },
-    { ci_id: 'ci-008', change_count: '10', ci_name: 'server-08' },
-    { ci_id: 'ci-009', change_count: '11', ci_name: 'server-09' },
-    { ci_id: 'ci-010', change_count: '12', ci_name: 'server-10' },
-    { ci_id: 'ci-011', change_count: '10', ci_name: 'server-11' },
-    { ci_id: 'ci-012', change_count: '9', ci_name: 'server-12' },
-    { ci_id: 'ci-013', change_count: '14', ci_name: 'server-13' },
-    { ci_id: 'ci-014', change_count: '10', ci_name: 'server-14' },
-    { ci_id: 'ci-015', change_count: '11', ci_name: 'server-15' },
-    { ci_id: 'ci-016', change_count: '13', ci_name: 'server-16' },
-    { ci_id: 'ci-017', change_count: '10', ci_name: 'server-17' },
-    { ci_id: 'ci-018', change_count: '12', ci_name: 'server-18' },
-    { ci_id: 'ci-019', change_count: '11', ci_name: 'server-19' },
-    { ci_id: 'ci-020', change_count: '10', ci_name: 'server-20' },
-    { ci_id: 'ci-anomaly-001', change_count: '500', ci_name: 'unstable-server' }, // Anomaly!
+    { ...mockOwner, ci_id: 'ci-001', change_count: '10', ci_name: 'server-01' },
+    { ...mockOwner, ci_id: 'ci-002', change_count: '12', ci_name: 'server-02' },
+    { ...mockOwner, ci_id: 'ci-003', change_count: '8', ci_name: 'server-03' },
+    { ...mockOwner, ci_id: 'ci-004', change_count: '15', ci_name: 'server-04' },
+    { ...mockOwner, ci_id: 'ci-005', change_count: '11', ci_name: 'server-05' },
+    { ...mockOwner, ci_id: 'ci-006', change_count: '9', ci_name: 'server-06' },
+    { ...mockOwner, ci_id: 'ci-007', change_count: '13', ci_name: 'server-07' },
+    { ...mockOwner, ci_id: 'ci-008', change_count: '10', ci_name: 'server-08' },
+    { ...mockOwner, ci_id: 'ci-009', change_count: '11', ci_name: 'server-09' },
+    { ...mockOwner, ci_id: 'ci-010', change_count: '12', ci_name: 'server-10' },
+    { ...mockOwner, ci_id: 'ci-011', change_count: '10', ci_name: 'server-11' },
+    { ...mockOwner, ci_id: 'ci-012', change_count: '9', ci_name: 'server-12' },
+    { ...mockOwner, ci_id: 'ci-013', change_count: '14', ci_name: 'server-13' },
+    { ...mockOwner, ci_id: 'ci-014', change_count: '10', ci_name: 'server-14' },
+    { ...mockOwner, ci_id: 'ci-015', change_count: '11', ci_name: 'server-15' },
+    { ...mockOwner, ci_id: 'ci-016', change_count: '13', ci_name: 'server-16' },
+    { ...mockOwner, ci_id: 'ci-017', change_count: '10', ci_name: 'server-17' },
+    { ...mockOwner, ci_id: 'ci-018', change_count: '12', ci_name: 'server-18' },
+    { ...mockOwner, ci_id: 'ci-019', change_count: '11', ci_name: 'server-19' },
+    { ...mockOwner, ci_id: 'ci-020', change_count: '10', ci_name: 'server-20' },
+    { ...mockOwner, ci_id: 'ci-anomaly-001', change_count: '500', ci_name: 'unstable-server' }, // Anomaly!
   ],
 };
 
@@ -304,12 +310,17 @@ export const createMockNeo4jSession = (mockResults: any[] = []) => ({
 });
 
 // Mock PostgreSQL Query Results
-export const createMockPgClient = (mockResults: any[] = []) => ({
-  query: jest.fn().mockResolvedValue({
+/** `transaction` hands its callback the same `query`, so statements inside it are recorded with the others. */
+export const createMockPgClient = (mockResults: any[] = []) => {
+  const query = jest.fn().mockResolvedValue({
     rows: mockResults,
     rowCount: mockResults.length,
-  }),
-});
+  });
+  return {
+    query,
+    transaction: jest.fn(async (work: (client: { query: typeof query }) => Promise<unknown>) => work({ query })),
+  };
+};
 
 // Mock Event Producer
 export const createMockEventProducer = () => ({

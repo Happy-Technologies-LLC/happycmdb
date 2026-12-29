@@ -88,7 +88,9 @@ Identifies unusual relationship patterns in the CI dependency graph:
 **Detection Criteria**:
 - Orphaned CIs: No incoming/outgoing relationships for 7+ days
 - High dependency count: More than 50 outgoing relationships
-- Circular dependencies: Cypher query detecting cycles of length 2-5
+- Circular dependencies: Cypher query detecting cycles of length 2-5 among one organization's CIs, at most 20 CIs per organization and scan
+
+The cycle search walks every dependency path, so it runs once per organization with a 5-second limit. An organization whose graph cannot be searched in that time gets no new or refreshed cycle anomaly from that scan; the failure is logged with the organization id. A detector that fails is logged and the others still store their results.
 
 #### 3. Configuration Anomalies
 
@@ -217,10 +219,10 @@ console.log(`Detected ${detectedAnomalies.length} anomalies`);
 
 ### Event Integration
 
-High-severity anomalies (CRITICAL and HIGH) automatically emit Kafka events:
+Each scan records the CI's organization and incarnation on the anomaly and keeps one open (`detected` or `investigating`) row per CI and type. A Kafka event is emitted when a new anomaly is stored as CRITICAL or HIGH, and when an open one rises to HIGH or CRITICAL; a repeat scan at the same or a lower severity emits none. A resolved anomaly that is still detected opens a new row; `false_positive` suppresses that type for that CI incarnation. A CI name is cut to 500 characters on the anomaly. An anomaly that cannot be stored or announced is logged and the scan continues with the others; a failed event is not sent again.
 
 ```typescript
-// Event emitted for CRITICAL/HIGH anomalies
+// Event emitted for a new CRITICAL/HIGH anomaly, or an open one that rises to HIGH or CRITICAL
 {
   "event_type": "anomaly_detected",
   "source": "anomaly-detection-engine",

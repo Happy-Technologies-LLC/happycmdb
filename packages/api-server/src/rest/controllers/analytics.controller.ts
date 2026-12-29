@@ -3,7 +3,7 @@
 
 import { Request, Response } from 'express';
 import { getPostgresClient, getNeo4jClient } from '@cmdb/database';
-import { logger, CIAnalyticsLimitError } from '@cmdb/common';
+import { logger, ciIncarnationId, CIAnalyticsLimitError } from '@cmdb/common';
 import { requestOrganizationId } from '../../middleware/auth.middleware';
 import { executeBoundedAnalysis } from '../../middleware/analysis-admission';
 import { AnalyticsService, DependencyDepthLimitError } from '../../services/analytics.service';
@@ -528,11 +528,42 @@ export class AnalyticsController {
    * Get historical health signals for a specific CI, derived from its recorded anomalies
    * (default last 7 days, max 90 days)
    * GET /analytics/health-metrics/:ciId
+   *
+   * Answers only rows of the caller's organization and the CI's current incarnation, the newest 1000 of the range,
+   * oldest first. An anomaly carries no CPU, memory or disk figure.
    */
-  async getHealthMetrics(_req: Request, res: Response): Promise<void> {
-    // anomalies has only ci_id, no tenant or incarnation provenance. A graph
-    // ownership check cannot attribute rows after an ID is reused.
-    res.status(403).json({ success: false, error: 'Forbidden' });
+  async getHealthMetrics(req: Request, res: Response): Promise<void> {
+    const range = this.resolveDateRange(req.query.start_date, req.query.end_date, 7, 90);
+    if ('error' in range) {
+      res.status(400).json({ success: false, error: 'Bad Request', message: range.error });
+      return;
+    }
+
+    try {
+      const ciId = req.params['ciId'] ?? '';
+      const organizationId = requestOrganizationId(req);
+      const incarnationId = ciIncarnationId(await this.neo4jClient.getCI(ciId, organizationId));
+      if (incarnationId === null) {
+        await assertNoCIGap(organizationId, ciId);
+        res.status(404).json({ success: false, error: 'Not Found', message: 'CI not found' });
+        return;
+      }
+      const result = await readSingleCI(organizationId, ciId, () => this.postgresClient.query(
+        `SELECT detected_at AS timestamp, status FROM anomalies
+         WHERE ci_id = $1 AND organization_id = $2 AND ci_incarnation_id = $3::uuid
+           AND detected_at >= $4 AND detected_at <= $5
+         ORDER BY detected_at DESC, id LIMIT 1000`,
+        [ciId, organizationId, incarnationId, range.startDate.toISOString(), range.endDate.toISOString()]
+      ));
+      res.json({ success: true, data: result.rows.reverse() });
+    } catch (error) {
+      if (error instanceof CIGapError) {
+        res.status(409).json(CI_GAP_RESPONSE);
+        return;
+      }
+      logger.error('Error getting health metrics', error);
+      res.status(500).json({ success: false, error: 'Failed to retrieve health metrics' });
+    }
   }
 
   /**

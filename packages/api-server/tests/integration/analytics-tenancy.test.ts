@@ -317,10 +317,20 @@ it('retains event-proven fresh history and fences reused IDs, NULL provenance an
   expect((await graphql('b')).body.data.analytics.getChangeHistory).toEqual([{ _changeType: 'NEW' }]);
 });
 
-it('refuses health readers for every organization while source rows have no incarnation provenance', async () => {
-  for (const user of ['a', 'b'] as const) {
-    expect((await rest(user, '/health-metrics/analytics-a')).status).toBe(403);
-    const result = await gql(user, '{ analytics { getCIHealthMetrics(ciId:"analytics-a", startTime:"2026-01-01", endTime:"2026-01-02") { _avgCpu } } }');
-    expect(result.body.errors?.[0].extensions.code).toBe('FORBIDDEN');
+it('answers REST health metrics only for an owned CI incarnation and keeps GraphQL health readers refused', async () => {
+  await cypher("CREATE (:CI {id:'analytics-health', name:'health', type:'server', organization_id:$org, incarnation_id:randomUUID()})", { org: A });
+  try {
+    const own = await rest('a', '/health-metrics/analytics-health');
+    expect(own.status).toBe(200);
+    expect(own.body.data).toEqual([]);
+    expect((await rest('b', '/health-metrics/analytics-health')).status).toBe(404);
+    // Without an incarnation no recorded row is attributable to the CI.
+    expect((await rest('a', '/health-metrics/analytics-a')).status).toBe(404);
+    for (const user of ['a', 'b'] as const) {
+      const result = await gql(user, '{ analytics { getCIHealthMetrics(ciId:"analytics-a", startTime:"2026-01-01", endTime:"2026-01-02") { _avgCpu } } }');
+      expect(result.body.errors?.[0].extensions.code).toBe('FORBIDDEN');
+    }
+  } finally {
+    await cypher("MATCH (ci:CI {id:'analytics-health'}) DETACH DELETE ci");
   }
 });

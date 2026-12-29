@@ -371,8 +371,8 @@ class AnalyticsService {
   }
 
   /**
-   * Get health metrics for a specific CI. A side read: the server refuses this endpoint (403) to every caller, so the
-   * page-level forbidden banner must not claim the whole analytics page is denied; the panel reports its own failure.
+   * Get health signals for a specific CI. A side read: a failure (for example a CI that is not found) is the panel's
+   * own to report, so it must not raise the page-level forbidden banner.
    */
   async getHealthMetrics(ciId: string, params?: DateRangeParams): Promise<HealthMetric[]> {
     const response = await apiClient.get<AnalyticsApiResponse<HealthMetricApiResponse[]>>(

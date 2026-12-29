@@ -3,7 +3,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { AxiosError, type AxiosAdapter } from 'axios';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import { apiClient } from '@/services/api';
 import { ForbiddenHost } from '@/components/layout/ForbiddenHost';
@@ -15,7 +15,7 @@ afterEach(() => {
   cleanup();
 });
 
-describe('HealthMetrics when the server refuses the health read to everyone (403)', () => {
+describe('HealthMetrics when the server refuses the health read (403)', () => {
   it('reports the failure in its own panel and leaves the page-level access-denied banner down', async () => {
     const adapter: AxiosAdapter = (config) =>
       Promise.reject(
@@ -64,5 +64,44 @@ describe('HealthMetrics date range', () => {
 
     expect(params.at(-1)).toEqual(expect.objectContaining({ start_date: range.startDate, end_date: range.endDate }));
     expect(screen.queryByRole('button', { name: 'Last 30 Days' })).toBeNull();
+  });
+});
+
+describe('HealthMetrics recorded detections', () => {
+  it('lists each recorded detection with its time and status, without a resource figure', async () => {
+    apiClient.defaults.adapter = async (config) => ({
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config,
+      data: {
+        success: true,
+        data: [
+          { timestamp: '2026-11-18T09:05:00', status: 'false_positive' },
+          { timestamp: '2026-11-19T14:30:00', status: 'detected' },
+        ],
+      },
+    });
+
+    render(
+      <BrowserRouter>
+        <HealthMetrics />
+      </BrowserRouter>,
+    );
+    await act(async () => {
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'server-001' } });
+    });
+
+    const table = await screen.findByRole('table', { name: 'Anomaly detections for this CI' });
+    const cells = within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent));
+    expect(cells).toEqual([
+      ['11/18 9:05', 'false positive'],
+      ['11/19 14:30', 'detected'],
+    ]);
+    expect(screen.getByText('2 anomaly detections')).toBeInTheDocument();
+    expect(screen.queryByText(/data points/)).toBeNull();
   });
 });

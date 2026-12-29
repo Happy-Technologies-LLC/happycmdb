@@ -15,11 +15,13 @@ interface ApiResponse<T> {
   _message?: string;
 }
 
+export type AnomalyStatusFilter = Anomaly['status'] | 'all';
+
 export const anomaliesApi = {
-  // Get recent anomalies
-  getRecent: async (hours = 24, limit = 100): Promise<Anomaly[]> => {
+  // Get recent anomalies of one status or `all`; without a status the server answers detected and investigating
+  getRecent: async (hours = 24, limit = 100, status?: AnomalyStatusFilter): Promise<Anomaly[]> => {
     const response = await apiClient.get<ApiResponse<Anomaly[]>>('/anomalies/recent', {
-      params: { hours, limit },
+      params: { hours, limit, status },
     });
     return response.data;
   },

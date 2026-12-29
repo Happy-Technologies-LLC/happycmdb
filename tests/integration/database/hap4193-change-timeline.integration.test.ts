@@ -144,7 +144,11 @@ it('returns ascending days of CI create, update and delete rows only, within the
   expect(tooLong.status).toBe(400);
 });
 
-it('refuses a second in-flight read by the same principal with 429 and answers 503 once the query passes 10 seconds', async () => {
+it('keeps the work bounds: an eleventh read in a minute or a second in-flight read is 429, a query past 10 seconds is 503', async () => {
+  const busy = principal();
+  for (let read = 0; read < 10; read++) expect((await api(busy).get('/analytics/change-timeline')).status).toBe(200);
+  expect((await api(busy).get('/analytics/change-timeline')).status).toBe(429);
+
   const a = principal();
   const blocker = await sql.pool.connect();
   try {

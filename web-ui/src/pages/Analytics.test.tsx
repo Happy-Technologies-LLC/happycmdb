@@ -7,6 +7,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { apiClient } from '@/services/api';
+import { analyticsService } from '@/services/analytics.service';
 import { ForbiddenHost } from '@/components/layout/ForbiddenHost';
 import { Analytics } from './Analytics';
 
@@ -57,6 +58,7 @@ beforeEach(() => {
 afterEach(() => {
   apiClient.defaults.adapter = original;
   vi.useRealTimers();
+  vi.restoreAllMocks();
   cleanup();
 });
 
@@ -88,8 +90,8 @@ describe('Analytics page date range', () => {
     await waitFor(() => expect(callsTo('/analytics/change-timeline')).toHaveLength(1));
     expect(callsTo('/analytics/change-timeline')[0]?.params).toEqual({});
 
-    // The page-level selector is the first one in the DOM; the panel carries its own below it.
-    await user.click(screen.getAllByRole('button', { name: 'Last 30 Days' })[0]!);
+    // The page-level selector is the only one: the panel has none of its own.
+    await user.click(screen.getByRole('button', { name: 'Last 30 Days' }));
     const range = {
       start_date: new Date(2026, 9, 20, 12).toISOString(),
       end_date: new Date(2026, 10, 19, 12).toISOString(),
@@ -100,6 +102,62 @@ describe('Analytics page date range', () => {
     await user.click(screen.getByRole('tab', { name: 'Discovery' }));
     await waitFor(() => expect(callsTo('/analytics/discovery-stats').length).toBeGreaterThan(1));
     expect(callsTo('/analytics/discovery-stats').at(-1)?.params).toEqual(range);
+  });
+
+  it('offers the range only on the views that send it, and keeps the chosen range across the others', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 19, 12));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Total CIs');
+    const selectors = () => screen.queryAllByRole('button', { name: 'Last 30 Days' });
+    const open = (name: string) => user.click(screen.getByRole('tab', { name }));
+
+    expect(selectors()).toHaveLength(0);
+    await open('Changes');
+    expect(selectors()).toHaveLength(1);
+    await user.click(selectors()[0]!);
+    for (const name of ['Connections', 'Relationships', 'Inventory']) {
+      await open(name);
+      expect(selectors(), name).toHaveLength(0);
+    }
+    await open('Health');
+    expect(selectors()).toHaveLength(1);
+
+    const before = callsTo('/analytics/change-timeline').length;
+    await open('Changes');
+    await waitFor(() => expect(callsTo('/analytics/change-timeline').length).toBeGreaterThan(before));
+    expect(callsTo('/analytics/change-timeline').at(-1)?.params).toEqual({
+      start_date: new Date(2026, 9, 20, 12).toISOString(),
+      end_date: new Date(2026, 10, 19, 12).toISOString(),
+    });
+  });
+});
+
+describe('Analytics discovery export', () => {
+  it('exports the provider rows of the discovery view as CSV', async () => {
+    const providers = [{ discovery_provider: 'aws', count: 3 }, { discovery_provider: 'nmap', count: 1 }];
+    routes['/analytics/discovery-stats'] = () => ({ data: { success: true, data: { ...discovery.data, by_provider: providers } } });
+    const exported = vi.spyOn(analyticsService, 'exportToCSV').mockResolvedValue(undefined);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-19T12:00:00.000Z'));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByRole('tab', { name: 'Discovery' }));
+    await screen.findByText('Discovered CIs');
+
+    await user.click(screen.getByRole('button', { name: /export/i }));
+    await user.click(screen.getByRole('menuitem', { name: /csv/i }));
+
+    expect(exported).toHaveBeenCalledExactlyOnceWith(providers, 'discovery_by_provider_2026-11-19.csv');
+  });
+
+  it('disables the export while the discovery view has no provider rows', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByRole('tab', { name: 'Discovery' }));
+    await screen.findByText('Discovered CIs');
+    expect(screen.getByRole('button', { name: /export/i })).toBeDisabled();
   });
 });
 

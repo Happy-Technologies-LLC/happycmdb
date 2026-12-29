@@ -43,3 +43,26 @@ describe('HealthMetrics when the server refuses the health read to everyone (403
     expect(screen.queryByText('Access denied.')).toBeNull();
   });
 });
+
+describe('HealthMetrics date range', () => {
+  it('reads the page date range and offers no selector of its own', async () => {
+    const params: unknown[] = [];
+    apiClient.defaults.adapter = async (config) => {
+      params.push(config.params);
+      return { status: 200, statusText: 'OK', data: { success: true, data: [] }, headers: {}, config };
+    };
+    const range = { startDate: '2026-10-20T12:00:00.000Z', endDate: '2026-11-19T12:00:00.000Z' };
+
+    render(
+      <BrowserRouter>
+        <HealthMetrics dateRange={range} />
+      </BrowserRouter>,
+    );
+    await act(async () => {
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'server-001' } });
+    });
+
+    expect(params.at(-1)).toEqual(expect.objectContaining({ start_date: range.startDate, end_date: range.endDate }));
+    expect(screen.queryByRole('button', { name: 'Last 30 Days' })).toBeNull();
+  });
+});

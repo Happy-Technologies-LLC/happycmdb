@@ -6,7 +6,7 @@
  * Timeline chart showing CI changes over time
  */
 
-import React, { useState } from 'react';
+import React from 'react';
 import {
   LineChart,
   Line,
@@ -18,7 +18,6 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 import { useChangeTimeline } from '../../hooks/useAnalytics';
-import { DateRangeSelector } from './DateRangeSelector';
 import { ExportButton } from './ExportButton';
 import { AnalyticsPanel } from './MetricCard';
 import { DateRangeParams } from '../../services/analytics.service';
@@ -28,14 +27,8 @@ export interface ChangeTimelineProps {
   dateRange?: DateRangeParams;
 }
 
-export const ChangeTimeline: React.FC<ChangeTimelineProps> = ({ dateRange: externalDateRange }) => {
-  const [dateRange, setDateRange] = useState<DateRangeParams>({
-    startDate: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-    endDate: new Date().toISOString(),
-  });
-
-  const effectiveDateRange = externalDateRange || dateRange;
-  const { data, loading, error, refetch } = useChangeTimeline(effectiveDateRange);
+export const ChangeTimeline: React.FC<ChangeTimelineProps> = ({ dateRange }) => {
+  const { data, loading, error, refetch } = useChangeTimeline(dateRange);
 
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr);
@@ -82,7 +75,6 @@ export const ChangeTimeline: React.FC<ChangeTimelineProps> = ({ dateRange: exter
   return (
     <AnalyticsPanel
       title="Change Timeline"
-      toolbar={<DateRangeSelector onChange={setDateRange} />}
       loading={loading}
       error={error}
       onRetry={refetch}

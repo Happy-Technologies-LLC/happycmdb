@@ -287,6 +287,15 @@ beforeAll(async () => {
     if (!definition) throw new Error(`Missing S1 journal table ${name}`);
     await db.exec(definition[0]);
   }
+  // HAP-4193: the change timeline reads audit_log (001 table and enums, 028 organization column).
+  for (const type of ['audit_action', 'audit_entity_type', 'audit_actor_type']) {
+    const definition = ddl.match(new RegExp(`CREATE TYPE ${type} AS ENUM \\([\\s\\S]*?\\n\\);`));
+    if (!definition) throw new Error(`Missing production type: ${type}`);
+    await db.exec(definition[0]);
+  }
+  const auditColumn = provenance.match(/ALTER TABLE audit_log ADD COLUMN[^;]*;/);
+  if (!auditColumn) throw new Error('Missing audit_log org column');
+  await db.exec(`${table('audit_log')} ${auditColumn[0]}`);
   await db.exec(`INSERT INTO cmdb.dim_ci (ci_id, ci_name, ci_type, ci_status, organization_id) VALUES
     ('ci-a', 'A', 'server', 'active', '${A}'), ('ci-b', 'B', 'server', 'active', '${B}');`);
   await db.exec(`INSERT INTO ci_change_history (ci_id, change_type, change_source, metadata, ci_incarnation_id, organization_id) VALUES
@@ -304,6 +313,7 @@ afterEach(async () => {
   await db.rows("DELETE FROM impact_analyses WHERE source_ci_id = 'ci-fresh'");
   await db.rows("DELETE FROM ci_criticality_scores WHERE ci_id = 'ci-fresh'");
   await db.rows("DELETE FROM ci_change_history WHERE ci_id = 'ci-fresh'");
+  await db.rows("DELETE FROM audit_log WHERE entity_id = 'ci-fresh'");
 });
 
 it('scopes ITIL CI lists, audit metrics and CI detail/write paths across two tenants', async () => {
@@ -527,9 +537,13 @@ it('fences legacy SQL derivatives across a deleted and re-created CI ID, but rea
   expect(analyticsHistory.status).toBe(200);
   expect(analyticsHistory.body.data.map((row: { change_type: string }) => row.change_type))
     .toEqual(['updated', 'FRESH_B']);
+  // Counted from audit_log: B's four rows; A's delete on the same CI id and an org-less row are not B's.
+  await db.rows(`INSERT INTO audit_log (entity_type, entity_id, action, actor, organization_id) VALUES
+    ('CI', $1, 'CREATE', 'b', $2), ('CI', $1, 'UPDATE', 'b', $2), ('CI', $1, 'UPDATE', 'b', $2),
+    ('CI', $1, 'DELETE', 'b', $2), ('CI', $1, 'DELETE', 'a', $3), ('CI', $1, 'CREATE', 'legacy', NULL)`, [id, B, A]);
   const timeline = await get('/api/v1/analytics/change-timeline');
   expect(timeline.status).toBe(200);
-  expect(timeline.body.data).toMatchObject([{ updated: 1 }]);
+  expect(timeline.body.data).toMatchObject([{ created: 1, updated: 2, deleted: 1 }]);
   const gqlApp = express();
   const { server } = await createGraphQLServer(gqlApp);
   try {
@@ -592,10 +606,6 @@ it('rejects oversized tenant analytics without serializing all graph CIs into SQ
   for (const id of ids) nodes.set(id, { id, name: id, organization_id: B, incarnation_id: B_INC });
   try {
     const beforeSQL = sqlCount;
-    const timeline = await request(app).get('/api/v1/analytics/change-timeline').set(auth('bb'));
-    expect(timeline.status).toBe(503);
-    expect(timeline.body.error).toBe('Analytics resource limit exceeded');
-    expect(sqlCount).toBe(beforeSQL);
     const gqlApp = express();
     const { server } = await createGraphQLServer(gqlApp);
     try {

@@ -19,7 +19,6 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 import { useHealthMetrics } from '../../hooks/useAnalytics';
-import { DateRangeSelector } from './DateRangeSelector';
 import { ExportButton } from './ExportButton';
 import { AnalyticsPanel } from './MetricCard';
 import { DateRangeParams } from '../../services/analytics.service';
@@ -29,15 +28,9 @@ export interface HealthMetricsProps {
   dateRange?: DateRangeParams;
 }
 
-export const HealthMetrics: React.FC<HealthMetricsProps> = ({ dateRange: externalDateRange }) => {
+export const HealthMetrics: React.FC<HealthMetricsProps> = ({ dateRange }) => {
   const [ciId, setCiId] = useState<string>('');
-  const [dateRange, setDateRange] = useState<DateRangeParams>({
-    startDate: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-    endDate: new Date().toISOString(),
-  });
-
-  const effectiveDateRange = externalDateRange || dateRange;
-  const { data, loading, error, refetch } = useHealthMetrics(ciId || null, effectiveDateRange);
+  const { data, loading, error, refetch } = useHealthMetrics(ciId || null, dateRange);
 
   const formatTimestamp = (timestamp: string) => {
     const date = new Date(timestamp);
@@ -137,18 +130,15 @@ export const HealthMetrics: React.FC<HealthMetricsProps> = ({ dateRange: externa
     <AnalyticsPanel
       title="CI Health Metrics"
       toolbar={
-        <>
-          <Input
-            id="ci-id"
-            label="CI ID"
-            size="sm"
-            containerClassName="mb-4"
-            value={ciId}
-            onChange={(e) => setCiId(e.target.value)}
-            placeholder="Enter CI ID (e.g., server-001)"
-          />
-          <DateRangeSelector onChange={setDateRange} />
-        </>
+        <Input
+          id="ci-id"
+          label="CI ID"
+          size="sm"
+          containerClassName="mb-4"
+          value={ciId}
+          onChange={(e) => setCiId(e.target.value)}
+          placeholder="Enter CI ID (e.g., server-001)"
+        />
       }
       loading={Boolean(ciId) && loading}
       error={ciId ? error : null}

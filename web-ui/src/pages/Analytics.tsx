@@ -27,6 +27,9 @@ const TABS = [
 
 type TabValue = (typeof TABS)[number]['value'];
 
+/** The views that send the page's date range; the others always show current figures. */
+const RANGE_TABS: readonly TabValue[] = ['changes', 'health', 'discovery'];
+
 export const Analytics: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabValue>('inventory');
   const [dateRange, setDateRange] = useState<{
@@ -45,7 +48,12 @@ export const Analytics: React.FC = () => {
         eyebrow="Analytics"
         title="Analytics & Reporting"
         lede="Comprehensive insights into your CMDB configuration items"
-        actions={<DateRangeSelector onChange={handleDateRangeChange} />}
+        // Hidden, never unmounted, on the other views, so the chosen range survives a tab switch.
+        actions={
+          <div hidden={!RANGE_TABS.includes(activeTab)}>
+            <DateRangeSelector onChange={handleDateRangeChange} />
+          </div>
+        }
       />
 
       <Tabs

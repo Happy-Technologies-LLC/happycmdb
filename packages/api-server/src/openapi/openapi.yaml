@@ -4494,7 +4494,7 @@ paths:
         Newest-first feed of `ci_change_history` rows of the caller's organization recorded in the last hour (`1h`,
         default) or day (`24h`), for the estate hub's "Live changes". A row is returned only when its organization
         stamp is the caller's AND its CI still exists in the caller's organization at the incarnation the row was
-        recorded against (the `/analytics/change-timeline` fence): changes of a deleted or replaced CI are absent.
+        recorded against: changes of a deleted or replaced CI are absent.
         `total` counts every qualifying row in the window, not only the page. `ci_name` and `ci_type` are read from
         the caller's organization's graph and are `null` when the CI has none. Poll only: there is no push channel.
         An unknown `window` or out-of-range `limit` is a 400, not clamped. Shares the `analytics` admission scope.
@@ -6427,7 +6427,7 @@ paths:
     get:
       tags: [Health]
       summary: Authenticated component health
-      description: Returns per-service status and latency. Probes are single-flight and cached for five seconds, including failed dependencies. A two-second probe timeout reports down; at most one physical probe per dependency remains outstanding. Components without a bounded probe (PostgreSQL, Discovery Engine, ETL Processor) report unknown, never healthy, and add no I/O.
+      description: Returns per-service status and latency. Probes are single-flight and cached for five seconds, including failed dependencies. A two-second probe timeout reports down; at most one physical probe per dependency remains outstanding. Neo4j, Redis and PostgreSQL (`SELECT 1`) are probed. Components without a bounded probe (Discovery Engine, ETL Processor) report unknown, never healthy, and add no I/O.
       operationId: serviceHealth
       security:
         - BearerAuth: []
@@ -6454,7 +6454,7 @@ paths:
                       description: Probe completion time; for unknown rows, the time the snapshot was assessed.
                     response_time_ms:
                       type: number
-                      description: Present only when a probe measured the latency (healthy Neo4j or Redis); never on down or unknown.
+                      description: Present only when a probe measured the latency (healthy Neo4j, Redis or PostgreSQL); never on down or unknown.
         '401':
           description: Authentication required; no service probes run.
 

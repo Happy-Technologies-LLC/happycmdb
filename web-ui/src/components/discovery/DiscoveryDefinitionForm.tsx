@@ -27,7 +27,7 @@ import { AgentSelector } from './AgentSelector';
 import { useCredentials } from '../../hooks/useCredentials';
 import { CronBuilder } from '../ui/cron-builder';
 import { credentialService } from '../../services/credential.service';
-import { FieldMappingBuilder, type FieldMapping } from '../connectors/FieldMappingBuilder';
+import { FieldMappingBuilder, type FieldMapping, type FieldMappingBuilderHandle } from '../connectors/FieldMappingBuilder';
 
 interface DiscoveryDefinitionFormProps {
   definition?: DiscoveryDefinition;
@@ -94,6 +94,7 @@ export const DiscoveryDefinitionForm: React.FC<DiscoveryDefinitionFormProps> = (
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const configFormRef = React.useRef<DiscoveryConfigFormRef>(null);
+  const mappingBuilderRef = React.useRef<FieldMappingBuilderHandle>(null);
 
   const unsupported = provider === 'active-directory' || provider === 'snmp';
   const sshCredentials = credentials.filter(
@@ -126,7 +127,10 @@ export const DiscoveryDefinitionForm: React.FC<DiscoveryDefinitionFormProps> = (
       newErrors.agent = 'Choose an agent for agent-based discovery';
     }
 
-    if (filledMappings.some((mapping) => !mapping.source_field || !mapping.target_field)) {
+    const unaddedNameRow = mappingBuilderRef.current?.openCustomNameRow();
+    if (unaddedNameRow) {
+      newErrors.mappings = `Add or cancel the custom field name in mapping #${unaddedNameRow} before saving`;
+    } else if (filledMappings.some((mapping) => !mapping.source_field || !mapping.target_field)) {
       newErrors.mappings = 'Each field mapping needs both a source field and a target field';
     } else if (new Set(filledMappings.map((mapping) => mapping.target_field)).size < filledMappings.length) {
       newErrors.mappings = 'Two field mappings have the same target field';
@@ -372,6 +376,7 @@ export const DiscoveryDefinitionForm: React.FC<DiscoveryDefinitionFormProps> = (
           {sectionHint('Map discovered fields to standard CI properties or custom metadata fields')}
         </div>
         <FieldMappingBuilder
+          ref={mappingBuilderRef}
           connectorType={provider}
           mappings={mappings}
           onChange={setMappings}

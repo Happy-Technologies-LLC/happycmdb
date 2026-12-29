@@ -25,6 +25,16 @@ interface Schedule {
   dayOfMonth: string;
 }
 
+// The five shapes the controls build; any other stored expression is summarized as itself.
+const EXPRESSIBLE = /^(\* \* \* \* \*|\d+ (\* \* \* \*|\d+ (\* \* (\*|[0-6])|\d+ \* \*)))$/;
+
+/** What is still to be filled in before the controls make an expression. */
+function missingPart({ frequency, time, dayOfMonth }: Schedule): string | undefined {
+  if (frequency !== 'minute' && time === '') return 'Choose a time';
+  if (frequency === 'monthly' && dayOfMonth === '') return 'Choose a day of the month';
+  return undefined;
+}
+
 /** What the controls show for a stored expression; one they cannot express leaves the defaults. */
 function parseCron(value: string): Schedule {
   const defaults: Schedule = { frequency: 'daily', time: '09:00', dayOfWeek: '1', dayOfMonth: '1' };
@@ -61,14 +71,19 @@ export const CronBuilder: React.FC<CronBuilderProps> = ({ value = '0 9 * * *', o
   const [schedule, setSchedule] = useState(() => parseCron(value));
   const { frequency, time, dayOfWeek, dayOfMonth } = schedule;
 
-  // HAP-4186: `onChange` runs only from the controls, so showing a stored expression never rewrites it.
+  // HAP-4186: `onChange` runs only from the controls, so showing a stored expression never rewrites it,
+  // and only once they make a whole expression.
   const change = (patch: Partial<Schedule>) => {
     const next = { ...schedule, ...patch };
     setSchedule(next);
-    onChange(buildCron(next));
+    if (!missingPart(next)) onChange(buildCron(next));
   };
 
   const getDescription = () => {
+    const missing = missingPart(schedule);
+    if (missing) return missing;
+    if (!EXPRESSIBLE.test(value)) return value;
+
     const [hours, minutes] = time.split(':');
     const timeStr = `${hours}:${minutes}`;
     const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -110,9 +125,12 @@ export const CronBuilder: React.FC<CronBuilderProps> = ({ value = '0 9 * * *', o
       {frequency !== 'minute' && (
         <div className="space-y-2">
           <Label htmlFor="time">At what time?</Label>
+          {/* `required` makes a form refuse a cleared control. Only a cleared one: a control also shows
+              blank for a stored value it cannot hold, and that expression must still save untouched. */}
           <Input
             id="time"
             type="time"
+            required={time === ''}
             value={time}
             onChange={(e) => change({ time: e.target.value })}
           />
@@ -147,6 +165,7 @@ export const CronBuilder: React.FC<CronBuilderProps> = ({ value = '0 9 * * *', o
             type="number"
             min="1"
             max="31"
+            required={dayOfMonth === ''}
             value={dayOfMonth}
             onChange={(e) => change({ dayOfMonth: e.target.value })}
           />

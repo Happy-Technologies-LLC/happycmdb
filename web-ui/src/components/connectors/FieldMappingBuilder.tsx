@@ -6,7 +6,7 @@
  * Visual interface for creating source-to-target field mappings with transformations
  */
 
-import React, { useState } from 'react';
+import React, { forwardRef, useImperativeHandle, useState } from 'react';
 import {
   Badge,
   Button,
@@ -43,6 +43,11 @@ interface FieldMappingBuilderProps {
   onChange: (mappings: FieldMapping[]) => void;
   /** HAP-4186: offer source and target only, for a caller that stores nothing else (discovery definitions). */
   sourceTargetOnly?: boolean;
+}
+
+export interface FieldMappingBuilderHandle {
+  /** Number of the first row whose typed custom target name is neither added nor cancelled. */
+  openCustomNameRow: () => number | undefined;
 }
 
 // Standard HappyCMDB CI fields (NOT stored in metadata)
@@ -82,15 +87,22 @@ const COMMON_METADATA_FIELDS = [
   { value: 'uptime_seconds', label: 'Uptime (Seconds)', category: 'Monitoring' },
 ];
 
-export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
+export const FieldMappingBuilder = forwardRef<FieldMappingBuilderHandle, FieldMappingBuilderProps>(({
   connectorType,
   mappings,
   onChange,
   sourceTargetOnly = false,
-}) => {
+}, ref) => {
   const [editingMapping, setEditingMapping] = useState<string | null>(null);
-  const [customFieldName, setCustomFieldName] = useState<string>('');
-  const [showCustomFieldInput, setShowCustomFieldInput] = useState<string | null>(null);
+  // Custom target names still being typed, by row id: each row keeps its own until Add or Cancel.
+  const [customNames, setCustomNames] = useState<Record<string, string>>({});
+
+  useImperativeHandle(ref, () => ({
+    openCustomNameRow: () => {
+      const index = mappings.findIndex((m) => customNames[m.id] !== undefined);
+      return index < 0 ? undefined : index + 1;
+    },
+  }));
 
   const addMapping = () => {
     const newMapping: FieldMapping = {
@@ -114,15 +126,19 @@ export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
     onChange(mappings.filter((m) => m.id !== id));
   };
 
-  const closeCustomField = () => {
-    setCustomFieldName('');
-    setShowCustomFieldInput(null);
+  const closeCustomField = (id: string) => {
+    setCustomNames((open) => {
+      const next = { ...open };
+      delete next[id];
+      return next;
+    });
   };
 
   const commitCustomField = (id: string) => {
-    if (!customFieldName.trim()) return;
-    updateMapping(id, { target_field: customFieldName.trim() });
-    closeCustomField();
+    const name = customNames[id]?.trim();
+    if (!name) return;
+    updateMapping(id, { target_field: name });
+    closeCustomField(id);
   };
 
   const getTransformationIcon = (type?: string) => {
@@ -181,6 +197,8 @@ export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
               mapping.target_field !== 'custom' &&
               !STANDARD_CI_FIELDS.some((f) => f.value === mapping.target_field) &&
               !COMMON_METADATA_FIELDS.some((f) => f.value === mapping.target_field);
+            const customName = customNames[mapping.id];
+            const namingCustom = customName !== undefined;
 
             return (
               <Card
@@ -230,26 +248,27 @@ export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
 
                       {/* Target Field */}
                       <div className="flex flex-col gap-2">
-                        <Label
-                          htmlFor={showCustomFieldInput === mapping.id ? customTargetId : targetId}
-                        >
+                        <Label htmlFor={namingCustom ? customTargetId : targetId}>
                           Target Field
                         </Label>
-                        {showCustomFieldInput === mapping.id ? (
+                        {namingCustom ? (
                           <div className="flex gap-2">
                             <Input
                               id={customTargetId}
                               containerClassName="flex-1"
                               placeholder="Enter custom field name (e.g., cpu_cores, patch_level)"
-                              value={customFieldName}
-                              onChange={(e) => setCustomFieldName(e.target.value)}
+                              value={customName}
+                              onChange={(e) => {
+                                const typed = e.target.value;
+                                setCustomNames((open) => ({ ...open, [mapping.id]: typed }));
+                              }}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter') {
                                   e.preventDefault();
                                   commitCustomField(mapping.id);
                                 } else if (e.key === 'Escape') {
                                   e.preventDefault();
-                                  closeCustomField();
+                                  closeCustomField(mapping.id);
                                 }
                               }}
                               autoFocus
@@ -257,7 +276,7 @@ export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
                             <Button type="button" size="sm" onClick={() => commitCustomField(mapping.id)}>
                               Add
                             </Button>
-                            <Button type="button" size="sm" variant="secondary" onClick={closeCustomField}>
+                            <Button type="button" size="sm" variant="secondary" onClick={() => closeCustomField(mapping.id)}>
                               Cancel
                             </Button>
                           </div>
@@ -268,8 +287,7 @@ export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
                             onChange={(e) => {
                               const value = e.target.value;
                               if (value === 'custom') {
-                                setShowCustomFieldInput(mapping.id);
-                                setCustomFieldName('');
+                                setCustomNames((open) => ({ ...open, [mapping.id]: '' }));
                               } else {
                                 updateMapping(mapping.id, { target_field: value });
                               }
@@ -527,4 +545,6 @@ export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
       </Card>
     </div>
   );
-};
+});
+
+FieldMappingBuilder.displayName = 'FieldMappingBuilder';

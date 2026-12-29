@@ -144,6 +144,51 @@ describe('field mappings', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('blocks the save and names the row while a custom target name is neither added nor cancelled', async () => {
+    const user = renderForm(definition({ field_mappings: { name: 'Name', hostname: 'Host' } }));
+    const openRow = (source: string) => user.click(screen.getByText(source, { selector: 'span' }));
+    const nameCustomTarget = async (name: string) => {
+      await user.selectOptions(screen.getByLabelText('Target Field'), 'custom');
+      await user.type(screen.getByLabelText('Target Field'), name);
+    };
+
+    await openRow('Name');
+    await nameCustomTarget('rack');
+    await save(user);
+    expect(screen.getByText('Add or cancel the custom field name in mapping #1 before saving')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    // Neither closing the row nor naming a custom target on another one forgets the typed name.
+    await user.click(button('Done'));
+    await openRow('Host');
+    await nameCustomTarget('shelf');
+    await user.click(button('Add'));
+    await save(user);
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await user.click(button('Done'));
+    await openRow('Name');
+    expect(screen.getByLabelText('Target Field')).toHaveValue('rack');
+    await user.click(button('Add'));
+    await save(user);
+    expect(submitted().field_mappings).toEqual({ rack: 'Name', shelf: 'Host' });
+  });
+
+  it.each([
+    ['cancelled', 'Cancel', { name: 'Name' }],
+    ['deleted with its row', 'Delete mapping', {}],
+  ])('saves once the open custom target name is %s', async (_how, control, expected) => {
+    const user = renderForm(definition({ field_mappings: { name: 'Name' } }));
+
+    await user.click(screen.getByText('Name', { selector: 'span' }));
+    await user.selectOptions(screen.getByLabelText('Target Field'), 'custom');
+    // The builder's Cancel comes before the form's own in the page.
+    await user.click(screen.getAllByRole('button', { name: control })[0]);
+    await save(user);
+
+    expect(submitted().field_mappings).toEqual(expected);
+  });
+
   it('submits saved mappings unchanged, and an empty map once every row is removed', async () => {
     const stored = { name: 'Name', ip_address: 'PrivateIpAddress' };
     const user = renderForm(definition({ field_mappings: stored }));
@@ -238,6 +283,51 @@ describe('schedule and description', () => {
     await save(user);
 
     expect(submitted().schedule).toEqual({ enabled: true, cronExpression });
+  });
+
+  it.each([
+    ['30 * * * *', 'At what time?', 'Choose a time'],
+    ['0 2 * * *', 'At what time?', 'Choose a time'],
+    ['0 2 5 * *', 'On which day of the month?', 'Choose a day of the month'],
+  ])('blocks the save of %s while the control "%s" is cleared', async (cronExpression, control, prompt) => {
+    const user = renderForm(definition({ schedule: { enabled: true, cronExpression } }));
+    const toggle = () => user.click(screen.getByRole('switch', { name: 'Enable Schedule' }));
+
+    await user.clear(screen.getByLabelText(control));
+    expect(screen.getByText(prompt)).toBeInTheDocument();
+    await save(user);
+    expect(formSubmitted).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    // Off and on rebuilds the controls from the expression the form holds: still the last whole one.
+    await toggle();
+    await toggle();
+    await save(user);
+    expect(submitted().schedule).toEqual({ enabled: true, cronExpression });
+  });
+
+  it.each(['0 0 2 * * *', '0 0 1 1 *', '*/15 1-5 * * 1-5', '0 9 * * 7', '* 5 * * *', '0 9 1 * 1'])(
+    'summarizes %s, which the controls cannot express, as stored, and saves it untouched',
+    async (cronExpression) => {
+      const user = renderForm(definition({ schedule: { enabled: true, cronExpression } }));
+
+      expect(screen.getByText(cronExpression)).toBeInTheDocument();
+      await save(user);
+      expect(submitted().schedule).toEqual({ enabled: true, cronExpression });
+    },
+  );
+
+  it.each([
+    ['* * * * *', 'Every minute'],
+    ['30 * * * *', 'Every hour at 30 minutes past'],
+    ['0 2 * * *', 'Every day at 02:00'],
+    ['30 4 * * 3', 'Every Wednesday at 04:30'],
+    ['00 09 5 * *', 'Day 5 of every month at 09:00'],
+  ])('summarizes %s in words', (cronExpression, summary) => {
+    renderForm(definition({ schedule: { enabled: true, cronExpression } }));
+
+    // The frequency select names "Every minute" too, in a span.
+    expect(screen.getByText(summary, { selector: 'div' })).toBeInTheDocument();
   });
 
   it('submits a disabled schedule with no cron once it is turned off', async () => {

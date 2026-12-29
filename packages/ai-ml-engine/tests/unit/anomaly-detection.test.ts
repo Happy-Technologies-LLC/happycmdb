@@ -303,7 +303,11 @@ describe('AnomalyDetectionEngine', () => {
           .mockResolvedValueOnce({ records: [] })
           // Second call: unusual dependency count query
           .mockResolvedValueOnce({ records: [] })
-          // Third call: circular dependency query
+          // Third call: organizations that have dependencies
+          .mockResolvedValueOnce({
+            records: [createMockNeo4jRecordLocal({ organization_id: mockOwner.organization_id })],
+          })
+          // Fourth call: that organization's circular dependency query
           .mockResolvedValueOnce({
             records: [createMockNeo4jRecordLocal({
               ...mockOwner,

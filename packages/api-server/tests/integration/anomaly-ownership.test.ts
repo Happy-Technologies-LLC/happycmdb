@@ -643,3 +643,70 @@ it('reopens an anomaly although an earlier incarnation of the CI still has an op
   expect((await patch(A, current, 'investigating')).status).toBe(200);
   expect(await stored([earlier])).toEqual(before);
 });
+
+it('keeps the cycle anomalies of other organizations when one organization\'s cycle search times out', async () => {
+  // Sorts before every random organization id, so this organization is searched first.
+  const dense = `00000000-0000-4000-8000-${RUN}0000`;
+  // Acyclic, so LIMIT never ends the search early, with more paths than any server walks within the time limit.
+  // No CI reaches the dependency-count threshold.
+  const nodes = Array.from({ length: 120 }, (_, i) => ({
+    id: `${P}dense${i}`, organization_id: dense, incarnation_id: randomUUID(),
+  }));
+  const pairs = nodes.flatMap((from, i) => nodes.slice(i + 1, i + 51).map(to => [from.id, to.id]));
+  await cypher('UNWIND $nodes AS node CREATE (ci:CI) SET ci = node', { nodes });
+  const logged = jest.spyOn(logger, 'error');
+  try {
+    await cypher(
+      'UNWIND $pairs AS pair MATCH (from:CI {id: pair[0]}), (to:CI {id: pair[1]}) CREATE (from)-[:DEPENDS_ON]->(to)',
+      { pairs });
+    const cycles = [a.cyc1, a.cyc2, b.cyc1, b.cyc2];
+    await sql.query('DELETE FROM anomalies WHERE ci_id = ANY($1::text[])', [cycles]);
+
+    await engine.detectAnomalies();
+
+    for (const ciId of cycles) await onlyRow(ciId, 'circular_dependency');
+    expect(logged).toHaveBeenCalledWith('Anomaly detector failed', expect.objectContaining({
+      anomaly_type: 'circular_dependency', organization_id: dense,
+      error_code: expect.stringContaining('TransactionTimedOut'),
+    }));
+  } finally {
+    await cypher('MATCH (ci:CI {organization_id: $dense}) DETACH DELETE ci', { dense });
+  }
+}, 30_000);
+
+it('loses only the results of the detector whose graph query fails, whichever query it is', async () => {
+  const owned = [...detected(a), ...detected(b)];
+  /** One scan from an empty table in which the graph query number `failAt` is rejected. */
+  const scanFailing = async (failAt: number) => {
+    await sql.query('DELETE FROM anomalies WHERE ci_id = ANY($1::text[]) AND organization_id IS NOT NULL', [owned]);
+    const open = graph.getSession.bind(graph);
+    let queries = 0;
+    const faulty = jest.spyOn(graph, 'getSession').mockImplementation((...args) => {
+      const session = open(...args);
+      const run = session.run.bind(session);
+      session.run = ((...query: Parameters<typeof run>) =>
+        queries++ === failAt ? Promise.reject(new Error('refused by the test')) : run(...query)) as typeof run;
+      return session;
+    });
+    try {
+      await engine.detectAnomalies();
+    } finally {
+      faulty.mockRestore();
+    }
+    return { queries, found: (await rows(...owned)).map(label).sort() };
+  };
+  const typeOf = (entry: string) => entry.split(' ')[1]!;
+
+  const control = await scanFailing(-1);
+  const lostTypes = new Set<string>();
+  for (let failAt = 0; failAt < control.queries; failAt++) {
+    const { found } = await scanFailing(failAt);
+    const lost = control.found.filter(entry => !found.includes(entry));
+    expect(found).toEqual(control.found.filter(entry => !lost.includes(entry)));
+    expect(new Set(lost.map(typeOf)).size).toBeLessThanOrEqual(1);
+    lost.forEach(entry => lostTypes.add(typeOf(entry)));
+  }
+  // Every detector had a query fail, so none of the above held only because the fault reached no detector.
+  expect([...lostTypes].sort()).toEqual([...new Set(control.found.map(typeOf))].sort());
+  expect(lostTypes.size).toBe(5);
+});

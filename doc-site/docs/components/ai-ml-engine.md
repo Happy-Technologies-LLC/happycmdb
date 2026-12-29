@@ -88,7 +88,9 @@ Identifies unusual relationship patterns in the CI dependency graph:
 **Detection Criteria**:
 - Orphaned CIs: No incoming/outgoing relationships for 7+ days
 - High dependency count: More than 50 outgoing relationships
-- Circular dependencies: Cypher query detecting cycles of length 2-5
+- Circular dependencies: Cypher query detecting cycles of length 2-5 among one organization's CIs, at most 20 CIs per organization and scan
+
+The cycle search walks every dependency path, so it runs once per organization with a 5-second limit. An organization whose graph cannot be searched in that time gets no new or refreshed cycle anomaly from that scan; the failure is logged with the organization id. A detector that fails is logged and the others still store their results.
 
 #### 3. Configuration Anomalies
 

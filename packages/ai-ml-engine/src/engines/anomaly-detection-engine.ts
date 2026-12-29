@@ -25,6 +25,11 @@ const ORGANIZATION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 /** `anomalies.ci_name` is VARCHAR(500), counted in code points; a CI name in the graph is unbounded. */
 const CI_NAME_MAX = 500;
 
+/** Server-side limit of one organization's cycle search, whose cost grows with its dependency paths, not with LIMIT. */
+const CYCLE_QUERY_TIMEOUT_MS = 5000;
+
+type GraphSession = ReturnType<ReturnType<typeof getNeo4jClient>['getSession']>;
+
 function storedCIName(name: string): string {
   // A node may carry no name. Two UTF-16 units per code point bound the slice that has to be split.
   return typeof name === 'string' && name.length > CI_NAME_MAX
@@ -47,6 +52,28 @@ function ownerOf(record: { get(key: string): unknown }): CIOwner {
 function isOwned(anomaly: DetectedAnomaly): anomaly is OwnedAnomaly {
   return typeof anomaly.organization_id === 'string' && ORGANIZATION_ID_RE.test(anomaly.organization_id)
     && ciIncarnationId(anomaly.incarnation_id) !== null;
+}
+
+/** What the log keeps of an error: its class and code, never its text. */
+function errorFields(error: unknown): { error_class: string; error_code: unknown } {
+  return {
+    error_class: error instanceof Error ? error.constructor.name : typeof error,
+    error_code: (error as { code?: unknown } | null)?.code,
+  };
+}
+
+/** A search that fails is logged and has no results; it must not cost any other search its results. */
+async function isolated(
+  anomalyType: AnomalyType, search: () => Promise<DetectedAnomaly[]>, organizationId?: string
+): Promise<DetectedAnomaly[]> {
+  try {
+    return await search();
+  } catch (error) {
+    logger.error('Anomaly detector failed', {
+      anomaly_type: anomalyType, organization_id: organizationId, ...errorFields(error),
+    });
+    return [];
+  }
 }
 
 const SEVERITY_RANK: Record<AnomalySeverity, number> = {
@@ -117,10 +144,12 @@ export class AnomalyDetectionEngine {
 
     logger.info('Starting anomaly detection scan');
 
-    // Detect different types of anomalies
-    const changeFrequencyAnomalies = await this.detectChangeFrequencyAnomalies();
+    // Detect different types of anomalies, each detector on its own
+    const changeFrequencyAnomalies = await isolated(
+      AnomalyType.EXCESSIVE_CHANGES, () => this.detectChangeFrequencyAnomalies());
     const relationshipAnomalies = await this.detectRelationshipAnomalies();
-    const configurationAnomalies = await this.detectConfigurationAnomalies();
+    const configurationAnomalies = await isolated(
+      AnomalyType.MISSING_REQUIRED_ATTRIBUTE, () => this.detectConfigurationAnomalies());
 
     // An anomaly no tenant can be proven to own is never stored.
     const anomalies = [
@@ -140,8 +169,7 @@ export class AnomalyDetectionEngine {
         logger.error('Anomaly could not be stored or announced', {
           ci_id: anomaly.ci_id,
           anomaly_type: anomaly.anomaly_type,
-          error_class: error instanceof Error ? error.constructor.name : typeof error,
-          error_code: (error as { code?: unknown } | null)?.code,
+          ...errorFields(error),
         });
       }
     }
@@ -249,93 +277,121 @@ export class AnomalyDetectionEngine {
   }
 
   /**
-   * Detect relationship anomalies (orphaned CIs, unusual dependency counts)
+   * Detect relationship anomalies (orphaned CIs, unusual dependency counts, circular dependencies)
    */
   private async detectRelationshipAnomalies(): Promise<DetectedAnomaly[]> {
-    const anomalies: DetectedAnomaly[] = [];
     const session = this.neo4jClient.getSession();
 
     try {
-      // Detect orphaned CIs (no incoming or outgoing relationships)
-      const orphanedResult = await session.run(
-        `MATCH (ci:CI)
-         WHERE ci.organization_id IS NOT NULL AND ci.incarnation_id IS NOT NULL
-         AND NOT (ci)-[]-()
-         AND ci.created_at < datetime() - duration({days: 7})
-         RETURN ci.id as ci_id, ci.name as ci_name, ci.ci_type as ci_type,
-                ci.organization_id as organization_id, ci.incarnation_id as incarnation_id
-         LIMIT 100`
-      );
+      return [
+        ...await isolated(AnomalyType.ORPHANED_CI, () => this.detectOrphanedCIs(session)),
+        ...await isolated(AnomalyType.UNUSUAL_DEPENDENCY_COUNT, () => this.detectUnusualDependencyCounts(session)),
+        ...await isolated(AnomalyType.CIRCULAR_DEPENDENCY, () => this.detectCircularDependencies(session)),
+      ];
+    } finally {
+      await session.close();
+    }
+  }
 
-      for (const record of orphanedResult.records) {
-        anomalies.push({
-          id: uuidv4(),
-          ...ownerOf(record),
-          ci_id: record.get('ci_id'),
-          ci_name: record.get('ci_name'),
-          anomaly_type: AnomalyType.ORPHANED_CI,
-          severity: AnomalySeverity.MEDIUM,
-          confidence_score: 95,
-          detected_at: new Date(),
-          description: `CI has no relationships (potentially stale or misconfigured)`,
-          metrics: {},
-          context: {
-            ci_type: record.get('ci_type'),
-          },
-          status: AnomalyStatus.DETECTED,
-        });
-      }
+  /** CIs with no incoming or outgoing relationships */
+  private async detectOrphanedCIs(session: GraphSession): Promise<DetectedAnomaly[]> {
+    const orphanedResult = await session.run(
+      `MATCH (ci:CI)
+       WHERE ci.organization_id IS NOT NULL AND ci.incarnation_id IS NOT NULL
+       AND NOT (ci)-[]-()
+       AND ci.created_at < datetime() - duration({days: 7})
+       RETURN ci.id as ci_id, ci.name as ci_name, ci.ci_type as ci_type,
+              ci.organization_id as organization_id, ci.incarnation_id as incarnation_id
+       LIMIT 100`
+    );
 
-      // Detect unusual dependency counts, counting only the CI's own organization
-      const dependencyResult = await session.run(
-        `MATCH (ci:CI)
-         WHERE ci.organization_id IS NOT NULL AND ci.incarnation_id IS NOT NULL
-         MATCH (ci)-[r]->(target:CI)
-         WHERE target.organization_id = ci.organization_id
-         WITH ci, COUNT(r) as dep_count
-         WHERE dep_count > 50
-         RETURN ci.id as ci_id, ci.name as ci_name, dep_count,
-                ci.organization_id as organization_id, ci.incarnation_id as incarnation_id
-         LIMIT 50`
-      );
+    return orphanedResult.records.map(record => ({
+      id: uuidv4(),
+      ...ownerOf(record),
+      ci_id: record.get('ci_id'),
+      ci_name: record.get('ci_name'),
+      anomaly_type: AnomalyType.ORPHANED_CI,
+      severity: AnomalySeverity.MEDIUM,
+      confidence_score: 95,
+      detected_at: new Date(),
+      description: `CI has no relationships (potentially stale or misconfigured)`,
+      metrics: {},
+      context: {
+        ci_type: record.get('ci_type'),
+      },
+      status: AnomalyStatus.DETECTED,
+    }));
+  }
 
-      for (const record of dependencyResult.records) {
-        const depCount = record.get('dep_count').toNumber();
+  /** Unusual dependency counts, counting only the CI's own organization */
+  private async detectUnusualDependencyCounts(session: GraphSession): Promise<DetectedAnomaly[]> {
+    const dependencyResult = await session.run(
+      `MATCH (ci:CI)
+       WHERE ci.organization_id IS NOT NULL AND ci.incarnation_id IS NOT NULL
+       MATCH (ci)-[r]->(target:CI)
+       WHERE target.organization_id = ci.organization_id
+       WITH ci, COUNT(r) as dep_count
+       WHERE dep_count > 50
+       RETURN ci.id as ci_id, ci.name as ci_name, dep_count,
+              ci.organization_id as organization_id, ci.incarnation_id as incarnation_id
+       LIMIT 50`
+    );
 
-        anomalies.push({
-          id: uuidv4(),
-          ...ownerOf(record),
-          ci_id: record.get('ci_id'),
-          ci_name: record.get('ci_name'),
-          anomaly_type: AnomalyType.UNUSUAL_DEPENDENCY_COUNT,
-          severity: AnomalySeverity.LOW,
-          confidence_score: 70,
-          detected_at: new Date(),
-          description: `CI has unusually high dependency count (${depCount})`,
-          metrics: {
-            actual_value: depCount,
-            threshold_exceeded: 50,
-          },
-          context: {
-            dependency_count: depCount,
-          },
-          status: AnomalyStatus.DETECTED,
-        });
-      }
+    return dependencyResult.records.map(record => {
+      const depCount = record.get('dep_count').toNumber();
 
-      // Detect circular dependencies among one organization's CIs
-      const circularResult = await session.run(
-        `MATCH path = (ci:CI)-[*2..5]->(ci)
-         WHERE ci.organization_id IS NOT NULL AND ci.incarnation_id IS NOT NULL
-         AND ALL(r IN relationships(path) WHERE type(r) = 'DEPENDS_ON')
-         AND ALL(n IN nodes(path) WHERE n:CI AND n.organization_id = ci.organization_id)
-         RETURN ci.id as ci_id, ci.name as ci_name, length(path) as cycle_length,
-                ci.organization_id as organization_id, ci.incarnation_id as incarnation_id
-         LIMIT 20`
-      );
+      return {
+        id: uuidv4(),
+        ...ownerOf(record),
+        ci_id: record.get('ci_id'),
+        ci_name: record.get('ci_name'),
+        anomaly_type: AnomalyType.UNUSUAL_DEPENDENCY_COUNT,
+        severity: AnomalySeverity.LOW,
+        confidence_score: 70,
+        detected_at: new Date(),
+        description: `CI has unusually high dependency count (${depCount})`,
+        metrics: {
+          actual_value: depCount,
+          threshold_exceeded: 50,
+        },
+        context: {
+          dependency_count: depCount,
+        },
+        status: AnomalyStatus.DETECTED,
+      };
+    });
+  }
 
-      for (const record of circularResult.records) {
-        anomalies.push({
+  /**
+   * Circular dependencies among one organization's CIs. The search walks every path up to the cycle length, so it
+   * runs once per organization under its own time limit: a graph too dense to search costs only that organization its
+   * cycle anomalies of this scan.
+   */
+  private async detectCircularDependencies(session: GraphSession): Promise<DetectedAnomaly[]> {
+    const organizations = await session.run(
+      `MATCH (ci:CI)-[:DEPENDS_ON]->(:CI)
+       WHERE ci.organization_id IS NOT NULL
+       RETURN DISTINCT ci.organization_id as organization_id
+       ORDER BY organization_id`
+    );
+    const anomalies: DetectedAnomaly[] = [];
+
+    for (const organization of organizations.records) {
+      const organizationId = organization.get('organization_id') as string;
+      anomalies.push(...await isolated(AnomalyType.CIRCULAR_DEPENDENCY, async () => {
+        const circularResult = await session.run(
+          `MATCH path = (ci:CI)-[*2..5]->(ci)
+           WHERE ci.organization_id = $organizationId AND ci.incarnation_id IS NOT NULL
+           AND ALL(r IN relationships(path) WHERE type(r) = 'DEPENDS_ON')
+           AND ALL(n IN nodes(path) WHERE n:CI AND n.organization_id = ci.organization_id)
+           RETURN ci.id as ci_id, ci.name as ci_name, length(path) as cycle_length,
+                  ci.organization_id as organization_id, ci.incarnation_id as incarnation_id
+           LIMIT 20`,
+          { organizationId },
+          { timeout: CYCLE_QUERY_TIMEOUT_MS }
+        );
+
+        return circularResult.records.map(record => ({
           id: uuidv4(),
           ...ownerOf(record),
           ci_id: record.get('ci_id'),
@@ -350,10 +406,8 @@ export class AnomalyDetectionEngine {
           },
           context: {},
           status: AnomalyStatus.DETECTED,
-        });
-      }
-    } finally {
-      await session.close();
+        }));
+      }, organizationId));
     }
 
     return anomalies;

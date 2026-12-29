@@ -100,7 +100,10 @@ export const ChangeTimeline: React.FC<ChangeTimelineProps> = ({ dateRange }) => 
               />
               <YAxis tick={{ fontSize: 12 }} />
               <Tooltip content={<CustomTooltip />} />
-              <Legend />
+              {/* Recharts draws legend text in the series color, too faint on the card; the icon keeps that color. */}
+              <Legend
+                formatter={(value) => <span className="text-[var(--hh-text-primary)]">{value}</span>}
+              />
               <Line
                 type="monotone"
                 dataKey="Created"

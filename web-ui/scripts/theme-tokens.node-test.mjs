@@ -163,6 +163,16 @@ describe('built web-ui theme tokens', () => {
     }
   });
 
+  it('gives primary text at least 4.5:1 on the card surface in the light and dark themes', () => {
+    for (const theme of ['light', 'dark']) {
+      // The analytics panels are design-system Cards, whose background is --hh-surface-fill.
+      const text = computed(themed[theme], '--hh-text-primary');
+      const card = computed(themed[theme], '--hh-surface-fill');
+      const ratio = contrast(text, card);
+      assert.ok(ratio >= 4.5, `${theme}: ${text} on ${card} is ${ratio.toFixed(2)}:1`);
+    }
+  });
+
   it('gives light accent text at least 4.5:1 on white and on the page background', () => {
     const page = computed(themed.light, '--hh-bg-page');
     assert.equal(computed(themed.light, '--warm-bg'), page);

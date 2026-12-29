@@ -3363,6 +3363,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Credential not found, or agent not found (unknown, ownerless and other organizations' agent_id answer alike)
 
   /discovery/definitions/{id}:
     get:
@@ -3410,6 +3412,8 @@ paths:
                   type: string
                 description:
                   type: string
+                  maxLength: 1000
+                  description: An empty string clears the description
                 provider:
                   $ref: '#/components/schemas/DiscoveryProvider'
                 method:
@@ -3419,10 +3423,15 @@ paths:
                   format: uuid
                 agent_id:
                   type: string
+                  description: An agent of the caller's organization; an agentless definition stores none
                 config:
                   type: object
+                field_mappings:
+                  $ref: '#/components/schemas/DiscoveryFieldMappings'
                 schedule:
                   type: string
+                  nullable: true
+                  description: Cron expression; null clears the stored one, omitted leaves it unchanged
                 is_active:
                   type: boolean
                 tags:
@@ -3436,10 +3445,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DiscoveryDefinition'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
-          $ref: '#/components/responses/NotFound'
+          description: Definition, credential or agent not found (unknown, ownerless and other organizations' agent_id answer alike)
 
     delete:
       tags: [Discovery]
@@ -3681,8 +3692,9 @@ paths:
                   type: array
                   items:
                     type: string
-                    pattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$'
-                  example: ["10.0.0.0/24"]
+                    pattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?$'
+                    description: A bare IPv4 address or an IPv4 CIDR range
+                  example: ["8.8.8.8", "93.184.216.0/24"]
                 provider:
                   $ref: '#/components/schemas/DiscoveryProvider'
       responses:
@@ -7883,11 +7895,20 @@ components:
           format: uuid
         agent_id:
           type: string
+          nullable: true
+          description: The definition's discovery agent; null when agentless
         config:
           type: object
           additionalProperties: true
+        field_mappings:
+          type: object
+          nullable: true
+          additionalProperties:
+            type: string
+          description: Source field by target CI field; null when never saved. Stored, not applied by discovery runs.
         schedule:
           type: string
+          nullable: true
           description: Cron expression
           example: "0 */6 * * *"
         is_active:
@@ -7919,8 +7940,11 @@ components:
           format: uuid
         agent_id:
           type: string
+          description: Required when method is agent; an agent of the caller's organization
         config:
           type: object
+        field_mappings:
+          $ref: '#/components/schemas/DiscoveryFieldMappings'
         schedule:
           type: string
         is_active:
@@ -7929,6 +7953,17 @@ components:
           type: array
           items:
             type: string
+
+    DiscoveryFieldMappings:
+      type: object
+      maxProperties: 100
+      additionalProperties:
+        type: string
+        minLength: 1
+        maxLength: 255
+      description: >-
+        Source field by target CI field, at most 100 entries; every key and value is 1 to 255 characters.
+        Stored, not applied by discovery runs.
 
     DiscoveryProvider:
       type: string

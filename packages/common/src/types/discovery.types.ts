@@ -158,8 +158,8 @@ export interface DiscoveryDefinitionInput {
   config: SafeDiscoveryScanConfig;
   /** Field mappings from source fields to target CI fields (standard or metadata) */
   field_mappings?: Record<string, string>;
-  /** Cron expression for scheduled execution (optional) */
-  schedule?: string;
+  /** Cron expression for scheduled execution (optional); on update, null clears the stored one */
+  schedule?: string | null;
   /** Whether this definition is active */
   is_active?: boolean;
   /** Tags for organization and filtering */

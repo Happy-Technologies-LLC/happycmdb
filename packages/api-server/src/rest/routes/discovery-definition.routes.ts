@@ -59,6 +59,16 @@ function rejectUnsafeDefinitionConfig(req: Request, res: Response, next: NextFun
   next();
 }
 
+// Joi's object clone drops an own `__proto__` key without an error, so refuse it before validation.
+function rejectPrototypeFieldMapping(req: Request, res: Response, next: NextFunction): void {
+  const mappings = (req.body as { field_mappings?: unknown } | undefined)?.field_mappings;
+  if (typeof mappings === 'object' && mappings !== null && Object.keys(mappings).includes('__proto__')) {
+    res.status(400).json({ success: false, error: 'Bad Request', message: 'Invalid field mappings' });
+    return;
+  }
+  next();
+}
+
 const scanOptionsSchema = Joi.object({
   aggressive: Joi.boolean(), osDetection: Joi.boolean(), serviceDetection: Joi.boolean(),
   fullPortScan: Joi.boolean(), portScan: Joi.boolean(),
@@ -66,6 +76,12 @@ const scanOptionsSchema = Joi.object({
 const configSchema = Joi.object({
   targets: Joi.array().items(Joi.string()), range: Joi.string(), scanOptions: scanOptionsSchema,
 });
+
+// HAP-4186: an over-bound or empty key or value is a 400; `validate` strips unknown keys unless told not to.
+const fieldMappingsSchema = Joi.object()
+  .pattern(Joi.string().max(255), Joi.string().max(255))
+  .max(100)
+  .prefs({ stripUnknown: false });
 
 // Validation schemas
 const createDefinitionSchema = Joi.object({
@@ -85,19 +101,21 @@ const createDefinitionSchema = Joi.object({
   }),
   config: configSchema.optional().default({}),
   schedule: Joi.string().optional(), // Cron expression
+  field_mappings: fieldMappingsSchema.optional(),
   is_active: Joi.boolean().optional().default(true),
   tags: Joi.array().items(Joi.string()).optional(),
 });
 
 const updateDefinitionSchema = Joi.object({
   name: Joi.string().optional().min(1).max(255),
-  description: Joi.string().optional().max(1000),
+  description: Joi.string().allow('').optional().max(1000),
   provider: schemas.discoveryProvider.optional(),
   method: schemas.discoveryMethod.optional(),
   credential_id: Joi.string().uuid().optional(),
   agent_id: Joi.string().max(255).optional(),
   config: configSchema.optional(),
-  schedule: Joi.string().optional(),
+  schedule: Joi.string().allow(null).optional(), // null clears the stored expression
+  field_mappings: fieldMappingsSchema.optional(),
   is_active: Joi.boolean().optional(),
   tags: Joi.array().items(Joi.string()).optional(),
 });
@@ -113,6 +131,7 @@ discoveryDefinitionRoutes.post(
   '/',
   authMiddleware.requirePermission('write'),
   rejectUnsafeDefinitionConfig,
+  rejectPrototypeFieldMapping,
   validateRequest(createDefinitionSchema, 'body'),
   controller.createDefinition.bind(controller)
 );
@@ -142,6 +161,7 @@ discoveryDefinitionRoutes.put(
   '/:id',
   authMiddleware.requirePermission('write'),
   rejectUnsafeDefinitionConfig,
+  rejectPrototypeFieldMapping,
   validateRequest(updateDefinitionSchema, 'body'),
   controller.updateDefinition.bind(controller)
 );

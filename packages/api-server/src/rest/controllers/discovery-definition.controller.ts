@@ -13,9 +13,11 @@ import { logger } from '@cmdb/common';
 import { DiscoveryDefinitionService } from '../../services/discovery-definition.service';
 import type { AuthenticatedRequest } from '../../auth/types';
 import { requestOrganizationId } from '../../middleware/auth.middleware';
+import { AGENT_NOT_FOUND } from '../../services/discovery-agent.service';
 
 const DEFINITION_NOT_FOUND = { success: false, error: 'Not Found', message: 'Discovery definition not found' };
 const CREDENTIAL_NOT_FOUND = { success: false, error: 'Not Found', message: 'Credential not found' };
+const AGENT_REFUSED = { success: false, error: 'Not Found', message: AGENT_NOT_FOUND };
 
 export class DiscoveryDefinitionController {
   private service = new DiscoveryDefinitionService();
@@ -42,6 +44,10 @@ export class DiscoveryDefinitionController {
       if (error instanceof Error && (error.message === 'Invalid discovery scan configuration' ||
         error.message === 'Discovery provider requires credential')) {
         res.status(400).json({ success: false, error: 'Bad Request', message: error.message });
+        return;
+      }
+      if (error instanceof Error && error.message === AGENT_NOT_FOUND) {
+        res.status(404).json(AGENT_REFUSED);
         return;
       }
       if (error instanceof Error && error.message.toLowerCase().includes('credential') &&
@@ -186,6 +192,10 @@ export class DiscoveryDefinitionController {
         }
         if (error.message === 'Unsafe legacy discovery configuration requires migration') {
           res.status(409).json({ success: false, error: 'Discovery configuration requires migration' });
+          return;
+        }
+        if (error.message === AGENT_NOT_FOUND) {
+          res.status(404).json(AGENT_REFUSED);
           return;
         }
         if (error.message.toLowerCase().includes('credential') && error.message.toLowerCase().includes('not found')) {

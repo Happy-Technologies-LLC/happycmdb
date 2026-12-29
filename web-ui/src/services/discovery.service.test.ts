@@ -40,6 +40,67 @@ describe('discoveryService', () => {
     expect(request.get).toHaveBeenCalledWith('/jobs/discovery?provider=nmap', { sideRead: true });
   });
 
+  const agentDefinition = {
+    name: 'lab scan',
+    description: '',
+    provider: 'nmap' as const,
+    method: 'agent' as const,
+    agentId: 'agent-a1',
+    config: { targets: ['8.8.8.8'] },
+    field_mappings: { name: 'Name' },
+    active: true,
+  };
+  const sentFields = {
+    name: 'lab scan',
+    description: '',
+    provider: 'nmap',
+    method: 'agent',
+    agent_id: 'agent-a1',
+    config: { targets: ['8.8.8.8'] },
+    field_mappings: { name: 'Name' },
+    is_active: true,
+  };
+  const row = { id: 'def-1', method: 'agent', agent_id: 'agent-a1', is_active: true, schedule: null };
+
+  it('sends the method and agent, and no cron, when it creates a definition with the schedule off', async () => {
+    request.post.mockResolvedValue({ data: { data: row } });
+
+    await discoveryService.createDefinition({ ...agentDefinition, schedule: { enabled: false } });
+
+    expect(request.post).toHaveBeenCalledWith('/discovery/definitions', sentFields);
+  });
+
+  it('sends schedule null when an edit turns the schedule off, and the cron when it is on', async () => {
+    request.put.mockResolvedValue({ data: { data: row } });
+
+    await discoveryService.updateDefinition('def-1', { ...agentDefinition, schedule: { enabled: false } });
+    await discoveryService.updateDefinition('def-1', {
+      ...agentDefinition,
+      schedule: { enabled: true, cronExpression: '0 2 * * *' },
+    });
+
+    expect(request.put.mock.calls).toEqual([
+      ['/discovery/definitions/def-1', { ...sentFields, schedule: null }],
+      ['/discovery/definitions/def-1', { ...sentFields, schedule: '0 2 * * *' }],
+    ]);
+  });
+
+  it('maps agent_id back to agentId on the create, get, list and update answers', async () => {
+    request.post.mockResolvedValue({ data: { data: row } });
+    request.put.mockResolvedValue({ data: { data: row } });
+    request.get.mockResolvedValueOnce({ data: { data: row } });
+    request.get.mockResolvedValueOnce({ data: { data: [row] } });
+
+    const answers = [
+      await discoveryService.createDefinition({ ...agentDefinition, schedule: { enabled: false } }),
+      await discoveryService.getDefinition('def-1'),
+      (await discoveryService.listDefinitions())[0],
+      await discoveryService.updateDefinition('def-1', { name: 'lab scan' }),
+    ];
+
+    expect(answers.map(({ method, agentId }) => [method, agentId])).toEqual(Array(4).fill(['agent', 'agent-a1']));
+  });
+
   it.each([
     ['running', 'active'],
     ['pending', 'pending'],

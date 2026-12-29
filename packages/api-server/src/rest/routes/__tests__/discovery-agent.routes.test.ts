@@ -15,7 +15,9 @@
  * listing/reading agents are read-like and only need to be authenticated.
  */
 
+import { join } from 'path';
 import express, { type Request, type Response } from 'express';
+import * as YAML from 'yamljs';
 import request from 'supertest';
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 import { ROLE_PERMISSIONS, type Permission, type UserRole } from '../../../auth/types';
@@ -203,6 +205,37 @@ describe('discovery agent routes', () => {
     const response = await invoke(testApp(), 'GET', '/agents', undefined, 'Bearer garbage-token');
     expect(response.status).toBe(401);
     expect(mockRouteHandler).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /agents/find-best target shapes', () => {
+  beforeEach(() => {
+    mockRouteHandler.mockImplementation((req: Request, res: Response) => {
+      res.status(200).json({ targetNetworks: req.body.targetNetworks });
+    });
+  });
+
+  const findBest = (targetNetworks: string[]) =>
+    invoke(testApp(), 'POST', '/agents/find-best', { targetNetworks, provider: 'nmap' }, 'Bearer viewer-token');
+
+  it('a single IPv4 address and a CIDR range reach the handler', async () => {
+    const response = await findBest(['8.8.8.8', '10.0.0.0/24']);
+
+    expect(response.status).toBe(200);
+    expect(response.body.targetNetworks).toEqual(['8.8.8.8', '10.0.0.0/24']);
+  });
+
+  it('a hostname is rejected with 400 before the handler', async () => {
+    expect((await findBest(['host.example.com'])).status).toBe(400);
+    expect(mockRouteHandler).not.toHaveBeenCalled();
+  });
+
+  it('the published targetNetworks pattern allows a bare IPv4 address and a CIDR range, not a hostname', () => {
+    const spec = YAML.load(join(__dirname, '../../../openapi/openapi.yaml'));
+    const schema = spec.paths['/agents/find-best'].post.requestBody.content['application/json'].schema;
+    const pattern = new RegExp(schema.properties.targetNetworks.items.pattern);
+
+    expect(['8.8.8.8', '10.0.0.0/24', 'host.example.com'].map((target) => pattern.test(target))).toEqual([true, true, false]);
   });
 });
 

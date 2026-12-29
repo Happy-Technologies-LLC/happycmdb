@@ -193,6 +193,17 @@ stream of the same organization's CI writes, about one queued referenced write p
 - `POST /discovery/definitions/{id}/run` - Run discovery
 - `POST /discovery/definitions/{id}/schedule/enable` - Enable schedule
 - `POST /discovery/definitions/{id}/schedule/disable` - Disable schedule
+
+An `agent_id` must name an agent of the same organization; unknown, ownerless and
+other organizations' ids return the same 404 `Agent not found` and write nothing,
+and an agentless definition stores none. `field_mappings` (source field by target
+CI field, at most 100 entries, keys and values 1 to 255 characters) is stored and
+returned but not applied by discovery runs. On `PUT`, `"schedule": null` clears the
+stored cron, an omitted `schedule` keeps it, and an empty `description` clears the
+description. `POST /agents/find-best` takes IPv4 addresses or CIDR ranges and
+refuses private, reserved and blocked addresses, ranges over 4096 addresses and
+CIDRs that do not start at the network address.
+
 Definitions require a verified organization claim. New definitions are owned by
 that organization; pre-existing NULL-owner definitions are inaccessible until an
 independently reviewed owner mapping exists. Foreign and missing IDs return the

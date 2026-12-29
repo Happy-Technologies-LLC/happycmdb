@@ -19,13 +19,14 @@ const base = (id: string, extra: Partial<Mappings[number]> = {}): Mappings[numbe
 });
 
 /** Holds the controlled `mappings` like ConnectorConfigModal does and records the latest value. */
-function renderBuilder(initial: Mappings = []) {
+function renderBuilder(initial: Mappings = [], sourceTargetOnly?: boolean) {
   const latest = { current: initial };
   const Wrapper = () => {
     const [mappings, setMappings] = useState<Mappings>(initial);
     return (
       <FieldMappingBuilder
         connectorType="servicenow"
+        sourceTargetOnly={sourceTargetOnly}
         mappings={mappings}
         onChange={(next) => {
           latest.current = next;
@@ -41,6 +42,20 @@ function renderBuilder(initial: Mappings = []) {
 afterEach(cleanup);
 
 describe('FieldMappingBuilder', () => {
+  it('offers only source and target, with no transformation, default or required control, when the caller stores nothing else', async () => {
+    const user = userEvent.setup();
+    renderBuilder([base('m1', { source_field: 'sys_id', target_field: 'name' })], true);
+    expect(screen.queryByText('Direct')).not.toBeInTheDocument();
+    await user.click(screen.getByText('sys_id'));
+
+    expect(screen.getByLabelText('Source Field')).toBeInTheDocument();
+    expect(screen.getByLabelText('Target Field')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Transformation Type')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Default Value (Optional)')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Required field' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Transformation Types:')).not.toBeInTheDocument();
+  });
+
   it('shows the empty state copy when there are no mappings', () => {
     renderBuilder();
     expect(screen.getByText('No field mappings configured yet')).toBeInTheDocument();

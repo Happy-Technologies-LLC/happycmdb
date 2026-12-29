@@ -1,7 +1,7 @@
 // Copyright 2026 Happy Technologies LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   DiscoveryProvider,
   DiscoveryDefinition,
@@ -27,7 +27,7 @@ import { AgentSelector } from './AgentSelector';
 import { useCredentials } from '../../hooks/useCredentials';
 import { CronBuilder } from '../ui/cron-builder';
 import { credentialService } from '../../services/credential.service';
-import { FieldMappingBuilder } from '../connectors/FieldMappingBuilder';
+import { FieldMappingBuilder, type FieldMapping, type FieldMappingBuilderHandle } from '../connectors/FieldMappingBuilder';
 
 interface DiscoveryDefinitionFormProps {
   definition?: DiscoveryDefinition;
@@ -74,21 +74,27 @@ export const DiscoveryDefinitionForm: React.FC<DiscoveryDefinitionFormProps> = (
   const [credentialId, setCredentialId] = useState(definition?.credentialId || 'none');
   const [agentId, setAgentId] = useState<string | undefined>(definition?.agentId);
   const [config, setConfig] = useState<Record<string, any>>(definition?.config || {});
-  const [scheduleEnabled, setScheduleEnabled] = useState(
-    definition?.schedule.enabled || false
-  );
+  // On whenever a cron is stored, so an inactive definition keeps its expression through an edit.
+  const [scheduleEnabled, setScheduleEnabled] = useState(!!definition?.schedule.cronExpression);
   const [cronExpression, setCronExpression] = useState(
     definition?.schedule.cronExpression || '0 9 * * *'
   );
   const [active, setActive] = useState(definition?.active ?? true);
   // HAP-774 C-12: a new SSH secret lives only here and goes only to the credential API, never into config.
   const [newCred, setNewCred] = useState({ name: '', username: '', auth: 'password', secret: '', port: '' });
-  const [fieldMappings, setFieldMappings] = useState<Record<string, string>>(
-    definition?.field_mappings || {}
+  // Rows live here as typed; only the save turns them into the stored target -> source map.
+  const [mappings, setMappings] = useState<FieldMapping[]>(() =>
+    Object.entries(definition?.field_mappings || {}).map(([target, source], index) => ({
+      id: `saved_${index}`,
+      source_field: source,
+      target_field: target,
+      required: false,
+    }))
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const configFormRef = React.useRef<DiscoveryConfigFormRef>(null);
+  const mappingBuilderRef = React.useRef<FieldMappingBuilderHandle>(null);
 
   const unsupported = provider === 'active-directory' || provider === 'snmp';
   const sshCredentials = credentials.filter(
@@ -104,12 +110,7 @@ export const DiscoveryDefinitionForm: React.FC<DiscoveryDefinitionFormProps> = (
     if (value !== 'none') clearNewCredSecret();
   };
 
-  useEffect(() => {
-    // Reset config when provider changes
-    if (!isEditMode) {
-      setConfig({});
-    }
-  }, [provider, isEditMode]);
+  const filledMappings = mappings.filter((mapping) => mapping.source_field || mapping.target_field);
 
   const validateForm = (): boolean => {
     const newErrors: Record<string, string> = {};
@@ -120,6 +121,19 @@ export const DiscoveryDefinitionForm: React.FC<DiscoveryDefinitionFormProps> = (
 
     if (unsupported) {
       newErrors.submit = `${provider.toUpperCase()} discovery is unsupported`;
+    }
+
+    if (method === 'agent' && !agentId) {
+      newErrors.agent = 'Choose an agent for agent-based discovery';
+    }
+
+    const unaddedNameRow = mappingBuilderRef.current?.openCustomNameRow();
+    if (unaddedNameRow) {
+      newErrors.mappings = `Add or cancel the custom field name in mapping #${unaddedNameRow} before saving`;
+    } else if (filledMappings.some((mapping) => !mapping.source_field || !mapping.target_field)) {
+      newErrors.mappings = 'Each field mapping needs both a source field and a target field';
+    } else if (new Set(filledMappings.map((mapping) => mapping.target_field)).size < filledMappings.length) {
+      newErrors.mappings = 'Two field mappings have the same target field';
     }
 
     if (createSshCredential) {
@@ -140,16 +154,17 @@ export const DiscoveryDefinitionForm: React.FC<DiscoveryDefinitionFormProps> = (
 
     return {
       name: name.trim(),
-      description: description.trim() || undefined,
+      // An edit sends the empty string too, so clearing the description is saved.
+      description: isEditMode ? description.trim() : description.trim() || undefined,
       provider,
       method,
       credentialId: provider === 'ssh' && credentialId !== 'none' ? credentialId : undefined,
       agentId: method === 'agent' ? agentId : undefined,
       config: currentConfig,
-      field_mappings: Object.keys(fieldMappings).length > 0 ? fieldMappings : undefined,
+      field_mappings: Object.fromEntries(filledMappings.map((mapping) => [mapping.target_field, mapping.source_field])),
       schedule: {
         enabled: scheduleEnabled,
-        cronExpression: scheduleEnabled ? cronExpression.trim() : undefined,
+        cronExpression: scheduleEnabled ? cronExpression : undefined,
       },
       active,
     };
@@ -230,6 +245,8 @@ export const DiscoveryDefinitionForm: React.FC<DiscoveryDefinitionFormProps> = (
           label="Provider *"
           value={provider}
           onChange={(value) => {
+            // A chosen agent was picked for the old provider's list.
+            if (value !== provider) setAgentId(undefined);
             setProvider(value as DiscoveryProvider);
             // The new-credential section is SSH-only, so leaving SSH abandons its secret.
             if (value !== 'ssh') clearNewCredSecret();
@@ -329,6 +346,7 @@ export const DiscoveryDefinitionForm: React.FC<DiscoveryDefinitionFormProps> = (
             selectedAgentId={agentId}
             onAgentChange={setAgentId}
             targetNetworks={config.targets || []}
+            error={errors.agent}
           />
         )}
 
@@ -358,24 +376,17 @@ export const DiscoveryDefinitionForm: React.FC<DiscoveryDefinitionFormProps> = (
           {sectionHint('Map discovered fields to standard CI properties or custom metadata fields')}
         </div>
         <FieldMappingBuilder
+          ref={mappingBuilderRef}
           connectorType={provider}
-          mappings={Object.entries(fieldMappings).map(([target, source], index) => ({
-            id: `mapping_${index}`,
-            source_field: source,
-            target_field: target,
-            transformation: { type: 'direct' as const },
-            required: false,
-          }))}
-          onChange={(mappings) => {
-            const newFieldMappings: Record<string, string> = {};
-            mappings.forEach((mapping) => {
-              if (mapping.source_field && mapping.target_field) {
-                newFieldMappings[mapping.target_field] = mapping.source_field;
-              }
-            });
-            setFieldMappings(newFieldMappings);
-          }}
+          mappings={mappings}
+          onChange={setMappings}
+          sourceTargetOnly
         />
+        {errors.mappings && (
+          <Banner tone="danger" icon="warning-circle">
+            {errors.mappings}
+          </Banner>
+        )}
         <p className={MUTED}>
           Field mappings allow you to extract specific data from discovered resources.
           Use dot notation for nested paths (e.g., <code className={CODE}>Tags.0.Value</code> or <code className={CODE}>PrivateIpAddress</code>).

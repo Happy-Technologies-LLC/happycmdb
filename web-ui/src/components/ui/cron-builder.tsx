@@ -1,7 +1,7 @@
 // Copyright 2026 Happy Technologies LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Icon } from '@happy-technologies/design-system';
 import { Label } from './label';
 import {
@@ -12,106 +12,78 @@ import {
   SelectValue,
 } from './select';
 import { Input } from './input';
-import { Button } from './button';
 
 interface CronBuilderProps {
   value?: string;
   onChange: (cronExpression: string) => void;
 }
 
+interface Schedule {
+  frequency: string;
+  time: string;
+  dayOfWeek: string;
+  dayOfMonth: string;
+}
+
+// The five shapes the controls build; any other stored expression is summarized as itself.
+const EXPRESSIBLE = /^(\* \* \* \* \*|\d+ (\* \* \* \*|\d+ (\* \* (\*|[0-6])|\d+ \* \*)))$/;
+
+/** What is still to be filled in before the controls make an expression. */
+function missingPart({ frequency, time, dayOfMonth }: Schedule): string | undefined {
+  if (frequency !== 'minute' && time === '') return 'Choose a time';
+  if (frequency === 'monthly' && dayOfMonth === '') return 'Choose a day of the month';
+  return undefined;
+}
+
+/** What the controls show for a stored expression; one they cannot express leaves the defaults. */
+function parseCron(value: string): Schedule {
+  const defaults: Schedule = { frequency: 'daily', time: '09:00', dayOfWeek: '1', dayOfMonth: '1' };
+  const parts = value.split(' ');
+  if (parts.length !== 5) return defaults;
+  const [min, hour, day, , weekday] = parts;
+  const time = `${hour.padStart(2, '0')}:${min.padStart(2, '0')}`;
+
+  if (min === '*' && hour === '*') return { ...defaults, frequency: 'minute' };
+  if (hour === '*') return { ...defaults, frequency: 'hourly', time: `00:${min}` };
+  if (day !== '*') return { ...defaults, frequency: 'monthly', time, dayOfMonth: day };
+  if (weekday !== '*') return { ...defaults, frequency: 'weekly', time, dayOfWeek: weekday };
+  return { ...defaults, time };
+}
+
+function buildCron({ frequency, time, dayOfWeek, dayOfMonth }: Schedule): string {
+  const [hours, minutes] = time.split(':');
+
+  switch (frequency) {
+    case 'hourly':
+      return `${minutes} * * * *`;
+    case 'daily':
+      return `${minutes} ${hours} * * *`;
+    case 'weekly':
+      return `${minutes} ${hours} * * ${dayOfWeek}`;
+    case 'monthly':
+      return `${minutes} ${hours} ${dayOfMonth} * *`;
+    default:
+      return '* * * * *';
+  }
+}
+
 export const CronBuilder: React.FC<CronBuilderProps> = ({ value = '0 9 * * *', onChange }) => {
-  const [frequency, setFrequency] = useState('daily');
-  const [time, setTime] = useState('09:00');
-  const [dayOfWeek, setDayOfWeek] = useState('1');
-  const [dayOfMonth, setDayOfMonth] = useState('1');
-  const [copied, setCopied] = useState(false);
+  const [schedule, setSchedule] = useState(() => parseCron(value));
+  const { frequency, time, dayOfWeek, dayOfMonth } = schedule;
 
-  // Parse initial value if provided
-  useEffect(() => {
-    if (value) {
-      const parts = value.split(' ');
-      if (parts.length === 5) {
-        const [min, hour, day, month, weekday] = parts;
-
-        // Determine frequency
-        if (min === '*' && hour === '*') {
-          setFrequency('minute');
-        } else if (hour === '*') {
-          setFrequency('hourly');
-          setTime(`00:${min}`);
-        } else if (day === '*' && weekday === '*') {
-          setFrequency('daily');
-          setTime(`${hour.padStart(2, '0')}:${min.padStart(2, '0')}`);
-        } else if (day === '*' && weekday !== '*') {
-          setFrequency('weekly');
-          setTime(`${hour.padStart(2, '0')}:${min.padStart(2, '0')}`);
-          setDayOfWeek(weekday);
-        } else if (day !== '*') {
-          setFrequency('monthly');
-          setTime(`${hour.padStart(2, '0')}:${min.padStart(2, '0')}`);
-          setDayOfMonth(day);
-        }
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    const [hours, minutes] = time.split(':');
-    let expression = '';
-
-    switch (frequency) {
-      case 'minute':
-        expression = '* * * * *';
-        break;
-      case 'hourly':
-        expression = `${minutes} * * * *`;
-        break;
-      case 'daily':
-        expression = `${minutes} ${hours} * * *`;
-        break;
-      case 'weekly':
-        expression = `${minutes} ${hours} * * ${dayOfWeek}`;
-        break;
-      case 'monthly':
-        expression = `${minutes} ${hours} ${dayOfMonth} * *`;
-        break;
-      default:
-        expression = '* * * * *';
-    }
-
-    onChange(expression);
-  }, [frequency, time, dayOfWeek, dayOfMonth, onChange]);
-
-  const copyToClipboard = () => {
-    const [hours, minutes] = time.split(':');
-    let expression = '';
-
-    switch (frequency) {
-      case 'minute':
-        expression = '* * * * *';
-        break;
-      case 'hourly':
-        expression = `${minutes} * * * *`;
-        break;
-      case 'daily':
-        expression = `${minutes} ${hours} * * *`;
-        break;
-      case 'weekly':
-        expression = `${minutes} ${hours} * * ${dayOfWeek}`;
-        break;
-      case 'monthly':
-        expression = `${minutes} ${hours} ${dayOfMonth} * *`;
-        break;
-      default:
-        expression = '* * * * *';
-    }
-
-    navigator.clipboard.writeText(expression);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  // HAP-4186: `onChange` runs only from the controls, so showing a stored expression never rewrites it,
+  // and only once they make a whole expression.
+  const change = (patch: Partial<Schedule>) => {
+    const next = { ...schedule, ...patch };
+    setSchedule(next);
+    if (!missingPart(next)) onChange(buildCron(next));
   };
 
   const getDescription = () => {
+    const missing = missingPart(schedule);
+    if (missing) return missing;
+    if (!EXPRESSIBLE.test(value)) return value;
+
     const [hours, minutes] = time.split(':');
     const timeStr = `${hours}:${minutes}`;
     const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -132,29 +104,11 @@ export const CronBuilder: React.FC<CronBuilderProps> = ({ value = '0 9 * * *', o
     }
   };
 
-  const getCronExpression = () => {
-    const [hours, minutes] = time.split(':');
-    switch (frequency) {
-      case 'minute':
-        return '* * * * *';
-      case 'hourly':
-        return `${minutes} * * * *`;
-      case 'daily':
-        return `${minutes} ${hours} * * *`;
-      case 'weekly':
-        return `${minutes} ${hours} * * ${dayOfWeek}`;
-      case 'monthly':
-        return `${minutes} ${hours} ${dayOfMonth} * *`;
-      default:
-        return '* * * * *';
-    }
-  };
-
   return (
     <div className="space-y-4">
       <div className="space-y-2">
         <Label htmlFor="frequency">How often should this run?</Label>
-        <Select value={frequency} onValueChange={setFrequency}>
+        <Select value={frequency} onValueChange={(next) => change({ frequency: next })}>
           <SelectTrigger id="frequency">
             <SelectValue />
           </SelectTrigger>
@@ -171,11 +125,14 @@ export const CronBuilder: React.FC<CronBuilderProps> = ({ value = '0 9 * * *', o
       {frequency !== 'minute' && (
         <div className="space-y-2">
           <Label htmlFor="time">At what time?</Label>
+          {/* `required` makes a form refuse a cleared control. Only a cleared one: a control also shows
+              blank for a stored value it cannot hold, and that expression must still save untouched. */}
           <Input
             id="time"
             type="time"
+            required={time === ''}
             value={time}
-            onChange={(e) => setTime(e.target.value)}
+            onChange={(e) => change({ time: e.target.value })}
           />
         </div>
       )}
@@ -183,7 +140,7 @@ export const CronBuilder: React.FC<CronBuilderProps> = ({ value = '0 9 * * *', o
       {frequency === 'weekly' && (
         <div className="space-y-2">
           <Label htmlFor="day-of-week">On which day?</Label>
-          <Select value={dayOfWeek} onValueChange={setDayOfWeek}>
+          <Select value={dayOfWeek} onValueChange={(next) => change({ dayOfWeek: next })}>
             <SelectTrigger id="day-of-week">
               <SelectValue />
             </SelectTrigger>
@@ -208,8 +165,9 @@ export const CronBuilder: React.FC<CronBuilderProps> = ({ value = '0 9 * * *', o
             type="number"
             min="1"
             max="31"
+            required={dayOfMonth === ''}
             value={dayOfMonth}
-            onChange={(e) => setDayOfMonth(e.target.value)}
+            onChange={(e) => change({ dayOfMonth: e.target.value })}
           />
         </div>
       )}

@@ -6,7 +6,7 @@
  * Visual interface for creating source-to-target field mappings with transformations
  */
 
-import React, { useState } from 'react';
+import React, { forwardRef, useImperativeHandle, useState } from 'react';
 import {
   Badge,
   Button,
@@ -20,7 +20,7 @@ import {
   SectionHeading,
 } from '@happy-technologies/design-system';
 
-interface FieldMapping {
+export interface FieldMapping {
   id: string;
   source_field: string;
   target_field: string;
@@ -41,6 +41,13 @@ interface FieldMappingBuilderProps {
   resourceName?: string;
   mappings: FieldMapping[];
   onChange: (mappings: FieldMapping[]) => void;
+  /** HAP-4186: offer source and target only, for a caller that stores nothing else (discovery definitions). */
+  sourceTargetOnly?: boolean;
+}
+
+export interface FieldMappingBuilderHandle {
+  /** Number of the first row whose typed custom target name is neither added nor cancelled. */
+  openCustomNameRow: () => number | undefined;
 }
 
 // Standard HappyCMDB CI fields (NOT stored in metadata)
@@ -80,14 +87,22 @@ const COMMON_METADATA_FIELDS = [
   { value: 'uptime_seconds', label: 'Uptime (Seconds)', category: 'Monitoring' },
 ];
 
-export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
+export const FieldMappingBuilder = forwardRef<FieldMappingBuilderHandle, FieldMappingBuilderProps>(({
   connectorType,
   mappings,
   onChange,
-}) => {
+  sourceTargetOnly = false,
+}, ref) => {
   const [editingMapping, setEditingMapping] = useState<string | null>(null);
-  const [customFieldName, setCustomFieldName] = useState<string>('');
-  const [showCustomFieldInput, setShowCustomFieldInput] = useState<string | null>(null);
+  // Custom target names still being typed, by row id: each row keeps its own until Add or Cancel.
+  const [customNames, setCustomNames] = useState<Record<string, string>>({});
+
+  useImperativeHandle(ref, () => ({
+    openCustomNameRow: () => {
+      const index = mappings.findIndex((m) => customNames[m.id] !== undefined);
+      return index < 0 ? undefined : index + 1;
+    },
+  }));
 
   const addMapping = () => {
     const newMapping: FieldMapping = {
@@ -109,6 +124,21 @@ export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
 
   const deleteMapping = (id: string) => {
     onChange(mappings.filter((m) => m.id !== id));
+  };
+
+  const closeCustomField = (id: string) => {
+    setCustomNames((open) => {
+      const next = { ...open };
+      delete next[id];
+      return next;
+    });
+  };
+
+  const commitCustomField = (id: string) => {
+    const name = customNames[id]?.trim();
+    if (!name) return;
+    updateMapping(id, { target_field: name });
+    closeCustomField(id);
   };
 
   const getTransformationIcon = (type?: string) => {
@@ -167,6 +197,8 @@ export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
               mapping.target_field !== 'custom' &&
               !STANDARD_CI_FIELDS.some((f) => f.value === mapping.target_field) &&
               !COMMON_METADATA_FIELDS.some((f) => f.value === mapping.target_field);
+            const customName = customNames[mapping.id];
+            const namingCustom = customName !== undefined;
 
             return (
               <Card
@@ -184,7 +216,7 @@ export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
                         Mapping #{index + 1}
                       </SectionHeading>
                       <div className="flex items-center gap-2">
-                        <Button size="sm" variant="secondary" onClick={() => setEditingMapping(null)}>
+                        <Button type="button" size="sm" variant="secondary" onClick={() => setEditingMapping(null)}>
                           Done
                         </Button>
                         <IconButton
@@ -207,57 +239,44 @@ export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
                         onChange={(e) =>
                           updateMapping(mapping.id, { source_field: e.target.value })
                         }
+                        // Enter must not submit a form the builder sits in.
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') e.preventDefault();
+                        }}
                         hint={`Field name from ${connectorType} source`}
                       />
 
                       {/* Target Field */}
                       <div className="flex flex-col gap-2">
-                        <Label
-                          htmlFor={showCustomFieldInput === mapping.id ? customTargetId : targetId}
-                        >
+                        <Label htmlFor={namingCustom ? customTargetId : targetId}>
                           Target Field
                         </Label>
-                        {showCustomFieldInput === mapping.id ? (
+                        {namingCustom ? (
                           <div className="flex gap-2">
                             <Input
                               id={customTargetId}
                               containerClassName="flex-1"
                               placeholder="Enter custom field name (e.g., cpu_cores, patch_level)"
-                              value={customFieldName}
-                              onChange={(e) => setCustomFieldName(e.target.value)}
+                              value={customName}
+                              onChange={(e) => {
+                                const typed = e.target.value;
+                                setCustomNames((open) => ({ ...open, [mapping.id]: typed }));
+                              }}
                               onKeyDown={(e) => {
-                                if (e.key === 'Enter' && customFieldName.trim()) {
-                                  updateMapping(mapping.id, { target_field: customFieldName.trim() });
-                                  setCustomFieldName('');
-                                  setShowCustomFieldInput(null);
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  commitCustomField(mapping.id);
                                 } else if (e.key === 'Escape') {
                                   e.preventDefault();
-                                  setCustomFieldName('');
-                                  setShowCustomFieldInput(null);
+                                  closeCustomField(mapping.id);
                                 }
                               }}
                               autoFocus
                             />
-                            <Button
-                              size="sm"
-                              onClick={() => {
-                                if (customFieldName.trim()) {
-                                  updateMapping(mapping.id, { target_field: customFieldName.trim() });
-                                  setCustomFieldName('');
-                                  setShowCustomFieldInput(null);
-                                }
-                              }}
-                            >
+                            <Button type="button" size="sm" onClick={() => commitCustomField(mapping.id)}>
                               Add
                             </Button>
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => {
-                                setCustomFieldName('');
-                                setShowCustomFieldInput(null);
-                              }}
-                            >
+                            <Button type="button" size="sm" variant="secondary" onClick={() => closeCustomField(mapping.id)}>
                               Cancel
                             </Button>
                           </div>
@@ -268,8 +287,7 @@ export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
                             onChange={(e) => {
                               const value = e.target.value;
                               if (value === 'custom') {
-                                setShowCustomFieldInput(mapping.id);
-                                setCustomFieldName('');
+                                setCustomNames((open) => ({ ...open, [mapping.id]: '' }));
                               } else {
                                 updateMapping(mapping.id, { target_field: value });
                               }
@@ -313,135 +331,139 @@ export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
                       </div>
                     </div>
 
-                    {/* Transformation Type */}
-                    <NativeSelect
-                      id={transformationId}
-                      label="Transformation Type"
-                      value={mapping.transformation?.type || 'direct'}
-                      onChange={(e) =>
-                        updateMapping(mapping.id, {
-                          transformation: {
-                            ...mapping.transformation,
-                            type: e.target.value as NonNullable<FieldMapping['transformation']>['type'],
-                          },
-                        })
-                      }
-                    >
-                      <option value="direct">Direct (no transformation)</option>
-                      <option value="expression">Expression (JavaScript)</option>
-                      <option value="lookup">Lookup Table</option>
-                      <option value="conditional">Conditional Logic</option>
-                    </NativeSelect>
-
-                    {/* Transformation-specific fields */}
-                    {mapping.transformation?.type === 'expression' && (
-                      <Input
-                        id={expressionId}
-                        label="Expression"
-                        placeholder="e.g., value.toUpperCase()"
-                        value={mapping.transformation.expression || ''}
-                        onChange={(e) =>
-                          updateMapping(mapping.id, {
-                            transformation: {
-                              type: 'expression',
-                              ...mapping.transformation,
-                              expression: e.target.value,
-                            },
-                          })
-                        }
-                        hint="JavaScript expression to transform the value"
-                      />
-                    )}
-
-                    {mapping.transformation?.type === 'lookup' && (
-                      <Input
-                        id={lookupId}
-                        label="Lookup Table Name"
-                        placeholder="e.g., status_mapping"
-                        value={mapping.transformation.lookup_table || ''}
-                        onChange={(e) =>
-                          updateMapping(mapping.id, {
-                            transformation: {
-                              type: 'lookup',
-                              ...mapping.transformation,
-                              lookup_table: e.target.value,
-                            },
-                          })
-                        }
-                        hint="Reference to a lookup table for value translation"
-                      />
-                    )}
-
-                    {mapping.transformation?.type === 'conditional' && (
-                      <div className="grid grid-cols-3 gap-4">
-                        <Input
-                          id={ifConditionId}
-                          label="If Condition"
-                          placeholder="value === 'active'"
-                          value={mapping.transformation.if_condition || ''}
+                    {!sourceTargetOnly && (
+                      <>
+                        {/* Transformation Type */}
+                        <NativeSelect
+                          id={transformationId}
+                          label="Transformation Type"
+                          value={mapping.transformation?.type || 'direct'}
                           onChange={(e) =>
                             updateMapping(mapping.id, {
                               transformation: {
-                                type: 'conditional',
                                 ...mapping.transformation,
-                                if_condition: e.target.value,
+                                type: e.target.value as NonNullable<FieldMapping['transformation']>['type'],
                               },
                             })
                           }
-                        />
-                        <Input
-                          id={thenValueId}
-                          label="Then Value"
-                          placeholder="active"
-                          value={mapping.transformation.then_value || ''}
-                          onChange={(e) =>
-                            updateMapping(mapping.id, {
-                              transformation: {
-                                type: 'conditional',
-                                ...mapping.transformation,
-                                then_value: e.target.value,
-                              },
-                            })
-                          }
-                        />
-                        <Input
-                          id={elseValueId}
-                          label="Else Value"
-                          placeholder="inactive"
-                          value={mapping.transformation.else_value || ''}
-                          onChange={(e) =>
-                            updateMapping(mapping.id, {
-                              transformation: {
-                                type: 'conditional',
-                                ...mapping.transformation,
-                                else_value: e.target.value,
-                              },
-                            })
-                          }
-                        />
-                      </div>
-                    )}
+                        >
+                          <option value="direct">Direct (no transformation)</option>
+                          <option value="expression">Expression (JavaScript)</option>
+                          <option value="lookup">Lookup Table</option>
+                          <option value="conditional">Conditional Logic</option>
+                        </NativeSelect>
 
-                    {/* Additional Options */}
-                    <div className="grid grid-cols-2 gap-4 border-t border-[var(--hh-border)] pt-2">
-                      <Input
-                        id={defaultValueId}
-                        label="Default Value (Optional)"
-                        placeholder="Value if source is empty"
-                        value={mapping.default_value || ''}
-                        onChange={(e) =>
-                          updateMapping(mapping.id, { default_value: e.target.value })
-                        }
-                      />
-                      <div className="flex items-end">
-                        <Checkbox
-                          id={requiredId}
-                          label="Required field"
-                          checked={mapping.required}
-                          onChange={(checked) => updateMapping(mapping.id, { required: checked })}
-                        />
-                      </div>
-                    </div>
+                        {/* Transformation-specific fields */}
+                        {mapping.transformation?.type === 'expression' && (
+                          <Input
+                            id={expressionId}
+                            label="Expression"
+                            placeholder="e.g., value.toUpperCase()"
+                            value={mapping.transformation.expression || ''}
+                            onChange={(e) =>
+                              updateMapping(mapping.id, {
+                                transformation: {
+                                  type: 'expression',
+                                  ...mapping.transformation,
+                                  expression: e.target.value,
+                                },
+                              })
+                            }
+                            hint="JavaScript expression to transform the value"
+                          />
+                        )}
+
+                        {mapping.transformation?.type === 'lookup' && (
+                          <Input
+                            id={lookupId}
+                            label="Lookup Table Name"
+                            placeholder="e.g., status_mapping"
+                            value={mapping.transformation.lookup_table || ''}
+                            onChange={(e) =>
+                              updateMapping(mapping.id, {
+                                transformation: {
+                                  type: 'lookup',
+                                  ...mapping.transformation,
+                                  lookup_table: e.target.value,
+                                },
+                              })
+                            }
+                            hint="Reference to a lookup table for value translation"
+                          />
+                        )}
+
+                        {mapping.transformation?.type === 'conditional' && (
+                          <div className="grid grid-cols-3 gap-4">
+                            <Input
+                              id={ifConditionId}
+                              label="If Condition"
+                              placeholder="value === 'active'"
+                              value={mapping.transformation.if_condition || ''}
+                              onChange={(e) =>
+                                updateMapping(mapping.id, {
+                                  transformation: {
+                                    type: 'conditional',
+                                    ...mapping.transformation,
+                                    if_condition: e.target.value,
+                                  },
+                                })
+                              }
+                            />
+                            <Input
+                              id={thenValueId}
+                              label="Then Value"
+                              placeholder="active"
+                              value={mapping.transformation.then_value || ''}
+                              onChange={(e) =>
+                                updateMapping(mapping.id, {
+                                  transformation: {
+                                    type: 'conditional',
+                                    ...mapping.transformation,
+                                    then_value: e.target.value,
+                                  },
+                                })
+                              }
+                            />
+                            <Input
+                              id={elseValueId}
+                              label="Else Value"
+                              placeholder="inactive"
+                              value={mapping.transformation.else_value || ''}
+                              onChange={(e) =>
+                                updateMapping(mapping.id, {
+                                  transformation: {
+                                    type: 'conditional',
+                                    ...mapping.transformation,
+                                    else_value: e.target.value,
+                                  },
+                                })
+                              }
+                            />
+                          </div>
+                        )}
+
+                        {/* Additional Options */}
+                        <div className="grid grid-cols-2 gap-4 border-t border-[var(--hh-border)] pt-2">
+                          <Input
+                            id={defaultValueId}
+                            label="Default Value (Optional)"
+                            placeholder="Value if source is empty"
+                            value={mapping.default_value || ''}
+                            onChange={(e) =>
+                              updateMapping(mapping.id, { default_value: e.target.value })
+                            }
+                          />
+                          <div className="flex items-end">
+                            <Checkbox
+                              id={requiredId}
+                              label="Required field"
+                              checked={mapping.required}
+                              onChange={(checked) => updateMapping(mapping.id, { required: checked })}
+                            />
+                          </div>
+                        </div>
+                      </>
+                    )}
                   </div>
                 ) : (
                   /* View Mode */
@@ -461,7 +483,7 @@ export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
 
                         <div className="flex items-center gap-2">
                           {getTransformationIcon(mapping.transformation?.type)}
-                          {getTransformationBadge(mapping.transformation?.type)}
+                          {!sourceTargetOnly && getTransformationBadge(mapping.transformation?.type)}
                         </div>
 
                         <div className="text-sm">
@@ -484,7 +506,7 @@ export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
       )}
 
       {/* Add Mapping Button */}
-      <Button onClick={addMapping} variant="secondary" icon="plus" fullWidth>
+      <Button type="button" onClick={addMapping} variant="secondary" icon="plus" fullWidth>
         Add Field Mapping
       </Button>
 
@@ -493,7 +515,7 @@ export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
         <SectionHeading level={4} className="mb-2 !text-sm !font-semibold">
           Field Mapping Tips
         </SectionHeading>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className={`grid grid-cols-1 gap-4 ${sourceTargetOnly ? '' : 'md:grid-cols-2'}`}>
           <div>
             <p className="mb-1 text-xs font-semibold text-[var(--hh-text-primary)]">Target Field Types:</p>
             <ul className="space-y-1 text-xs text-[var(--hh-text-muted)]">
@@ -502,15 +524,17 @@ export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
               <li>• <strong>Custom Fields:</strong> Any custom field name you define</li>
             </ul>
           </div>
-          <div>
-            <p className="mb-1 text-xs font-semibold text-[var(--hh-text-primary)]">Transformation Types:</p>
-            <ul className="space-y-1 text-xs text-[var(--hh-text-muted)]">
-              <li>• <strong>Direct:</strong> Copy value as-is from source to target</li>
-              <li>• <strong>Expression:</strong> Transform using JavaScript (e.g., value.toUpperCase())</li>
-              <li>• <strong>Lookup:</strong> Translate values using a lookup table</li>
-              <li>• <strong>Conditional:</strong> Set different values based on a condition</li>
-            </ul>
-          </div>
+          {!sourceTargetOnly && (
+            <div>
+              <p className="mb-1 text-xs font-semibold text-[var(--hh-text-primary)]">Transformation Types:</p>
+              <ul className="space-y-1 text-xs text-[var(--hh-text-muted)]">
+                <li>• <strong>Direct:</strong> Copy value as-is from source to target</li>
+                <li>• <strong>Expression:</strong> Transform using JavaScript (e.g., value.toUpperCase())</li>
+                <li>• <strong>Lookup:</strong> Translate values using a lookup table</li>
+                <li>• <strong>Conditional:</strong> Set different values based on a condition</li>
+              </ul>
+            </div>
+          )}
         </div>
         <div className="mt-3 border-t border-[var(--hh-border)] pt-3">
           <p className="text-xs text-[var(--hh-text-muted)]">
@@ -521,4 +545,6 @@ export const FieldMappingBuilder: React.FC<FieldMappingBuilderProps> = ({
       </Card>
     </div>
   );
-};
+});
+
+FieldMappingBuilder.displayName = 'FieldMappingBuilder';

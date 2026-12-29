@@ -14,8 +14,15 @@ import React, { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { driftApi } from '../../api/drift';
 import { driftScoreTone, driftSeverityTone } from './driftTones';
-import { DriftDetectionResult } from '../../types';
-import { Badge, Icon } from '@happy-technologies/design-system';
+import { BaselineSummary, DriftDetectionResult } from '../../types';
+import {
+  Badge,
+  Banner,
+  Button as DsButton,
+  Card as DsCard,
+  ConfirmDialog,
+  Icon,
+} from '@happy-technologies/design-system';
 import { toast } from 'sonner';
 import { formatDistanceToNow, format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, isToday, isSameMonth } from 'date-fns';
 import { useDateFormatter } from '../../lib/format-date';
@@ -40,6 +47,7 @@ export const DriftTrackingPanel: React.FC<DriftTrackingPanelProps> = ({
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [viewMode, setViewMode] = useState<'calendar' | 'timeline'>('calendar');
+  const [toApprove, setToApprove] = useState<BaselineSummary | null>(null);
   const queryClient = useQueryClient();
 
   const { data: driftHistory, isLoading } = useQuery({
@@ -48,10 +56,35 @@ export const DriftTrackingPanel: React.FC<DriftTrackingPanelProps> = ({
     enabled: !!ciId,
   });
 
-  const { data: baseline } = useQuery({
+  const { data: baseline, isError: baselineFailed } = useQuery({
     queryKey: ['drift', 'baseline', ciId],
     queryFn: () => driftApi.getApprovedBaseline(ciId, 'configuration'),
     enabled: !!ciId,
+  });
+
+  const { data: baselines, isError: baselinesFailed } = useQuery({
+    queryKey: ['drift', 'baselines', ciId],
+    queryFn: () => driftApi.listBaselines(ciId),
+    enabled: !!ciId,
+  });
+  const pendingBaselines = baselines?.filter((b) => !b.is_approved) ?? [];
+
+  // The server refuses detection without an approved configuration baseline.
+  const detectBlockedReason = baseline
+    ? null
+    : baseline === null
+      ? 'Detect Now is unavailable until a configuration baseline is approved.'
+      : baselineFailed
+        ? 'Detect Now is unavailable: the approved baseline could not be read.'
+        : 'Detect Now is unavailable while the approved baseline is loading.';
+
+  const approveBaselineMutation = useMutation({
+    mutationFn: (baselineId: string) => driftApi.approveBaseline(baselineId),
+    onSuccess: () => {
+      toast.success('Baseline approved');
+      queryClient.invalidateQueries({ queryKey: ['drift'] });
+    },
+    onError: () => toast.error('Failed to approve baseline'),
   });
 
   const detectDriftMutation = useMutation({
@@ -176,36 +209,41 @@ export const DriftTrackingPanel: React.FC<DriftTrackingPanelProps> = ({
           </p>
         </div>
         <div className="flex gap-2">
-          <Button
+          <DsButton
             variant="outline"
-            size="sm"
+            icon={viewMode === 'calendar' ? 'pulse' : 'calendar'}
             onClick={() => setViewMode(viewMode === 'calendar' ? 'timeline' : 'calendar')}
           >
-            {viewMode === 'calendar' ? <Icon name="pulse" size={16} className="mr-2" /> : <Icon name="calendar" size={16} className="mr-2" />}
             {viewMode === 'calendar' ? 'Timeline View' : 'Calendar View'}
-          </Button>
+          </DsButton>
           {/* POST /drift/baseline and /drift/detect/:ciId require 'write' */}
           <RequirePermission permission="write">
-            <Button
+            <DsButton
               variant="outline"
-              size="sm"
+              icon="calendar"
               onClick={() => createBaselineMutation.mutate()}
               disabled={createBaselineMutation.isPending}
             >
-              <Icon name="calendar" size={16} className="mr-2" />
               Create Baseline
-            </Button>
-            <Button
-              size="sm"
+            </DsButton>
+            <DsButton
+              icon="git-diff"
               onClick={() => detectDriftMutation.mutate()}
-              disabled={detectDriftMutation.isPending}
+              disabled={detectBlockedReason !== null || detectDriftMutation.isPending}
+              aria-describedby={detectBlockedReason ? 'detect-drift-blocked' : undefined}
             >
-              <Icon name="git-diff" size={16} className="mr-2" />
               {detectDriftMutation.isPending ? 'Detecting...' : 'Detect Now'}
-            </Button>
+            </DsButton>
           </RequirePermission>
         </div>
       </div>
+      <RequirePermission permission="write">
+        {detectBlockedReason && (
+          <p id="detect-drift-blocked" className="text-sm text-muted-foreground text-right">
+            {detectBlockedReason}
+          </p>
+        )}
+      </RequirePermission>
 
       {/* Statistics Dashboard */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -271,6 +309,55 @@ export const DriftTrackingPanel: React.FC<DriftTrackingPanelProps> = ({
           </div>
         </Card>
       )}
+
+      {baselinesFailed && <Banner tone="danger">Could not load this CI's baselines.</Banner>}
+
+      {pendingBaselines.length > 0 && (
+        <DsCard as="section" aria-labelledby="pending-baselines">
+          <h4 id="pending-baselines" className="font-semibold">Waiting for approval</h4>
+          <ul className="mt-2 divide-y">
+            {pendingBaselines.map((pending) => (
+              <li key={pending.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                <p className="text-sm">
+                  <span className="font-medium">{pending.snapshot_type} baseline</span>
+                  <span className="text-muted-foreground">
+                    {' '}• Created {formatDistanceToNow(new Date(pending.created_at))} ago by {pending.created_by}
+                  </span>
+                </p>
+                {/* POST /drift/baseline/:baselineId/approve requires the admin role */}
+                <RequirePermission
+                  permission="admin"
+                  fallback={<span className="text-sm text-muted-foreground">waiting for an administrator</span>}
+                >
+                  <DsButton
+                    variant="outline"
+                    aria-label={`Approve ${pending.snapshot_type} baseline created ${dates.pattern(pending.created_at, 'PPpp')}`}
+                    onClick={() => setToApprove(pending)}
+                    disabled={approveBaselineMutation.isPending}
+                  >
+                    Approve
+                  </DsButton>
+                </RequirePermission>
+              </li>
+            ))}
+          </ul>
+        </DsCard>
+      )}
+
+      <ConfirmDialog
+        open={toApprove !== null}
+        title="Approve this baseline?"
+        body={
+          toApprove &&
+          `The ${toApprove.snapshot_type} baseline of ${ciName} created ${dates.pattern(toApprove.created_at, 'PPpp')} by ${toApprove.created_by} will be approved. Drift detection compares against the newest approved configuration baseline. An approval cannot be withdrawn.`
+        }
+        confirmLabel="Approve baseline"
+        onConfirm={() => {
+          if (toApprove) approveBaselineMutation.mutate(toApprove.id);
+          setToApprove(null);
+        }}
+        onCancel={() => setToApprove(null)}
+      />
 
       {isLoading ? (
         <div className="text-center py-12">

@@ -381,6 +381,9 @@ export interface BaselineSnapshot {
   approved_at?: string;
 }
 
+/** A row of `GET /drift/baselines/:ciId`: a baseline without its snapshot data. */
+export type BaselineSummary = Pick<BaselineSnapshot, 'id' | 'snapshot_type' | 'created_by' | 'created_at' | 'is_approved'>;
+
 export interface DependencyGraph {
   nodes: DependencyGraphNode[];
   edges: DependencyGraphEdge[];

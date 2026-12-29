@@ -18,6 +18,8 @@ import {
 import { v4 as uuidv4 } from 'uuid';
 import type { ReferencedWrite } from './impact-prediction-engine';
 
+type BaselineSummary = Pick<BaselineSnapshot, 'id' | 'snapshot_type' | 'created_by' | 'created_at' | 'is_approved'>;
+
 export class ConfigurationDriftDetector {
   private static instance: ConfigurationDriftDetector;
   private neo4jClient = getNeo4jClient();
@@ -434,6 +436,24 @@ export class ConfigurationDriftDetector {
     }
 
     return this.mapRowToBaseline(result.rows[0]);
+  }
+
+  /**
+   * Baselines of the CI's current incarnation in this organization, newest first, without snapshot data.
+   * A foreign or unknown CI has none.
+   */
+  async listBaselines(ciId: string, organizationId: string): Promise<BaselineSummary[]> {
+    const incarnationId = ciIncarnationId(await this.neo4jClient.getCI(ciId, organizationId));
+    if (incarnationId === null) {
+      return [];
+    }
+    const result = await this.postgresClient.query(
+      `SELECT b.id, b.snapshot_type, b.created_by, b.created_at, b.is_approved FROM baseline_snapshots b
+       WHERE b.ci_id = $1 AND b.ci_incarnation_id = $2 AND b.organization_id = $3
+       ORDER BY b.created_at DESC LIMIT 50`,
+      [ciId, incarnationId, organizationId]
+    );
+    return result.rows as BaselineSummary[];
   }
 
   /**

@@ -34,6 +34,7 @@ import {
   Cell,
   Treemap,
 } from 'recharts';
+import { ChartTooltipContent, chartLegendProps } from '@/components/common/chartText';
 
 // Mock data
 const monthlyTrends = [
@@ -239,8 +240,8 @@ export const FinancialManagement: React.FC = () => {
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis dataKey="month" />
                 <YAxis tickFormatter={(value) => `$${(value / 1000).toFixed(0)}K`} />
-                <Tooltip formatter={(value: number) => formatCurrency(value)} />
-                <Legend />
+                <Tooltip content={<ChartTooltipContent />} formatter={(value: number) => formatCurrency(value)} />
+                <Legend {...chartLegendProps} />
                 <Line type="monotone" dataKey="compute" stroke={COLORS[1]} strokeWidth={2} name="Compute" />
                 <Line type="monotone" dataKey="applications" stroke={COLORS[0]} strokeWidth={2} name="Applications" />
                 <Line type="monotone" dataKey="storage" stroke={COLORS[5]} strokeWidth={2} name="Storage" />
@@ -268,7 +269,7 @@ export const FinancialManagement: React.FC = () => {
                     <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                   ))}
                 </Pie>
-                <Tooltip formatter={(value: number) => formatCurrency(value)} />
+                <Tooltip content={<ChartTooltipContent />} formatter={(value: number) => formatCurrency(value)} />
               </RechartsPieChart>
             </ResponsiveContainer>
           </Card>

@@ -4,6 +4,7 @@ import { useCIODashboard, useTimeRange, useExportDashboard } from '@/hooks/useDa
 import { KPICard } from '@/components/dashboard/KPICard';
 import { QueryState } from '@/components/estate/SurfaceState';
 import { brand } from '@/lib/brandColors';
+import { ChartTooltipContent, chartLegendProps } from '@/components/common/chartText';
 import { UnavailableNotice } from '@/components/dashboard/UnavailableNotice';
 import { DashboardHeader, DashboardSection, type RangeOption } from './dashboardChrome';
 import type { CIOMetricsData } from '@/services/dashboard.service';
@@ -161,8 +162,8 @@ const CIOContent: React.FC<{ data: CIOMetricsData; timeRange: TimeRange }> = ({ 
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis dataKey="tier" tick={{ fontSize: 12 }} />
                 <YAxis domain={[95, 100]} tick={{ fontSize: 12 }} />
-                <Tooltip />
-                <Legend />
+                <Tooltip content={<ChartTooltipContent />} />
+                <Legend {...chartLegendProps} />
                 <Bar dataKey="averageAvailability" fill={brand.sky} name="Availability %" radius={[8, 8, 0, 0]} />
                 <Bar dataKey="slaTarget" fill={brand.success} name="SLA Target %" radius={[8, 8, 0, 0]} />
               </BarChart>
@@ -209,7 +210,7 @@ const CIOContent: React.FC<{ data: CIOMetricsData; timeRange: TimeRange }> = ({ 
                     <Cell key={`cell-${index}`} fill={entry.color} />
                   ))}
                 </Pie>
-                <Tooltip />
+                <Tooltip content={<ChartTooltipContent />} />
               </PieChart>
             </ResponsiveContainer>
           ) : (
@@ -248,8 +249,8 @@ const CIOContent: React.FC<{ data: CIOMetricsData; timeRange: TimeRange }> = ({ 
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="priority" tick={{ fontSize: 12 }} />
               <YAxis label={{ value: 'Hours', angle: -90, position: 'insideLeft' }} tick={{ fontSize: 12 }} />
-              <Tooltip />
-              <Legend />
+              <Tooltip content={<ChartTooltipContent />} />
+              <Legend {...chartLegendProps} />
               <Bar dataKey="mttr" fill={brand.danger} name="Actual MTTR" radius={[8, 8, 0, 0]} />
               <Bar dataKey="target" fill={brand.success} name="Target MTTR" radius={[8, 8, 0, 0]} />
             </BarChart>
@@ -322,8 +323,8 @@ const CIOContent: React.FC<{ data: CIOMetricsData; timeRange: TimeRange }> = ({ 
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis type="number" tickFormatter={formatCurrency} tick={{ fontSize: 12 }} />
               <YAxis dataKey="capability" type="category" width={150} tick={{ fontSize: 12 }} />
-              <Tooltip formatter={(value: number) => formatCurrency(value)} />
-              <Legend />
+              <Tooltip content={<ChartTooltipContent />} formatter={(value: number) => formatCurrency(value)} />
+              <Legend {...chartLegendProps} />
               <Bar dataKey="cost" fill="var(--hh-chart-4)" name="Actual Cost" radius={[0, 8, 8, 0]} />
               {hasBudget && (
                 <Bar dataKey="budgetAllocated" fill={brand.success} name="Budget" radius={[0, 8, 8, 0]} />
@@ -350,8 +351,8 @@ const CIOContent: React.FC<{ data: CIOMetricsData; timeRange: TimeRange }> = ({ 
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="month" tick={{ fontSize: 12 }} />
               <YAxis domain={[0, 100]} label={{ value: 'Utilization %', angle: -90, position: 'insideLeft' }} tick={{ fontSize: 12 }} />
-              <Tooltip />
-              <Legend />
+              <Tooltip content={<ChartTooltipContent />} />
+              <Legend {...chartLegendProps} />
               <Line
                 type="monotone"
                 dataKey="computeUtilization"

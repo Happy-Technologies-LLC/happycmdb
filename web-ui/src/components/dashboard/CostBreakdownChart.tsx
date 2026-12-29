@@ -12,6 +12,7 @@ import {
 } from 'recharts';
 import { LiquidGlass } from '@/components/ui/liquid-glass';
 import { brand } from '@/lib/brandColors';
+import { ChartTooltipContent } from '@/components/common/chartText';
 import { CHART_COLORS } from '@happy-technologies/design-system';
 
 export interface CostBreakdownItem {
@@ -49,23 +50,21 @@ export const CostBreakdownChart: React.FC<CostBreakdownChartProps> = ({
     return `$${value.toFixed(0)}`;
   };
 
-  const CustomTooltip = ({ active, payload }: any) => {
-    if (active && payload && payload.length) {
-      const data = payload[0].payload;
-      return (
-        <div className="bg-background border border-border p-3 rounded-lg shadow-lg">
-          <p className="font-semibold">{data.name}</p>
-          <p className="text-sm mt-1">Cost: {formatCurrency(data.value)}</p>
-          {data.children && data.children.length > 0 && (
-            <p className="text-xs text-muted-foreground mt-1">
-              {data.children.length} sub-categories
-            </p>
-          )}
-        </div>
-      );
-    }
-    return null;
-  };
+  // The tile's own fill, also the colour of its tooltip marker: sub-category tiles are white.
+  const tileFill = (node: { depth: number; fill: string }) => (node.depth < 2 ? node.fill : 'white');
+
+  const tooltip = (markColor?: typeof tileFill) => (
+    <ChartTooltipContent
+      heading={(item) => item.name}
+      line={(entry) => `Cost: ${formatCurrency(entry.payload.value)}`}
+      details={(item) =>
+        item.children && item.children.length > 0 && (
+          <div className="mt-1">{item.children.length} sub-categories</div>
+        )
+      }
+      markColor={markColor}
+    />
+  );
 
   const CustomTreemapContent = (props: any) => {
     const { x, y, width, height, name, value, depth } = props;
@@ -80,7 +79,7 @@ export const CostBreakdownChart: React.FC<CostBreakdownChartProps> = ({
           width={width}
           height={height}
           style={{
-            fill: depth < 2 ? props.fill : 'white',
+            fill: tileFill(props),
             stroke: 'white',
             strokeWidth: 2,
             cursor: 'pointer',
@@ -144,7 +143,7 @@ export const CostBreakdownChart: React.FC<CostBreakdownChartProps> = ({
                   />
                 ))}
               </Pie>
-              <Tooltip content={<CustomTooltip />} />
+              <Tooltip content={tooltip()} />
             </PieChart>
           </ResponsiveContainer>
         </div>
@@ -169,7 +168,7 @@ export const CostBreakdownChart: React.FC<CostBreakdownChartProps> = ({
             content={<CustomTreemapContent />}
             onClick={(data) => onItemClick?.(data)}
           >
-            <Tooltip content={<CustomTooltip />} />
+            <Tooltip content={tooltip(tileFill)} />
           </Treemap>
         </ResponsiveContainer>
       </div>

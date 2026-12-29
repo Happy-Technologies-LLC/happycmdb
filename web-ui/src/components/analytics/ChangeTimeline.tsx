@@ -22,6 +22,7 @@ import { ExportButton } from './ExportButton';
 import { AnalyticsPanel } from './MetricCard';
 import { DateRangeParams } from '../../services/analytics.service';
 import { brand } from '@/lib/brandColors';
+import { ChartTooltipContent, chartLegendProps } from '../common/chartText';
 
 export interface ChangeTimelineProps {
   dateRange?: DateRangeParams;
@@ -33,28 +34,6 @@ export const ChangeTimeline: React.FC<ChangeTimelineProps> = ({ dateRange }) => 
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr);
     return `${date.getMonth() + 1}/${date.getDate()}`;
-  };
-
-  const CustomTooltip = ({ active, payload, label }: any) => {
-    if (active && payload && payload.length) {
-      return (
-        <div className="rounded-lg border bg-card p-3 shadow-md">
-          <p className="text-sm font-semibold mb-2">
-            {label}
-          </p>
-          {payload.map((entry: any, index: number) => (
-            <p
-              key={index}
-              className="text-xs block"
-              style={{ color: entry.color }}
-            >
-              {entry.name}: {entry.value}
-            </p>
-          ))}
-        </div>
-      );
-    }
-    return null;
   };
 
   const rows = data ?? [];
@@ -99,11 +78,8 @@ export const ChangeTimeline: React.FC<ChangeTimelineProps> = ({ dateRange }) => 
                 tick={{ fontSize: 12 }}
               />
               <YAxis tick={{ fontSize: 12 }} />
-              <Tooltip content={<CustomTooltip />} />
-              {/* Recharts draws legend text in the series color, too faint on the card; the icon keeps that color. */}
-              <Legend
-                formatter={(value) => <span className="text-[var(--hh-text-primary)]">{value}</span>}
-              />
+              <Tooltip content={<ChartTooltipContent line={(entry) => `${entry.name}: ${entry.value}`} />} />
+              <Legend {...chartLegendProps} />
               <Line
                 type="monotone"
                 dataKey="Created"

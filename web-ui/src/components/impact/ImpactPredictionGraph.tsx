@@ -16,6 +16,7 @@ import { ImpactAnalysis, DependencyGraph } from '../../types';
 import Cytoscape from 'cytoscape';
 import { Icon } from '@happy-technologies/design-system';
 import { brand } from '@/lib/brandColors';
+import { ChartLegendItem } from '../common/chartText';
 
 interface ImpactPredictionGraphProps {
   ciId: string;
@@ -274,22 +275,10 @@ export const ImpactPredictionGraph: React.FC<ImpactPredictionGraphProps> = ({ ci
           style={{ minHeight: '600px' }}
         />
         <div className="mt-4 flex items-center gap-4 text-sm">
-          <div className="flex items-center gap-2">
-            <div className="w-4 h-4 rounded-full bg-red-500"></div>
-            <span>Critical (80-100)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="w-4 h-4 rounded-full bg-orange-500"></div>
-            <span>High (60-80)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="w-4 h-4 rounded-full bg-yellow-500"></div>
-            <span>Medium (40-60)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="w-4 h-4 rounded-full bg-blue-500"></div>
-            <span>Low (0-40)</span>
-          </div>
+          <ChartLegendItem swatchClassName="w-4 h-4 bg-red-500">Critical (80-100)</ChartLegendItem>
+          <ChartLegendItem swatchClassName="w-4 h-4 bg-orange-500">High (60-80)</ChartLegendItem>
+          <ChartLegendItem swatchClassName="w-4 h-4 bg-yellow-500">Medium (40-60)</ChartLegendItem>
+          <ChartLegendItem swatchClassName="w-4 h-4 bg-blue-500">Low (0-40)</ChartLegendItem>
         </div>
       </LiquidGlass>
 

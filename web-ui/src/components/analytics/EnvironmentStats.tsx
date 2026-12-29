@@ -21,6 +21,7 @@ import { useCICountsByEnvironment } from '../../hooks/useAnalytics';
 import { ExportButton } from './ExportButton';
 import { AnalyticsPanel } from './MetricCard';
 import { brand } from '@/lib/brandColors';
+import { ChartLegendItem, ChartTooltipContent } from '../common/chartText';
 
 const ENVIRONMENT_COLORS: Record<string, string> = {
   production: brand.danger,
@@ -37,26 +38,10 @@ export const EnvironmentStats: React.FC = () => {
   const chartData = rows.map((item) => ({
     environment: item.environment,
     count: item.count,
+    fill: ENVIRONMENT_COLORS[item.environment] || brand.sky,
   }));
 
   const totalCIs = rows.reduce((sum, item) => sum + item.count, 0);
-
-  const CustomTooltip = ({ active, payload }: any) => {
-    if (active && payload && payload.length) {
-      const percentage = ((payload[0].value / totalCIs) * 100).toFixed(1);
-      return (
-        <div className="rounded-lg border bg-card p-3 shadow-md">
-          <p className="text-sm font-semibold">
-            {payload[0].payload.environment}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Count: {payload[0].value.toLocaleString()} ({percentage}%)
-          </p>
-        </div>
-      );
-    }
-    return null;
-  };
 
   return (
     <AnalyticsPanel
@@ -88,29 +73,33 @@ export const EnvironmentStats: React.FC = () => {
                 }
               />
               <YAxis tick={{ fontSize: 12 }} />
-              <Tooltip content={<CustomTooltip />} cursor={{ fill: brand.warmAlt }} />
+              <Tooltip
+                content={
+                  <ChartTooltipContent
+                    heading={(row) => row.environment}
+                    line={(entry) =>
+                      `Count: ${entry.value.toLocaleString()} (${((entry.value / totalCIs) * 100).toFixed(1)}%)`
+                    }
+                  />
+                }
+                cursor={{ fill: brand.warmAlt }}
+              />
               <Bar dataKey="count" radius={[8, 8, 0, 0]}>
                 {chartData.map((entry, index) => (
                   <Cell
                     key={`cell-${index}`}
-                    fill={ENVIRONMENT_COLORS[entry.environment] || brand.sky}
+                    fill={entry.fill}
                   />
                 ))}
               </Bar>
             </BarChart>
           </ResponsiveContainer>
 
-          <div className="flex flex-wrap justify-center mt-4 gap-4">
+          <div className="flex flex-wrap justify-center mt-4 gap-4 text-xs">
             {Object.entries(ENVIRONMENT_COLORS).map(([env, color]) => (
-              <div key={env} className="flex items-center gap-2">
-                <div
-                  className="w-3 h-3 rounded-full"
-                  style={{ backgroundColor: color }}
-                />
-                <span className="text-xs">
-                  {env.charAt(0).toUpperCase() + env.slice(1)}
-                </span>
-              </div>
+              <ChartLegendItem key={env} color={color}>
+                {env.charAt(0).toUpperCase() + env.slice(1)}
+              </ChartLegendItem>
             ))}
           </div>
         </>

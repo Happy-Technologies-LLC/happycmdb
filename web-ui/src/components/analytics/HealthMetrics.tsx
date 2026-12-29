@@ -23,6 +23,7 @@ import { ExportButton } from './ExportButton';
 import { AnalyticsPanel } from './MetricCard';
 import { DateRangeParams } from '../../services/analytics.service';
 import { brand } from '@/lib/brandColors';
+import { ChartTooltipContent, chartLegendProps } from '../common/chartText';
 
 export interface HealthMetricsProps {
   dateRange?: DateRangeParams;
@@ -37,28 +38,6 @@ export const HealthMetrics: React.FC<HealthMetricsProps> = ({ dateRange }) => {
     return `${date.getMonth() + 1}/${date.getDate()} ${date.getHours()}:${String(
       date.getMinutes()
     ).padStart(2, '0')}`;
-  };
-
-  const CustomTooltip = ({ active, payload, label }: any) => {
-    if (active && payload && payload.length) {
-      return (
-        <div className="rounded-lg border bg-card p-3 shadow-md">
-          <p className="text-sm font-semibold mb-2">
-            {label}
-          </p>
-          {payload.map((entry: any, index: number) => (
-            <p
-              key={index}
-              className="text-xs block"
-              style={{ color: entry.color }}
-            >
-              {entry.name}: {entry.value?.toFixed(1)}%
-            </p>
-          ))}
-        </div>
-      );
-    }
-    return null;
   };
 
   const renderChart = (metrics: NonNullable<typeof data>) => {
@@ -118,8 +97,8 @@ export const HealthMetrics: React.FC<HealthMetricsProps> = ({ dateRange }) => {
               domain={[0, 100]}
               label={{ value: 'Usage (%)', angle: -90, position: 'insideLeft' }}
             />
-            <Tooltip content={<CustomTooltip />} />
-            <Legend />
+            <Tooltip content={<ChartTooltipContent line={(entry) => `${entry.name}: ${entry.value?.toFixed(1)}%`} />} />
+            <Legend {...chartLegendProps} />
             <Line
               type="monotone"
               dataKey="CPU"

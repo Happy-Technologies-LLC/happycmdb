@@ -11,6 +11,7 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
 import { brand } from '@/lib/brandColors';
+import { ChartTooltipContent } from '../common/chartText';
 import { readFailure, useReadRefusal } from './readState';
 
 const RANGE_OPTIONS = [
@@ -18,12 +19,6 @@ const RANGE_OPTIONS = [
   { value: '30', label: 'Last 30 days' },
   { value: '90', label: 'Last 90 days' },
 ];
-
-const TOOLTIP_STYLE = {
-  backgroundColor: 'var(--hh-card)',
-  border: '1px solid var(--hh-border)',
-  borderRadius: '8px',
-};
 
 /** ISO bounds of the last `days` days, ending now. */
 function rangeBounds(days: number): { dateFrom: string; dateTo: string } {
@@ -196,7 +191,7 @@ export const CostAnalyticsDashboard: React.FC = () => {
               <XAxis dataKey="date" fontSize={12} />
               <YAxis fontSize={12} tickFormatter={(value) => `$${value}`} />
               <Tooltip
-                contentStyle={TOOLTIP_STYLE}
+                content={<ChartTooltipContent />}
                 formatter={(value: number) => [money(value, 4) ?? EMPTY_VALUE, 'Cost']}
               />
               <Area type="monotone" dataKey="cost" stroke={brand.sky} fillOpacity={1} fill="url(#costGradient)" />
@@ -212,7 +207,7 @@ export const CostAnalyticsDashboard: React.FC = () => {
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="date" fontSize={12} />
               <YAxis fontSize={12} />
-              <Tooltip contentStyle={TOOLTIP_STYLE} />
+              <Tooltip content={<ChartTooltipContent />} />
               <Bar dataKey="sessions" fill="var(--hh-chart-4)" radius={[8, 8, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
@@ -233,7 +228,7 @@ export const CostAnalyticsDashboard: React.FC = () => {
               </Pie>
               <Tooltip
                 formatter={(value: number) => money(value, 4) ?? EMPTY_VALUE}
-                contentStyle={TOOLTIP_STYLE}
+                content={<ChartTooltipContent />}
               />
             </PieChart>
           </ResponsiveContainer>

@@ -15,6 +15,7 @@ import { CostTrendChart } from '@/components/dashboard/CostTrendChart';
 import { CostBreakdownChart } from '@/components/dashboard/CostBreakdownChart';
 import { QueryState } from '@/components/estate/SurfaceState';
 import { brand } from '@/lib/brandColors';
+import { ChartTooltipContent, chartLegendProps } from '@/components/common/chartText';
 import {
   EMPTY_VALUE,
   averageKnown,
@@ -259,7 +260,7 @@ export const FinOpsDashboard: React.FC = () => {
                     <Cell key={`cell-${index}`} fill={entry.color} />
                   ))}
                 </Pie>
-                <Tooltip formatter={(value: number) => formatCurrency(value)} />
+                <Tooltip content={<ChartTooltipContent />} formatter={(value: number) => formatCurrency(value)} />
               </PieChart>
             </ResponsiveContainer>
           ) : (
@@ -290,8 +291,8 @@ export const FinOpsDashboard: React.FC = () => {
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis dataKey="category" angle={-45} textAnchor="end" height={80} tick={{ fontSize: 12 }} />
                 <YAxis tickFormatter={formatCurrency} tick={{ fontSize: 12 }} />
-                <Tooltip formatter={(value: number) => formatCurrency(value)} />
-                <Legend />
+                <Tooltip content={<ChartTooltipContent />} formatter={(value: number) => formatCurrency(value)} />
+                <Legend {...chartLegendProps} />
                 <Bar dataKey="onPrem" fill="var(--hh-chart-4)" name="On-Premise" radius={[8, 8, 0, 0]} />
                 <Bar dataKey="cloud" fill={brand.sky} name="Cloud" radius={[8, 8, 0, 0]} />
               </BarChart>
@@ -338,8 +339,8 @@ export const FinOpsDashboard: React.FC = () => {
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis type="number" tickFormatter={formatCurrency} tick={{ fontSize: 12 }} />
               <YAxis dataKey="capability" type="category" width={150} tick={{ fontSize: 12 }} />
-              <Tooltip formatter={(value: number) => formatCurrency(value)} />
-              <Legend />
+              <Tooltip content={<ChartTooltipContent />} formatter={(value: number) => formatCurrency(value)} />
+              <Legend {...chartLegendProps} />
               {hasBudget && (
                 <Bar dataKey="budgetAllocated" fill={brand.success} name="Budget" radius={[0, 8, 8, 0]} />
               )}

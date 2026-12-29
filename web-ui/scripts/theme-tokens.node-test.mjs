@@ -165,11 +165,13 @@ describe('built web-ui theme tokens', () => {
 
   it('gives primary text at least 4.5:1 on the card surface in the light and dark themes', () => {
     for (const theme of ['light', 'dark']) {
-      // The analytics panels are design-system Cards, whose background is --hh-surface-fill.
       const text = computed(themed[theme], '--hh-text-primary');
-      const card = computed(themed[theme], '--hh-surface-fill');
-      const ratio = contrast(text, card);
-      assert.ok(ratio >= 4.5, `${theme}: ${text} on ${card} is ${ratio.toFixed(2)}:1`);
+      // Design-system Cards and the chart tooltips draw on --hh-surface-fill; `bg-card` surfaces draw on --white.
+      for (const surface of ['--hh-surface-fill', '--white']) {
+        const card = computed(themed[theme], surface);
+        const ratio = contrast(text, card);
+        assert.ok(ratio >= 4.5, `${theme}: ${text} on ${surface} ${card} is ${ratio.toFixed(2)}:1`);
+      }
     }
   });
 

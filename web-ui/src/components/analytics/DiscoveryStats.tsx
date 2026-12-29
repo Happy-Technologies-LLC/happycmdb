@@ -14,6 +14,7 @@ import { ExportButton } from './ExportButton';
 import { AnalyticsPanel, MetricCard } from './MetricCard';
 import { DateRangeParams } from '../../services/analytics.service';
 import { brand } from '@/lib/brandColors';
+import { ChartTooltipContent } from '../common/chartText';
 import { useDateFormatter } from '../../lib/format-date';
 
 interface DiscoveryStatsProps {
@@ -29,26 +30,6 @@ export const DiscoveryStats: React.FC<DiscoveryStatsProps> = ({ dateRange }) => 
     value: provider.count,
     color: [brand.sky, brand.success, brand.warning, brand.danger][index % 4],
   }));
-
-  const CustomTooltip = ({
-    active,
-    payload,
-  }: {
-    active?: boolean;
-    payload?: Array<{ name?: string; value?: number }>;
-  }) => {
-    if (active && payload?.length) {
-      return (
-        <div className="rounded-lg border bg-card p-3 shadow-md">
-          <p className="text-sm font-semibold">{payload[0].name}</p>
-          <p className="text-xs text-muted-foreground">
-            {payload[0].value} discoveries
-          </p>
-        </div>
-      );
-    }
-    return null;
-  };
 
   return (
     <AnalyticsPanel
@@ -111,7 +92,14 @@ export const DiscoveryStats: React.FC<DiscoveryStatsProps> = ({ dateRange }) => 
                     <Cell key={`cell-${index}`} fill={entry.color} />
                   ))}
                 </Pie>
-                <Tooltip content={<CustomTooltip />} />
+                <Tooltip
+                  content={
+                    <ChartTooltipContent
+                      heading={(slice) => slice.name}
+                      line={(entry) => `${entry.value} discoveries`}
+                    />
+                  }
+                />
               </PieChart>
             </ResponsiveContainer>
           </div>

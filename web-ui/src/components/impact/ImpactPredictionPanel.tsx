@@ -20,6 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import CITypeBadge from '../ci/CITypeBadge';
 import CIStatusBadge from '../ci/CIStatusBadge';
+import { ChartLegendItem, ChartTooltipContent } from '../common/chartText';
 import {
   Treemap,
   ResponsiveContainer,
@@ -83,27 +84,29 @@ interface TreemapData {
   type: string;
   status: string;
   environment: string;
+  fill: string;
 }
 
+const IMPACT_TYPE_COLORS: Record<string, string> = {
+  server: brand.impactServer,
+  'virtual-machine': brand.impactVirtualMachine,
+  container: brand.impactContainer,
+  application: brand.impactApplication,
+  service: brand.impactService,
+  database: brand.impactDatabase,
+  'network-device': brand.impactNetworkDevice,
+  storage: brand.impactStorage,
+  'load-balancer': brand.impactLoadBalancer,
+  'cloud-resource': brand.impactCloudResource,
+};
+
+const impactTileColor = (type: string) => IMPACT_TYPE_COLORS[type] || brand.impactUnknown;
+
 const CustomTreemapContent = (props: any) => {
-  const { x, y, width, height, name, type, status } = props;
+  const { x, y, width, height, name, fill, status } = props;
 
   if (width < 60 || height < 30 || !name) return null;
 
-  const typeColors: Record<string, string> = {
-    server: brand.impactServer,
-    'virtual-machine': brand.impactVirtualMachine,
-    container: brand.impactContainer,
-    application: brand.impactApplication,
-    service: brand.impactService,
-    database: brand.impactDatabase,
-    'network-device': brand.impactNetworkDevice,
-    storage: brand.impactStorage,
-    'load-balancer': brand.impactLoadBalancer,
-    'cloud-resource': brand.impactCloudResource,
-  };
-
-  const bgColor = typeColors[type] || brand.impactUnknown;
   const borderColor = status === 'active' ? brand.impactActive : brand.impactInactive;
 
   return (
@@ -114,7 +117,7 @@ const CustomTreemapContent = (props: any) => {
         width={width}
         height={height}
         style={{
-          fill: bgColor,
+          fill,
           stroke: borderColor,
           strokeWidth: 2,
           opacity: 0.8,
@@ -330,6 +333,21 @@ export const ImpactPredictionPanel: React.FC<ImpactPredictionPanelProps> = ({
     return recommendations;
   };
 
+  const tileTooltip = (
+    <ChartTooltipContent
+      line={(entry) => <span className="text-sm font-bold">{entry.payload.name}</span>}
+      details={(tile) => (
+        <>
+          <div className="my-1 flex gap-2">
+            <CITypeBadge type={tile.type} size="small" />
+            <CIStatusBadge status={tile.status} size="small" />
+          </div>
+          <div>Environment: {tile.environment}</div>
+        </>
+      )}
+    />
+  );
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -533,22 +551,10 @@ export const ImpactPredictionPanel: React.FC<ImpactPredictionPanelProps> = ({
 
             {/* Legend */}
             <div className="mt-4 flex items-center gap-6 text-sm">
-              <div className="flex items-center gap-2">
-                <div className="w-4 h-4 rounded-full bg-red-500"></div>
-                <span>Critical (80-100)</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="w-4 h-4 rounded-full bg-orange-500"></div>
-                <span>High (60-80)</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="w-4 h-4 rounded-full bg-yellow-500"></div>
-                <span>Medium (40-60)</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="w-4 h-4 rounded-full bg-blue-500"></div>
-                <span>Low (0-40)</span>
-              </div>
+              <ChartLegendItem swatchClassName="w-4 h-4 bg-red-500">Critical (80-100)</ChartLegendItem>
+              <ChartLegendItem swatchClassName="w-4 h-4 bg-orange-500">High (60-80)</ChartLegendItem>
+              <ChartLegendItem swatchClassName="w-4 h-4 bg-yellow-500">Medium (40-60)</ChartLegendItem>
+              <ChartLegendItem swatchClassName="w-4 h-4 bg-blue-500">Low (0-40)</ChartLegendItem>
             </div>
           </LiquidGlass>
 
@@ -662,32 +668,14 @@ export const ImpactPredictionPanel: React.FC<ImpactPredictionPanelProps> = ({
                       type: ci.type,
                       status: ci.status,
                       environment: ci.environment,
+                      fill: impactTileColor(ci.type),
                     }))}
                     dataKey="size"
                     aspectRatio={4 / 3}
                     stroke="white"
                     content={<CustomTreemapContent />}
                   >
-                    <RechartsTooltip
-                      content={({ active, payload }) => {
-                        if (active && payload && payload.length) {
-                          const data = payload[0].payload;
-                          return (
-                            <Card className="p-3 shadow-lg">
-                              <p className="text-sm font-bold mb-2">{data.name}</p>
-                              <div className="flex gap-2 mb-1">
-                                <CITypeBadge type={data.type} size="small" />
-                                <CIStatusBadge status={data.status} size="small" />
-                              </div>
-                              <p className="text-xs text-muted-foreground">
-                                Environment: {data.environment}
-                              </p>
-                            </Card>
-                          );
-                        }
-                        return null;
-                      }}
-                    />
+                    <RechartsTooltip content={tileTooltip} />
                   </Treemap>
                 </ResponsiveContainer>
 
@@ -731,32 +719,14 @@ export const ImpactPredictionPanel: React.FC<ImpactPredictionPanelProps> = ({
                       type: ci.type,
                       status: ci.status,
                       environment: ci.environment,
+                      fill: impactTileColor(ci.type),
                     }))}
                     dataKey="size"
                     aspectRatio={4 / 3}
                     stroke="white"
                     content={<CustomTreemapContent />}
                   >
-                    <RechartsTooltip
-                      content={({ active, payload }) => {
-                        if (active && payload && payload.length) {
-                          const data = payload[0].payload;
-                          return (
-                            <Card className="p-3 shadow-lg">
-                              <p className="text-sm font-bold mb-2">{data.name}</p>
-                              <div className="flex gap-2 mb-1">
-                                <CITypeBadge type={data.type} size="small" />
-                                <CIStatusBadge status={data.status} size="small" />
-                              </div>
-                              <p className="text-xs text-muted-foreground">
-                                Environment: {data.environment}
-                              </p>
-                            </Card>
-                          );
-                        }
-                        return null;
-                      }}
-                    />
+                    <RechartsTooltip content={tileTooltip} />
                   </Treemap>
                 </ResponsiveContainer>
 

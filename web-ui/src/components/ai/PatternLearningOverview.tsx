@@ -9,13 +9,8 @@ import { QueryState } from '@/components/estate/SurfaceState';
 import { EMPTY_VALUE, NOT_AVAILABLE, averageKnown, formatCount, isKnown } from '@/lib/dashboardValue';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { brand } from '@/lib/brandColors';
+import { ChartTooltipContent } from '../common/chartText';
 import { readFailure, useReadRefusal } from './readState';
-
-const TOOLTIP_STYLE = {
-  backgroundColor: 'var(--hh-card)',
-  border: '1px solid var(--hh-border)',
-  borderRadius: '8px',
-};
 
 const FLYWHEEL_STEPS: Array<{ title: string; text: string; tone: string }> = [
   {
@@ -154,7 +149,7 @@ export const PatternLearningOverview: React.FC = () => {
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="date" fontSize={12} />
               <YAxis fontSize={12} />
-              <Tooltip contentStyle={TOOLTIP_STYLE} />
+              <Tooltip content={<ChartTooltipContent />} />
               <Area type="monotone" dataKey="cost" stroke={brand.sky} fillOpacity={1} fill="url(#costGradient)" />
             </AreaChart>
           </ResponsiveContainer>
@@ -170,7 +165,7 @@ export const PatternLearningOverview: React.FC = () => {
                   <Cell key={`cell-${index}`} fill={entry.color} />
                 ))}
               </Pie>
-              <Tooltip contentStyle={TOOLTIP_STYLE} />
+              <Tooltip content={<ChartTooltipContent />} />
             </PieChart>
           </ResponsiveContainer>
         </Card>

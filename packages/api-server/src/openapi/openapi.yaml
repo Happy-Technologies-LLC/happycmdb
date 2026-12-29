@@ -2700,6 +2700,20 @@ paths:
           in: query
           schema:
             $ref: '#/components/schemas/CredentialScope'
+        - name: category
+          in: query
+          description: >-
+            Protocol group. discovery: aws_iam, azure_sp, gcp_sa, ssh_key, ssh_password, snmp_v2c, snmp_v3.
+            connector: oauth2, api_key, basic, bearer.
+          schema:
+            type: string
+            enum: [discovery, connector]
+        - name: search
+          in: query
+          description: Case-insensitive text in the name or description; `%` and `_` match literally
+          schema:
+            type: string
+            maxLength: 255
         - name: tags
           in: query
           schema:
@@ -2726,6 +2740,7 @@ paths:
                       $ref: '#/components/schemas/CredentialSummary'
                   total:
                     type: integer
+                    description: Count of all the caller's rows matching the filters, not only the rows of this page
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':

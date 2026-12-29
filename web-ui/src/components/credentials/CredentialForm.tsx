@@ -561,6 +561,7 @@ export const CredentialForm: React.FC<CredentialFormProps> = ({
                   value={field.value}
                   onChange={field.onChange}
                   options={SCOPE_OPTIONS}
+                  disabled={!!credential}
                 />
               )}
             />

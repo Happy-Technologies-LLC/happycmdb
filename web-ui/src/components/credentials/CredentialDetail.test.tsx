@@ -1,6 +1,6 @@
 // Copyright 2026 Happy Technologies LLC
 // SPDX-License-Identifier: Apache-2.0
-// The credential detail: write controls follow the role, secrets stay masked, and an absent figure is never rendered as a value.
+// The credential detail: write controls follow the role, stored values are never shown, and an absent figure is never rendered as a value.
 import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -57,43 +57,32 @@ describe('CredentialDetail figures', () => {
     expect(screen.getByText('Usage').nextElementSibling).not.toHaveTextContent('definitions');
   });
 
-  it('a field the credential does not hold is not listed, and a bad timestamp is not shown as a date', () => {
+  it('a bad or missing timestamp is not shown as a date', () => {
     render(
       <CredentialDetail
-        credential={Object.assign(credential('azure_sp', { client_id: 'cid', tenant_id: 'tid' }), { updated_at: undefined })}
+        credential={Object.assign(credential('azure_sp', {}), { updated_at: undefined })}
         onEdit={vi.fn()} onDelete={vi.fn()}
       />,
     );
-    expect(screen.getByText('Client ID')).toBeInTheDocument();
-    expect(screen.queryByText('Subscription ID')).not.toBeInTheDocument();
     expect(screen.queryByText('Last updated')).not.toBeInTheDocument();
     expect(screen.queryByText(/invalid date/i)).not.toBeInTheDocument();
   });
 });
 
 describe('CredentialDetail secrets', () => {
-  it('shows secret values masked, reveals only the partial identifier on request, and never writes a secret to the DOM', () => {
+  it('says stored values are never shown, with no masked rows and no button to show them', () => {
     const secret = secretMarker('secret-key');
-    const password = secretMarker('password');
-    const view = (protocol: string, credentials: Record<string, unknown>) =>
-      render(<CredentialDetail credential={credential(protocol, credentials)} onEdit={vi.fn()} onDelete={vi.fn()} />);
-
-    view('aws_iam', { access_key_id: 'AKIA-visible', secret_access_key: secret });
-    const value = (label: string) => screen.getByText(label).nextElementSibling!;
-    expect(value('Access Key ID')).toHaveTextContent('••••••••••••');
-    expect(screen.queryByText('AKIA-visible')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /show partial values/i }));
-    expect(value('Access Key ID')).toHaveTextContent('AKIA-visible');
-    expect(value('Secret Access Key')).toHaveTextContent('••••••••••••');
+    render(
+      <CredentialDetail
+        credential={credential('aws_iam', { access_key_id: 'fake-AKIA-visible', secret_access_key: secret })}
+        onEdit={vi.fn()} onDelete={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('Stored values are encrypted and never shown.')).toBeInTheDocument();
+    expect(screen.queryByText(/Access Key/)).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('•');
+    expect(screen.queryByRole('button', { name: /values/i })).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('fake-AKIA-visible');
     expect(domLeaks(secret)).toEqual([]);
-    fireEvent.click(screen.getByRole('button', { name: /hide partial values/i }));
-    expect(value('Access Key ID')).toHaveTextContent('••••••••••••');
-    cleanup();
-
-    view('ssh_password', { username: 'svc', password });
-    fireEvent.click(screen.getByRole('button', { name: /show partial values/i }));
-    expect(screen.getByText('svc')).toBeInTheDocument();
-    expect(screen.getByText('Password').nextElementSibling).toHaveTextContent('••••••••••••');
-    expect(domLeaks(password)).toEqual([]);
   });
 });

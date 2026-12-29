@@ -20,11 +20,20 @@ import { logger, errorClassFields, assertAffinityBounds, INVALID_SECRET_REF, isS
 export interface CredentialFilters {
   protocol?: string;
   scope?: string;
+  category?: keyof typeof CATEGORY_PROTOCOLS;
+  /** Text the name or description contains, whatever its case; `%`, `_` and `\` stand for themselves. */
+  search?: string;
   tags?: string[];
   created_by?: string;
   limit?: number;
   offset?: number;
 }
+
+/** HAP-4187: the protocol groups the credential list filters by. */
+const CATEGORY_PROTOCOLS = {
+  discovery: ['aws_iam', 'azure_sp', 'gcp_sa', 'ssh_key', 'ssh_password', 'snmp_v2c', 'snmp_v3'],
+  connector: ['oauth2', 'api_key', 'basic', 'bearer'],
+} as const;
 
 /** HAP-774 §2.1: ssh is the only runnable credential-backed discovery provider. */
 export const DISCOVERY_CREDENTIAL_PROTOCOLS = ['ssh_password', 'ssh_key'] as const;
@@ -474,11 +483,12 @@ export class CredentialCRUDService {
     return (rows as Array<{ organization_id: string }>).map(row => row.organization_id);
   }
 
+  /** One page of the caller's credential summaries; `total` counts every row the same filters match. */
   async list(
     createdBy: string,
     organizationId: string,
     filters?: CredentialFilters
-  ): Promise<UnifiedCredentialSummary[]> {
+  ): Promise<{ data: UnifiedCredentialSummary[]; total: number }> {
     const client = await this.pool.connect();
     try {
       const conditions: string[] = ['created_by = $1', 'organization_id = $2'];
@@ -490,13 +500,25 @@ export class CredentialCRUDService {
         params.push(filters.protocol);
       }
 
+      if (filters?.category !== undefined) {
+        conditions.push(`protocol = ANY($${paramIndex++}::text[])`);
+        params.push(CATEGORY_PROTOCOLS[filters.category]);
+      }
+
+      if (filters?.search !== undefined && filters.search !== '') {
+        // Parenthesised so the OR stays inside the owner and organization predicates. Backslash is ILIKE's default escape.
+        conditions.push(`(name ILIKE $${paramIndex} OR description ILIKE $${paramIndex})`);
+        paramIndex++;
+        params.push(`%${filters.search.replace(/[\\%_]/g, '\\$&')}%`);
+      }
+
       if (filters?.scope) {
         conditions.push(`scope = $${paramIndex++}`);
         params.push(filters.scope);
       }
 
       if (filters?.created_by && filters.created_by !== createdBy) {
-        return [];
+        return { data: [], total: 0 };
       }
 
       if (filters?.tags && filters.tags.length > 0) {
@@ -505,6 +527,10 @@ export class CredentialCRUDService {
       }
 
       const whereClause = `WHERE ${conditions.join(' AND ')}`;
+      const counted = await client.query<{ total: string }>(
+        `SELECT COUNT(*) AS total FROM credential_summaries ${whereClause}`,
+        params
+      );
 
       const limit = filters?.limit || 100;
       const offset = filters?.offset || 0;
@@ -521,12 +547,12 @@ export class CredentialCRUDService {
             WHERE cc.credential_id = cs.id AND cc.organization_id = cs.organization_id) AS connector_usage_count
         FROM credential_summaries cs
         ${whereClause}
-        ORDER BY cs.created_at DESC
+        ORDER BY cs.created_at DESC, cs.id
         LIMIT $${paramIndex++} OFFSET $${paramIndex++}`,
         [...params, limit, offset]
       );
 
-      return result.rows.map((row) => ({
+      const data = result.rows.map((row) => ({
         id: row.id,
         name: row.name,
         description: row.description,
@@ -541,6 +567,7 @@ export class CredentialCRUDService {
         usage_count: parseInt(row.usage_count, 10),
         connector_usage_count: parseInt(row.connector_usage_count, 10),
       }));
+      return { data, total: Number(counted.rows[0]?.total) };
     } finally {
       client.release();
     }

@@ -467,12 +467,12 @@ it('enforces owner and organization in SQL even when the service is called direc
   const service = new UnifiedCredentialService(pool as unknown as Pool);
   expect(await service.getById(aId, 'b', B)).toBeNull();
   expect(await service.getById(aId, 'viewer', A)).toBeNull();
-  expect(await service.list('b', B)).toEqual([]);
+  expect(await service.list('b', B)).toEqual({ data: [], total: 0 });
   await expect(service.update(aId, { credentials: { key: 'poison' } }, 'b', B, true)).rejects.toBeInstanceOf(Error);
   await expect(service.delete(aId, 'b', B, true)).rejects.toBeInstanceOf(Error);
   expect(await service.getById(aId, null as unknown as string, A)).toBeNull();
   expect(await service.getById(aId, 'a', null as unknown as string)).toBeNull();
-  expect(await service.list(null as unknown as string, A)).toEqual([]);
+  expect(await service.list(null as unknown as string, A)).toEqual({ data: [], total: 0 });
   const sets = new CredentialSetService(pool as unknown as Pool);
   expect(await sets.list(null as unknown as string, A)).toEqual([]);
   const owned = await service.getById(aId, 'a', A);

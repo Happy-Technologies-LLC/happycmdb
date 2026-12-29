@@ -1,7 +1,7 @@
 // Copyright 2026 Happy Technologies LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Badge,
   Button,
@@ -26,6 +26,8 @@ import {
   type UnifiedCredentialInput,
   type UnifiedCredential,
   type AuthProtocol,
+  type CredentialAffinity,
+  type CredentialCategory,
 } from '@/services/credential.service';
 import { useToast } from '@/contexts/ToastContext';
 import { formatProtocol } from '@/lib/credential-display';
@@ -35,6 +37,13 @@ import { useDateFormatter } from '../lib/format-date';
 // The DS Dialog is a narrow panel (max-w-md); the credential form and detail need the wide one. Its body scrolls, the panel does not.
 const DIALOG_WIDE = 'max-w-3xl!';
 const DIALOG_BODY = 'max-h-[85vh] overflow-y-auto p-6';
+
+/** How long typing must pause before the search is sent, as on the CI list. */
+const SEARCH_DEBOUNCE_MS = 300;
+
+/** An empty affinity list and an absent one mean the same, so adding then removing an entry is not a change. */
+const affinityKey = (affinity: CredentialAffinity) =>
+  JSON.stringify(Object.entries(affinity).filter(([, value]) => !Array.isArray(value) || value.length > 0));
 
 export const Credentials: React.FC = () => {
   const dates = useDateFormatter();
@@ -46,9 +55,14 @@ export const Credentials: React.FC = () => {
   const [loading, setLoading] = useState(true);
   // The read's failure as thrown (boxed: a throw of nothing is still a failure), so QueryState can tell a 403 from any other error.
   const [loadError, setLoadError] = useState<{ error: unknown } | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  // What is typed, and what has been sent to the server.
+  const [searchText, setSearchText] = useState('');
+  const [search, setSearch] = useState('');
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(searchTimer.current), []);
+  const latestLoad = useRef(0);
   const [protocolFilter, setProtocolFilter] = useState<AuthProtocol | 'all'>('all');
-  const [categoryFilter, setCategoryFilter] = useState<'all' | 'discovery' | 'connector'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<CredentialCategory | 'all'>('all');
 
   // Dialog states
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -58,48 +72,52 @@ export const Credentials: React.FC = () => {
   const [selectedCredential, setSelectedCredential] = useState<UnifiedCredential | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const isDiscoveryProtocol = (protocol: AuthProtocol): boolean => {
-    return ['aws_iam', 'azure_sp', 'gcp_sa', 'ssh_key', 'ssh_password', 'snmp_v2c', 'snmp_v3'].includes(protocol);
-  };
-
-  const isConnectorProtocol = (protocol: AuthProtocol): boolean => {
-    return ['oauth2', 'api_key', 'basic', 'bearer'].includes(protocol);
-  };
-
   const loadCredentials = async () => {
+    // Only the newest read may change the page: an earlier search can answer after a later one.
+    const load = ++latestLoad.current;
     try {
       setLoading(true);
       setLoadError(null);
       const response = await credentialService.listCredentials({
         limit: rowsPerPage,
-        page: page,
+        offset: page * rowsPerPage,
+        search: search || undefined,
+        category: categoryFilter !== 'all' ? categoryFilter : undefined,
         protocol: protocolFilter !== 'all' ? protocolFilter : undefined,
       });
+      if (load !== latestLoad.current) return;
 
-      // Apply category filter client-side
-      let filteredData = response.data;
-      if (categoryFilter === 'discovery') {
-        filteredData = response.data.filter((cred) => isDiscoveryProtocol(cred.protocol));
-      } else if (categoryFilter === 'connector') {
-        filteredData = response.data.filter((cred) => isConnectorProtocol(cred.protocol));
+      // This page no longer has rows (its last one was deleted): go back to the last page that does.
+      if (page > 0 && page * rowsPerPage >= response.total) {
+        setPage(Math.max(0, Math.ceil(response.total / rowsPerPage) - 1));
+        return;
       }
-
-      setCredentials(filteredData);
-      setTotal(filteredData.length);
+      setCredentials(response.data);
+      setTotal(response.total);
     } catch (error) {
+      if (load !== latestLoad.current) return;
       logClientError('Failed to load credentials:', error);
       // A failed read shows an error, never the previous rows or an empty list.
       setCredentials([]);
       setTotal(0);
       setLoadError({ error });
     } finally {
-      setLoading(false);
+      if (load === latestLoad.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadCredentials();
-  }, [page, rowsPerPage, searchQuery, protocolFilter, categoryFilter]);
+  }, [page, rowsPerPage, search, protocolFilter, categoryFilter]);
+
+  const handleSearchChange = (text: string) => {
+    setSearchText(text);
+    clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => {
+      setSearch(text.trim());
+      setPage(0);
+    }, SEARCH_DEBOUNCE_MS);
+  };
 
   const handleCreate = async (data: UnifiedCredentialInput) => {
     try {
@@ -121,11 +139,16 @@ export const Credentials: React.FC = () => {
     if (!selectedCredential) return;
     try {
       setIsSubmitting(true);
+      // HAP-4187: sent only when edited. The stored side takes the same default as the form.
+      const affinityChanged =
+        data.affinity !== undefined &&
+        affinityKey(data.affinity) !== affinityKey(selectedCredential.affinity ?? { priority: 5 });
       await credentialService.updateCredential(selectedCredential.id, {
         name: data.name,
         description: data.description,
         // HAP-1227: the stored secret stays unless a new payload was typed; the redacted read is never sent back.
         ...(hasSecretEntry(data.credentials) && { credentials: data.credentials }),
+        ...(affinityChanged && { affinity: data.affinity }),
         tags: data.tags,
       });
       setEditDialogOpen(false);
@@ -317,9 +340,10 @@ export const Credentials: React.FC = () => {
           icon="magnifying-glass"
           type="text"
           aria-label="Search credentials"
-          placeholder="Search credentials by name or type..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search by name or description..."
+          value={searchText}
+          maxLength={255}
+          onChange={(e) => handleSearchChange(e.target.value)}
           containerClassName="min-w-[250px] flex-1"
         />
         <NativeSelect
@@ -327,8 +351,9 @@ export const Credentials: React.FC = () => {
           aria-label="Category"
           value={categoryFilter}
           onChange={(e) => {
-            setCategoryFilter(e.target.value as 'all' | 'discovery' | 'connector');
+            setCategoryFilter(e.target.value as CredentialCategory | 'all');
             setProtocolFilter('all'); // Reset protocol filter when category changes
+            setPage(0);
           }}
           containerClassName="min-w-[150px]"
         >
@@ -345,6 +370,7 @@ export const Credentials: React.FC = () => {
             if (e.target.value !== 'all') {
               setCategoryFilter('all'); // Clear category filter when specific protocol is selected
             }
+            setPage(0);
           }}
           containerClassName="min-w-[180px]"
         >

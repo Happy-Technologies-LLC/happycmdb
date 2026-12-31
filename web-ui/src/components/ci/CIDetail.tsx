@@ -21,6 +21,7 @@ import {
 } from '@happy-technologies/design-system';
 import { useNavigate } from 'react-router-dom';
 import { useCI } from '../../hooks/useCIs';
+import { isSourceOwnedCIType } from '../../services/ci.service';
 import { useCIRelationships, useImpactEnvelope } from '../../hooks/useCIRelationships';
 import type { CIRelationship, ImpactEdge } from '../../services/ci.service';
 import CurrentnessBadge from '../impact/CurrentnessBadge';
@@ -201,6 +202,7 @@ export const CIDetail: React.FC<CIDetailProps> = ({
     );
   }
 
+  const sourceOwned = isSourceOwnedCIType(ci.type);
   const headerFields: Array<[string, React.ReactNode]> = [
     ['Created', formatDate(ci.created_at)],
     ['Last Updated', formatDate(ci.updated_at)],
@@ -391,6 +393,7 @@ export const CIDetail: React.FC<CIDetailProps> = ({
               eyebrow="Configuration item"
               title={ci.name}
               actions={
+                !sourceOwned &&
                 (onEdit || onDelete) && (
                   <RequirePermission permission="write">
                     {onEdit && (
@@ -416,6 +419,12 @@ export const CIDetail: React.FC<CIDetailProps> = ({
             </div>
           </div>
         </div>
+
+        {sourceOwned && (
+          <Banner tone="info" icon="info">
+            This record is owned by its source and changes only through its source sync.
+          </Banner>
+        )}
 
         {ci.description && <p>{ci.description}</p>}
 

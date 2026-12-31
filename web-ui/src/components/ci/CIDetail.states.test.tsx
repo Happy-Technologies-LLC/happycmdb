@@ -9,6 +9,8 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
+// The server's own list: the UI's mirror of it must hide the controls for every class it names.
+import { SOURCE_OWNED_CI_TYPES } from '../../../../packages/common/src/types/ci.types';
 
 const auth = vi.hoisted(() => ({ role: 'operator' as string }));
 vi.mock('@contexts/AuthContext', () => ({ useAuth: () => ({ user: { role: auth.role } }) }));
@@ -155,6 +157,30 @@ describe('CIDetail write controls', () => {
     expect(onDelete).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: 'Back to list' }));
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CIDetail source-owned records', () => {
+  const NOTE = /changes only through its source sync/;
+
+  it.each([...SOURCE_OWNED_CI_TYPES, 'AI_Model', ' Agent_Release '])(
+    'a %j CI gets no Edit or Delete, and says how it does change',
+    async (type) => {
+      play({ [`/cis/${ID}`]: ok({ success: true, data: { ...ci, type } }) });
+      mount();
+
+      expect(await screen.findByRole('heading', { level: 1, name: 'orders-db' })).toBeInTheDocument();
+      expect(screen.getByText(NOTE)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    }
+  );
+
+  it('any other CI has no such note', async () => {
+    mount();
+
+    expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
   });
 });
 

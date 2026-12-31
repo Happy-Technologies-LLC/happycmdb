@@ -54,6 +54,15 @@ export type CIStatus = 'active' | 'inactive' | 'maintenance' | 'decommissioned';
 
 export type Environment = 'production' | 'staging' | 'development' | 'test';
 
+/**
+ * Web mirror of SOURCE_OWNED_CI_TYPES and isSourceOwnedCIType in packages/common/src/types/ci.types.ts: the server
+ * refuses every update and delete of these classes (409), so the UI offers neither. Keep the two lists equal.
+ */
+const SOURCE_OWNED_CI_TYPES = ['agent-release', 'ai-model', 'cell', 'ai-deployment', 'ai-agent', 'mcp-server', 'ai-dataset'];
+
+export const isSourceOwnedCIType = (type: string): boolean =>
+  SOURCE_OWNED_CI_TYPES.includes(type.trim().toLowerCase().replace(/_/g, '-'));
+
 export interface CIRelationship {
   id: string;
   type: RelationshipType;

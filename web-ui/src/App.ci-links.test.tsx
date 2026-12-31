@@ -240,10 +240,12 @@ const CONTROLS: Array<[string, () => ReturnType<typeof landing>]> = [
 
 describe('in-app CI links', () => {
   it('every control that opens one CI lands on a route that shows that CI', async () => {
-    for (const [control, follow] of CONTROLS) {
-      // Soft, so one broken control does not hide the next.
-      expect.soft({ control, ...(await follow()) }).toEqual({ control, path: `/cis/${TARGET.id}`, shows: TARGET.name });
-    }
+    // Compared as one table, so the failure names every broken control at once.
+    const reached: unknown[] = [];
+    for (const [control, follow] of CONTROLS) reached.push({ control, ...(await follow()) });
+    expect(reached).toEqual(
+      CONTROLS.map(([control]) => ({ control, path: `/cis/${TARGET.id}`, shows: TARGET.name })),
+    );
     expect(discoveryClosed).toHaveBeenCalledTimes(1);
   }, 120_000);
 });

@@ -3,8 +3,10 @@
 
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import {
   Badge,
+  Banner,
   Button,
   CHART_COLORS,
   Card,
@@ -22,6 +24,8 @@ import {
 import { QueryState } from '@/components/estate/SurfaceState';
 import { ChartTooltipContent, chartLegendProps } from '@/components/common/chartText';
 import { RequirePermission } from '@/components/common/RequirePermission';
+import { ResourceSelector } from '@/components/connectors/ResourceSelector';
+import { connectorsApi, type ConfigResources } from '@/api/connectors';
 import {
   connectorService,
   ConnectorConfiguration,
@@ -66,12 +70,136 @@ function refusalReason(error: unknown): string | null {
 
 const MUTED = 'text-[var(--hh-text-muted)]';
 
+const hasGraphQLCode = (error: unknown, code: string): boolean =>
+  (error as { graphQLErrors?: Array<{ extensions?: { code?: unknown } }> } | null)?.graphQLErrors?.some(
+    (e) => e.extensions?.code === code
+  ) === true;
+
+/** The server's message for a refused or failed REST write, else the transport's. */
+function writeErrorMessage(error: unknown): string {
+  const body = (error as { response?: { data?: Record<string, unknown> } } | null)?.response?.data;
+  const text = body?._message ?? body?.message ?? body?.error;
+  if (typeof text === 'string' && text) return text;
+  return error instanceof Error ? error.message : 'Request failed';
+}
+
+const sameIds = (a: string[], b: string[]): boolean => a.length === b.length && a.every((id) => b.includes(id));
+
+/** What a role without `write` sees: the enabled resources, with no control. */
+function EnabledResourceList({ query }: { query: UseQueryResult<ConfigResources> }) {
+  if (query.isPending || query.isError) {
+    return (
+      <QueryState
+        what="connector resources"
+        loading={query.isPending}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+      />
+    );
+  }
+  const { resources, enabledIds } = query.data;
+  return (
+    <Card>
+      <SectionHeading level={3}>Enabled Resources</SectionHeading>
+      {enabledIds.length === 0 ? (
+        <p className={`text-sm ${MUTED}`}>No resources enabled. Using connector defaults.</p>
+      ) : (
+        <div className="space-y-3">
+          {enabledIds.map((resourceId) => {
+            const resource = resources.find((r) => r.id === resourceId);
+            return (
+              <div key={resourceId} className="p-4 rounded-md border border-[var(--hh-border)]">
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="font-medium">{resource?.name ?? resourceId}</span>
+                  {resource?.ciType && <Badge variant="neutral">{resource.ciType}</Badge>}
+                </div>
+                {resource?.description && <p className={`text-sm ${MUTED} mb-2`}>{resource.description}</p>}
+                {resource && resource.operations.length > 0 && (
+                  <div className="flex gap-1 flex-wrap">
+                    {resource.operations.map((op) => (
+                      <Badge key={op} variant="neutral">
+                        {op}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** The Resources tab: the resource picker and Save for a writer, the enabled list for everyone else. */
+function ResourcesPanel({ configId }: { configId: string }) {
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: ['connectors', configId, 'resources'],
+    queryFn: () => connectorsApi.getResources(configId),
+    refetchOnMount: 'always',
+  });
+  // null until the user changes the selection: the picker then follows the server's.
+  const [draft, setDraft] = useState<string[] | null>(null);
+  const save = useMutation({
+    mutationFn: (ids: string[]) => connectorsApi.updateEnabledResources(configId, ids),
+    onSuccess: async (_result, ids) => {
+      await queryClient.invalidateQueries({ queryKey: ['connectors'] });
+      // A change made while the save was in flight stays.
+      setDraft((current) => (current === ids ? null : current));
+      showToast('Enabled resources saved', 'success');
+    },
+  });
+
+  const enabledIds = query.data?.enabledIds ?? [];
+  const selected = draft ?? enabledIds;
+
+  return (
+    <RequirePermission permission="write" fallback={<EnabledResourceList query={query} />}>
+      <div className="space-y-4">
+        <ResourceSelector
+          resources={query.data?.resources ?? []}
+          selectedResources={selected}
+          resourceConfigs={{}}
+          // Resource configuration is write-only and not edited here, so `configs` is dropped.
+          onChange={(resources) => setDraft(resources)}
+          loading={query.isPending}
+          error={query.error}
+          onRetry={() => void query.refetch()}
+        />
+        {query.isSuccess && query.data.resources.length > 0 && (
+          <>
+            {selected.length === 0 && (
+              <p className={`text-sm ${MUTED}`}>No resources selected. The connector uses its default resources.</p>
+            )}
+            {save.isError && (
+              <Banner tone="danger" icon="warning-circle" role="alert">
+                {writeErrorMessage(save.error)}
+              </Banner>
+            )}
+            <div className="flex justify-end">
+              <Button
+                onClick={() => save.mutate(selected)}
+                disabled={save.isPending || sameIds(selected, enabledIds)}
+              >
+                {save.isPending ? 'Saving...' : 'Save'}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </RequirePermission>
+  );
+}
+
 export default function ConnectorConfigDetail() {
   const dates = useDateFormatter();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { showToast } = useToast();
-
+  const queryClient = useQueryClient();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const [running, setRunning] = useState(false);
@@ -79,7 +207,8 @@ export default function ConnectorConfigDetail() {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [tab, setTab] = useState<TabValue>('overview');
-
+  // The resources are read once their tab is first opened; the panel then stays mounted and keeps an unsaved selection.
+  const [resourcesOpened, setResourcesOpened] = useState(false);
   useEffect(() => {
     if (id) {
       loadConfig();
@@ -92,8 +221,11 @@ export default function ConnectorConfigDetail() {
     if (!id) return;
 
     try {
-      setLoading(true);
-      setError(null);
+      // A reload keeps the page mounted: no spinner, so the open tab and an unsaved selection survive it.
+      if (!keepOnFailure) {
+        setLoading(true);
+        setError(null);
+      }
       const data = await connectorService.getConnectorConfiguration(id);
       setConfig(data);
     } catch (err) {
@@ -101,9 +233,12 @@ export default function ConnectorConfigDetail() {
         showToast('Failed to refresh connector configuration', 'error');
       } else {
         setConfig(null);
-        setError(err ?? new Error('Request failed'));
-        if (refusalReason(err) === null) {
-          showToast('Failed to load connector configuration', 'error');
+        // An unknown configuration is the "not found" state below, not a failed read.
+        if (!hasGraphQLCode(err, 'NOT_FOUND')) {
+          setError(err ?? new Error('Request failed'));
+          if (refusalReason(err) === null) {
+            showToast('Failed to load connector configuration', 'error');
+          }
         }
       }
     } finally {
@@ -140,6 +275,7 @@ export default function ConnectorConfigDetail() {
         await connectorService.enableConnectorConfiguration(id);
         showToast(`${config.name} has been enabled`, 'success');
       }
+      void queryClient.invalidateQueries({ queryKey: ['connectors'] });
       await refreshConfig();
     } catch {
       showToast('Failed to update configuration', 'error');
@@ -154,7 +290,9 @@ export default function ConnectorConfigDetail() {
       const result = await connectorService.deleteConnectorConfiguration(id);
       if (result.success) {
         showToast('Connector configuration deleted successfully', 'success');
-        navigate('/connectors/installed');
+        // Stale but not refetched: an open read of the deleted configuration would only answer 404.
+        void queryClient.invalidateQueries({ queryKey: ['connectors'], refetchType: 'none' });
+        navigate('/connectors?tab=definitions');
       } else {
         showToast('Failed to delete configuration', 'error');
       }
@@ -300,11 +438,6 @@ export default function ConnectorConfigDetail() {
                 }
                 items={[
                   {
-                    label: 'Edit Configuration',
-                    icon: 'pencil-simple',
-                    onClick: () => navigate(`/connectors/configs/${id}/edit`),
-                  },
-                  {
                     label: config.enabled ? 'Disable' : 'Enable',
                     onClick: handleToggleEnabled,
                   },
@@ -384,7 +517,15 @@ export default function ConnectorConfigDetail() {
 
       {/* Tabs */}
       <div className="space-y-4">
-        <Tabs id={TABS_ID} value={tab} onChange={setTab} options={TAB_OPTIONS} />
+        <Tabs
+          id={TABS_ID}
+          value={tab}
+          onChange={(value) => {
+            setTab(value);
+            if (value === 'resources') setResourcesOpened(true);
+          }}
+          options={TAB_OPTIONS}
+        />
 
         {/* Overview Tab */}
         <TabPanel tabsId={TABS_ID} value="overview" selected={tab === 'overview'} className="space-y-4">
@@ -445,50 +586,7 @@ export default function ConnectorConfigDetail() {
 
         {/* Resources Tab */}
         <TabPanel tabsId={TABS_ID} value="resources" selected={tab === 'resources'}>
-          <Card>
-            <SectionHeading level={3}>Enabled Resources</SectionHeading>
-            {config.enabledResources && config.enabledResources.length > 0 ? (
-              <div className="space-y-3">
-                {config.enabledResources.map((resourceId) => {
-                  const resource = config.connector.resources.find((r) => r.id === resourceId);
-                  if (!resource) return null;
-
-                  return (
-                    <div key={resourceId} className="p-4 rounded-md border border-[var(--hh-border)]">
-                      <div className="flex items-start justify-between">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-1">
-                            <span className="font-medium">{resource.name}</span>
-                            {resource.ciType && (
-                              <Badge variant="neutral">{resource.ciType}</Badge>
-                            )}
-                          </div>
-                          {resource.description && (
-                            <p className={`text-sm ${MUTED} mb-2`}>
-                              {resource.description}
-                            </p>
-                          )}
-                          {resource.operations.length > 0 && (
-                            <div className="flex gap-1 flex-wrap">
-                              {resource.operations.map((op) => (
-                                <Badge key={op} variant="neutral">
-                                  {op}
-                                </Badge>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className={`text-sm ${MUTED}`}>
-                No resources enabled. Using connector defaults.
-              </p>
-            )}
-          </Card>
+          {resourcesOpened && id && <ResourcesPanel key={id} configId={id} />}
         </TabPanel>
 
         {/* Run History Tab */}

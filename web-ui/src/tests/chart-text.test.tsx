@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@/tests/utils/test-utils';
 import { render as renderBare } from '@testing-library/react';
 import { ToastProvider } from '@/contexts/ToastContext';
@@ -578,13 +579,15 @@ describe('dashboards', () => {
     };
     const user = userEvent.setup();
     const { container } = renderBare(
-      <ToastProvider>
-        <MemoryRouter initialEntries={['/connectors/configs/cfg-1']}>
-          <Routes>
-            <Route path="/connectors/configs/:id" element={<ConnectorConfigDetail />} />
-          </Routes>
-        </MemoryRouter>
-      </ToastProvider>,
+      <QueryClientProvider client={new QueryClient()}>
+        <ToastProvider>
+          <MemoryRouter initialEntries={['/connectors/cfg-1']}>
+            <Routes>
+              <Route path="/connectors/:id" element={<ConnectorConfigDetail />} />
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
+      </QueryClientProvider>,
     );
     await user.click(await screen.findByRole('tab', { name: /metrics/i }));
     const [chart] = await charts(container, 1);

@@ -3,6 +3,7 @@
 
 import React, { useState, useMemo, useId } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate } from 'react-router-dom';
 import { connectorRunErrorMessage, connectorsApi } from '../../api/connectors';
 import {
   Badge,
@@ -108,6 +109,7 @@ export const ConnectorDefinitionList: React.FC = () => {
   const [configuring, setConfiguring] = useState<ConnectorTemplate | null>(null);
   const [deletingConnector, setDeletingConnector] = useState<any>(null);
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
 
   // Fetch installed connectors (available templates)
   const installedQuery = useQuery({
@@ -216,7 +218,12 @@ export const ConnectorDefinitionList: React.FC = () => {
             {CONNECTOR_TEMPLATES.find((t) => t.type === connector.type)?.icon || '🔌'}
           </span>
           <div>
-            <span className="text-sm font-medium text-[var(--hh-text-primary)]">{connector.name}</span>
+            <Link
+              to={`/connectors/${connector.id}`}
+              className="text-sm font-medium text-[var(--hh-accent-text)] hover:underline"
+            >
+              {connector.name}
+            </Link>
             {connector.description && (
               <p className="mt-0.5 max-w-[300px] truncate text-xs text-[var(--hh-text-muted)]">
                 {connector.description}
@@ -282,7 +289,7 @@ export const ConnectorDefinitionList: React.FC = () => {
               variant="ghost"
               aria-label="Edit"
               title="Edit"
-              onClick={() => {/* TODO: Open edit modal */}}
+              onClick={() => navigate(`/connectors/${connector.id}`)}
             />
             <IconButton
               icon="trash"

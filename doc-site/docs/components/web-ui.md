@@ -134,26 +134,6 @@ import LoadingSpinner from '@components/common/LoadingSpinner';
 ```
 **Variants**: Full page, inline
 
-### DataTable
-```typescript
-import DataTable from '@components/common/DataTable';
-import { GridColDef } from '@mui/x-data-grid';
-
-const columns: GridColDef[] = [
-  { field: 'id', headerName: 'ID', width: 100 },
-  { field: 'name', headerName: 'Name', width: 200 },
-  { field: 'status', headerName: 'Status', width: 150 },
-];
-
-<DataTable
-  rows={data}
-  columns={columns}
-  loading={isLoading}
-  onRowClick={(row) => console.log(row)}
-  pageSize={25}
-/>
-```
-
 ## CI Components
 
 ### CICard

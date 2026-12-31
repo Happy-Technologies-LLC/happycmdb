@@ -21,6 +21,7 @@ const Credentials = React.lazy(() => import('./pages/Credentials'));
 const CredentialSets = React.lazy(() => import('./pages/CredentialSets'));
 const Connectors = React.lazy(() => import('./pages/Connectors'));
 const ConnectorCatalog = React.lazy(() => import('./pages/ConnectorCatalog'));
+const ConnectorConfigDetail = React.lazy(() => import('./pages/connectors/ConnectorConfigDetail'));
 const PatternLearning = React.lazy(() => import('./pages/PatternLearning'));
 const Login = React.lazy(() => import('./pages/Login'));
 const NotFound = React.lazy(() => import('./pages/NotFound'));
@@ -123,6 +124,7 @@ const App: React.FC = () => {
               {/* v2.0 Features */}
               <Route path="/connectors" element={<Connectors />} />
               <Route path="/connectors/catalog" element={<ConnectorCatalog />} />
+              <Route path="/connectors/:id" element={<ConnectorConfigDetail />} />
               <Route path="/cmdb-health" element={<HealthDashboard />} />
               <Route path="/anomalies" element={<AnomalyDetectionView />} />
               <Route path="/ai/patterns" element={<PatternLearning />} />

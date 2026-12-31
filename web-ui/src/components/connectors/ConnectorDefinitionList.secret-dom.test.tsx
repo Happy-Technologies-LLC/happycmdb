@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { domLeaks, secretMarker } from '@/tests/utils/secretDom';
 import { publicInstalledConnector } from '../../../../packages/api-server/src/services/public-installed-connector';
 
@@ -172,6 +172,43 @@ describe('ConnectorDefinitionList states and write gating (HAP-1922)', () => {
     for (const name of ['Run Now', 'Edit', 'Delete']) {
       expect(screen.queryByRole('button', { name })).toBeNull();
     }
+  });
+
+  function Where() {
+    return <div data-testid="where">{useLocation().pathname}</div>;
+  }
+  const renderAtList = () =>
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/connectors']}>
+          <ConnectorDefinitionList />
+          <Where />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+  it.each([
+    ['a viewer', false],
+    ['a writer', true],
+  ])('%s follows the row name to the connector', async (_who, write) => {
+    const user = userEvent.setup();
+    permission.write = write;
+    mockReads(async () => ({ data: [config] }));
+    renderAtList();
+
+    const link = await screen.findByRole('link', { name: 'Prod ServiceNow' });
+    expect(link).toHaveAttribute('href', '/connectors/cfg-1');
+    await user.click(link);
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/connectors\/cfg-1$/);
+  });
+
+  it('the row Edit button opens the same address', async () => {
+    const user = userEvent.setup();
+    mockReads(async () => ({ data: [config] }));
+    renderAtList();
+
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/connectors\/cfg-1$/);
   });
 
   it('gives a writer the row actions, and Delete asks before it sends', async () => {

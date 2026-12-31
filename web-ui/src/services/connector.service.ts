@@ -629,9 +629,11 @@ class ConnectorService {
   async getConnectorConfiguration(
     id: string
   ): Promise<ConnectorConfiguration | null> {
+    // 'none', unlike the client default: a refused or unknown configuration must reject with its GraphQL code.
     const { data } = await apolloClient.query({
       query: CONNECTOR_CONFIGURATION_QUERY,
       variables: { id },
+      errorPolicy: 'none',
     });
     return data.connectorConfiguration;
   }
@@ -684,6 +686,7 @@ class ConnectorService {
     const { data } = await apolloClient.mutate({
       mutation: DELETE_CONNECTOR_CONFIG_MUTATION,
       variables: { id },
+      errorPolicy: 'none',
     });
     return data.deleteConnectorConfiguration;
   }
@@ -692,6 +695,7 @@ class ConnectorService {
     const { data } = await apolloClient.mutate({
       mutation: RUN_CONNECTOR_MUTATION,
       variables: { id },
+      errorPolicy: 'none',
     });
     return data.runConnector;
   }
@@ -702,6 +706,7 @@ class ConnectorService {
     const { data } = await apolloClient.mutate({
       mutation: ENABLE_CONNECTOR_CONFIG_MUTATION,
       variables: { id },
+      errorPolicy: 'none',
     });
     return data.enableConnectorConfiguration;
   }
@@ -712,6 +717,7 @@ class ConnectorService {
     const { data } = await apolloClient.mutate({
       mutation: DISABLE_CONNECTOR_CONFIG_MUTATION,
       variables: { id },
+      errorPolicy: 'none',
     });
     return data.disableConnectorConfiguration;
   }

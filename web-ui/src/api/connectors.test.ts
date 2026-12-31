@@ -50,3 +50,48 @@ describe('connector REST client public DTO', () => {
     })).toBe('Failed to start connector');
   });
 });
+
+describe('connector resources over REST', () => {
+  it('maps the descriptors and bare ids of the resources route, with the enabled ids', async () => {
+    apiClient.get.mockReset().mockResolvedValue({
+      success: true,
+      data: {
+        config_id: 'own',
+        available_resources: [
+          {
+            id: 'hosts', name: 'Hosts', description: 'All hosts', ci_type: 'server',
+            operations: ['extract'], enabled_by_default: true,
+          },
+          { id: 'users', name: 'Users', ci_type: null },
+          'monitors',
+        ],
+        enabled_resources: ['hosts'],
+      },
+    });
+
+    const read = await connectorsApi.getResources('own');
+
+    expect(apiClient.get).toHaveBeenCalledWith('/connector-configs/own/resources');
+    expect(read).toEqual({
+      enabledIds: ['hosts'],
+      resources: [
+        {
+          id: 'hosts', name: 'Hosts', description: 'All hosts', ciType: 'server',
+          operations: ['extract'], enabledByDefault: true,
+        },
+        { id: 'users', name: 'Users', operations: [], enabledByDefault: false },
+        { id: 'monitors', name: 'monitors', operations: [], enabledByDefault: false },
+      ],
+    });
+  });
+
+  it('saves the enabled ids and nothing else, so the stored resource_configs stay', async () => {
+    apiClient.put.mockReset().mockResolvedValue({ success: true });
+
+    await connectorsApi.updateEnabledResources('own', ['hosts', 'monitors']);
+
+    expect(apiClient.put.mock.calls).toStrictEqual([
+      ['/connector-configs/own/resources', { enabled_resources: ['hosts', 'monitors'] }],
+    ]);
+  });
+});

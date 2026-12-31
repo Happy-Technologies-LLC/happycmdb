@@ -8,6 +8,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import { apiClient } from '../lib/api-client';
 import type { DateFormatter } from '../lib/format-date';
+import type { ConnectorResource } from '../services/connector.service';
 
 interface PublicConfig {
   id: string;
@@ -207,6 +208,36 @@ export function connectorRunErrorMessage(error: unknown): string {
   return 'Failed to start connector';
 }
 
+/** One resource as GET /connector-configs/:id/resources lists it; a connector may list a bare id instead. */
+type PublicResource =
+  | string
+  | {
+      id: string;
+      name: string;
+      description?: string;
+      ci_type?: string | null;
+      operations?: string[];
+      enabled_by_default?: boolean;
+    };
+
+/** The resources a configuration's connector offers, and the ids enabled on it (empty: the connector defaults). */
+export interface ConfigResources {
+  resources: ConnectorResource[];
+  enabledIds: string[];
+}
+
+function displayResource(row: PublicResource): ConnectorResource {
+  if (typeof row === 'string') return { id: row, name: row, operations: [], enabledByDefault: false };
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    ciType: row.ci_type ?? undefined,
+    operations: row.operations ?? [],
+    enabledByDefault: row.enabled_by_default === true,
+  };
+}
+
 /** listConfigsSchema's maximum page size; the route defaults to 100 when no limit is sent. */
 const CONFIG_LIST_LIMIT = 1000;
 
@@ -259,6 +290,22 @@ export const connectorsApi = {
       params: { limit },
     });
     return response.data.map(displayRun);
+  },
+
+  getResources: async (id: string): Promise<ConfigResources> => {
+    const response = await apiClient.get<{
+      success: boolean;
+      data: { available_resources: PublicResource[]; enabled_resources: string[] };
+    }>(`/connector-configs/${id}/resources`);
+    return {
+      resources: response.data.available_resources.map(displayResource),
+      enabledIds: response.data.enabled_resources,
+    };
+  },
+
+  // Only the selection is sent: `resource_configs` is write-only, and omitting it keeps the stored value.
+  updateEnabledResources: async (id: string, ids: string[]): Promise<void> => {
+    await apiClient.put(`/connector-configs/${id}/resources`, { enabled_resources: ids });
   },
 
   // Tenant-scoped run history across all configurations. The server scopes, filters and orders it;

@@ -4,7 +4,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ConnectorConfigDetail from './ConnectorConfigDetail';
 
 const auth = vi.hoisted(() => ({ role: 'admin' }));
@@ -21,6 +22,10 @@ const svc = vi.hoisted(() => ({
   deleteConnectorConfiguration: vi.fn(),
 }));
 vi.mock('@/services/connector.service', () => ({ connectorService: svc }));
+
+// The resources are read and saved over REST by the real connectorsApi; only the HTTP client is played.
+const api = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }));
+vi.mock('@/lib/api-client', () => ({ apiClient: api }));
 
 vi.mock('recharts', async () => {
   const actual = await vi.importActual<typeof import('recharts')>('recharts');
@@ -79,15 +84,44 @@ const makeConfig = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-const renderPage = () =>
+const RESOURCES_PATH = '/connector-configs/cfg-1/resources';
+
+/** What GET .../resources lists: a full descriptor, one with no `operations`, and a bare id. */
+const AVAILABLE = [
+  {
+    id: 'ec2-instances', name: 'EC2 Instances', description: 'Virtual machines', ci_type: 'virtual-machine',
+    operations: ['extract'], enabled_by_default: true,
+  },
+  { id: 's3-buckets', name: 'S3 Buckets' },
+  'iam-roles',
+];
+let enabledOnServer: string[];
+let availableOnServer: unknown[];
+const resourcesReply = () => ({
+  success: true,
+  data: { available_resources: availableOnServer, enabled_resources: [...enabledOnServer] },
+});
+const httpError = (status: number, data: Record<string, unknown>) =>
+  Object.assign(new Error(`Request failed with status code ${status}`), { response: { status, data } });
+
+const newClient = () =>
+  new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 5 * 60 * 1000 } } });
+
+function Where() {
+  const location = useLocation();
+  return <div data-testid="where">{location.pathname + location.search}</div>;
+}
+
+const renderPage = (queryClient: QueryClient = newClient()) =>
   render(
-    <MemoryRouter initialEntries={['/connectors/configs/cfg-1']}>
-      <Routes>
-        <Route path="/connectors/configs/:id" element={<ConnectorConfigDetail />} />
-        <Route path="/connectors/installed" element={<div>Installed connectors page</div>} />
-        <Route path="/connectors/configs/:id/edit" element={<div>Edit page</div>} />
-      </Routes>
-    </MemoryRouter>
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={['/connectors/cfg-1']}>
+        <Routes>
+          <Route path="/connectors/:id" element={<ConnectorConfigDetail />} />
+          <Route path="/connectors" element={<Where />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
   );
 
 beforeEach(() => {
@@ -99,6 +133,19 @@ beforeEach(() => {
   svc.enableConnectorConfiguration.mockResolvedValue({});
   svc.disableConnectorConfiguration.mockResolvedValue({});
   svc.deleteConnectorConfiguration.mockResolvedValue({ success: true });
+  enabledOnServer = ['ec2-instances'];
+  availableOnServer = AVAILABLE;
+  api.get.mockReset();
+  api.put.mockReset();
+  api.get.mockImplementation(async (url: string) => {
+    if (url === RESOURCES_PATH) return resourcesReply();
+    throw new Error(`Unexpected read ${url}`);
+  });
+  api.put.mockImplementation(async (url: string, body: { enabled_resources: string[] }) => {
+    if (url !== RESOURCES_PATH) throw new Error(`Unexpected write ${url}`);
+    enabledOnServer = body.enabled_resources;
+    return { success: true };
+  });
 });
 afterEach(() => cleanup());
 
@@ -171,6 +218,18 @@ describe('ConnectorConfigDetail states', () => {
     expect(await screen.findByText('Connector configuration not found')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('a NOT_FOUND GraphQL error is the not-found state: no retry, no toast', async () => {
+    svc.getConnectorConfiguration.mockRejectedValueOnce(
+      Object.assign(new Error('Configuration not found'), {
+        graphQLErrors: [{ message: 'Configuration not found', extensions: { code: 'NOT_FOUND' } }],
+      })
+    );
+    renderPage();
+    expect(await screen.findByText('Connector configuration not found')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it('without metrics the success rate is a hyphen, never 0%', async () => {
@@ -263,16 +322,17 @@ describe('ConnectorConfigDetail actions', () => {
     expect(svc.disableConnectorConfiguration).not.toHaveBeenCalled();
   });
 
-  it('the menu opens the edit page', async () => {
+  it('offers no "Edit Configuration" item: there is no edit screen', async () => {
     renderPage();
     await loaded();
     await userEvent.click(screen.getByRole('button', { name: /more actions/i }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit Configuration' }));
-    expect(await screen.findByText('Edit page')).toBeInTheDocument();
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent?.trim())).toEqual(['Disable', 'Delete']);
   });
 
-  it('Delete asks to confirm, then deletes and leaves for the installed list', async () => {
-    renderPage();
+  it('Delete asks to confirm, then deletes and leaves for the definitions tab', async () => {
+    const queryClient = newClient();
+    queryClient.setQueryData(['connectors'], []);
+    renderPage(queryClient);
     await loaded();
     await userEvent.click(screen.getByRole('button', { name: /more actions/i }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
@@ -281,7 +341,60 @@ describe('ConnectorConfigDetail actions', () => {
     expect(svc.deleteConnectorConfiguration).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(svc.deleteConnectorConfiguration).toHaveBeenCalledWith('cfg-1'));
-    expect(await screen.findByText('Installed connectors page')).toBeInTheDocument();
+    expect(await screen.findByTestId('where')).toHaveTextContent('/connectors?tab=definitions');
+    expect(queryClient.getQueryState(['connectors'])?.isInvalidated).toBe(true);
+  });
+
+  it('Delete does not read the deleted configuration again', async () => {
+    renderPage();
+    await loaded();
+    await userEvent.click(screen.getByRole('tab', { name: 'Resources' }));
+    await screen.findByRole('checkbox', { name: 'EC2 Instances' });
+    await userEvent.click(screen.getByRole('button', { name: /more actions/i }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }));
+    await screen.findByTestId('where');
+    expect(api.get).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['Disable', true],
+    ['Enable', false],
+  ])('%s marks the cached connector list stale', async (item, enabled) => {
+    svc.getConnectorConfiguration.mockResolvedValue(makeConfig({ enabled }));
+    const queryClient = newClient();
+    queryClient.setQueryData(['connectors'], []);
+    renderPage(queryClient);
+    await loaded();
+    await userEvent.click(screen.getByRole('button', { name: /more actions/i }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: item }));
+    await waitFor(() => expect(queryClient.getQueryState(['connectors'])?.isInvalidated).toBe(true));
+  });
+
+  it.each([
+    ['Run Now', 'runConnector', 'Failed to run connector'],
+    ['Disable', 'disableConnectorConfiguration', 'Failed to update configuration'],
+    ['Enable', 'enableConnectorConfiguration', 'Failed to update configuration'],
+    ['Delete', 'deleteConnectorConfiguration', 'Failed to delete configuration'],
+  ] as const)('a refused %s shows a failure toast and no success toast', async (action, method, message) => {
+    svc.getConnectorConfiguration.mockResolvedValue(makeConfig({ enabled: action !== 'Enable' }));
+    svc[method].mockRejectedValue(
+      Object.assign(new Error('x'), { graphQLErrors: [{ message: 'Refused', extensions: { code: 'FORBIDDEN' } }] })
+    );
+    renderPage();
+    await loaded();
+    if (action === 'Run Now') {
+      await userEvent.click(screen.getByRole('button', { name: 'Run Now' }));
+    } else {
+      await userEvent.click(screen.getByRole('button', { name: /more actions/i }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: action }));
+      if (action === 'Delete') {
+        await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }));
+      }
+    }
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(message, 'error'));
+    expect(showToast.mock.calls.filter(([, type]) => type === 'success')).toEqual([]);
+    expect(screen.queryByTestId('where')).not.toBeInTheDocument();
   });
 
   it('cancelling the delete dialog deletes nothing', async () => {
@@ -303,7 +416,7 @@ describe('ConnectorConfigDetail actions', () => {
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith('Failed to delete configuration', 'error'));
-    expect(screen.queryByText('Installed connectors page')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('where')).not.toBeInTheDocument();
   });
 });
 
@@ -333,14 +446,6 @@ describe('ConnectorConfigDetail tabs', () => {
     expect(within(table).getByText('2.5s')).toBeInTheDocument();
   });
 
-  it('Resources lists the enabled resources', async () => {
-    renderPage();
-    await loaded();
-    await userEvent.click(screen.getByRole('tab', { name: 'Resources' }));
-    expect(screen.getByText('EC2 Instances')).toBeVisible();
-    expect(screen.getByText('virtual-machine')).toBeVisible();
-  });
-
   it('Metrics shows the trend chart and per-resource metrics', async () => {
     svc.getConnectorConfiguration.mockResolvedValue(
       makeConfig({
@@ -357,5 +462,238 @@ describe('ConnectorConfigDetail tabs', () => {
     expect(screen.getByText('1,234')).toBeVisible();
     expect(screen.getByText('98.8%')).toBeVisible();
     expect(screen.getByText('2.0s')).toBeVisible();
+  });
+});
+
+const openResources = async () => {
+  await loaded();
+  await userEvent.click(screen.getByRole('tab', { name: 'Resources' }));
+};
+const box = (name: string) => screen.getByRole('checkbox', { name });
+const findBox = (name: string) => screen.findByRole('checkbox', { name });
+const saveButton = () => screen.getByRole('button', { name: 'Save' });
+const successToasts = () => showToast.mock.calls.filter(([, type]) => type === 'success');
+
+describe('ConnectorConfigDetail resource picker (write)', () => {
+  it('shows the resources with the enabled ids of the server checked, and Save disabled', async () => {
+    renderPage();
+    await openResources();
+    expect(await findBox('EC2 Instances')).toBeChecked();
+    expect(box('S3 Buckets')).not.toBeChecked();
+    expect(box('iam-roles')).not.toBeChecked();
+    expect(screen.getByText('1 / 3 selected')).toBeInTheDocument();
+    expect(screen.getByText('virtual-machine')).toBeInTheDocument();
+    expect(screen.getByText('extract')).toBeInTheDocument();
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it('reads the resources only once their tab is opened', async () => {
+    renderPage();
+    await loaded();
+    expect(api.get).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('tab', { name: 'Resources' }));
+    await findBox('EC2 Instances');
+    expect(api.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('Save sends exactly the enabled ids, reads them back and says so', async () => {
+    renderPage();
+    await openResources();
+    await userEvent.click(await findBox('S3 Buckets'));
+    await userEvent.click(saveButton());
+
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('Enabled resources saved', 'success'));
+    expect(api.put.mock.calls).toStrictEqual([
+      [RESOURCES_PATH, { enabled_resources: ['ec2-instances', 's3-buckets'] }],
+    ]);
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(box('S3 Buckets')).toBeChecked();
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it('after a save and a remount the saved ids are checked', async () => {
+    const queryClient = newClient();
+    const first = renderPage(queryClient);
+    await openResources();
+    await userEvent.click(await findBox('EC2 Instances'));
+    await userEvent.click(box('iam-roles'));
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(successToasts()).toHaveLength(1));
+    first.unmount();
+
+    renderPage(queryClient);
+    await openResources();
+    expect(await findBox('iam-roles')).toBeChecked();
+    expect(box('EC2 Instances')).not.toBeChecked();
+  });
+
+  it('reads the server again on remount, even while the cached read is still fresh', async () => {
+    const queryClient = newClient();
+    const first = renderPage(queryClient);
+    await openResources();
+    await findBox('EC2 Instances');
+    first.unmount();
+    enabledOnServer = ['s3-buckets'];
+
+    renderPage(queryClient);
+    await openResources();
+    await waitFor(() => expect(box('S3 Buckets')).toBeChecked());
+    expect(box('EC2 Instances')).not.toBeChecked();
+  });
+
+  it('a selection set back to the saved one, in any order, leaves Save disabled', async () => {
+    enabledOnServer = ['ec2-instances', 's3-buckets'];
+    renderPage();
+    await openResources();
+    await userEvent.click(await findBox('EC2 Instances'));
+    expect(saveButton()).toBeEnabled();
+    await userEvent.click(box('EC2 Instances'));
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it('Save is disabled while saving, and a change made meanwhile is kept', async () => {
+    let finish!: () => void;
+    api.put.mockImplementation(
+      (_url: string, body: { enabled_resources: string[] }) =>
+        new Promise((resolve) => {
+          finish = () => {
+            enabledOnServer = body.enabled_resources;
+            resolve({ success: true });
+          };
+        })
+    );
+    renderPage();
+    await openResources();
+    await userEvent.click(await findBox('S3 Buckets'));
+    await userEvent.click(saveButton());
+    expect(await screen.findByRole('button', { name: 'Saving...' })).toBeDisabled();
+    await userEvent.click(box('iam-roles'));
+    finish();
+
+    await waitFor(() => expect(successToasts()).toHaveLength(1));
+    expect(box('iam-roles')).toBeChecked();
+    expect(saveButton()).toBeEnabled();
+  });
+
+  it.each([
+    [500, { success: false, error: 'Failed to update enabled resources' }, 'Failed to update enabled resources'],
+    [403, { _error: 'Forbidden', _message: "Permission 'write' required" }, "Permission 'write' required"],
+    [400, { success: false, error: 'Bad Request', message: 'Resource config is too large' }, 'Resource config is too large'],
+  ])('a save refused with %s keeps the selection and shows the server message', async (status, body, message) => {
+    api.put.mockRejectedValue(httpError(status, body));
+    renderPage();
+    await openResources();
+    await userEvent.click(await findBox('S3 Buckets'));
+    await userEvent.click(saveButton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(box('S3 Buckets')).toBeChecked();
+    expect(saveButton()).toBeEnabled();
+    expect(successToasts()).toEqual([]);
+  });
+
+  it('an empty selection says the connector uses its default resources, and saves as an empty list', async () => {
+    renderPage();
+    await openResources();
+    const note = 'No resources selected. The connector uses its default resources.';
+    await findBox('EC2 Instances');
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    await userEvent.click(box('EC2 Instances'));
+    expect(screen.getByText(note)).toBeInTheDocument();
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(successToasts()).toHaveLength(1));
+    expect(api.put.mock.calls).toStrictEqual([[RESOURCES_PATH, { enabled_resources: [] }]]);
+  });
+
+  it('a reload after Disable keeps the open tab and the unsaved selection', async () => {
+    renderPage();
+    await openResources();
+    await userEvent.click(await findBox('S3 Buckets'));
+    // The reload is held open, so the page is looked at while it is in flight.
+    let reload!: () => void;
+    svc.getConnectorConfiguration.mockReturnValue(
+      new Promise((resolve) => {
+        reload = () => resolve(makeConfig({ enabled: false }));
+      })
+    );
+    await userEvent.click(screen.getByRole('button', { name: /more actions/i }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Disable' }));
+    await waitFor(() => expect(svc.getConnectorConfiguration).toHaveBeenCalledTimes(2));
+    expect(box('S3 Buckets')).toBeChecked();
+    reload();
+    // The reloaded configuration is on the page once Run Now, which a disabled configuration cannot use, turns off.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run Now' })).toBeDisabled());
+    expect(box('S3 Buckets')).toBeChecked();
+    expect(saveButton()).toBeEnabled();
+  });
+});
+
+describe.each(['admin', 'viewer'])('ConnectorConfigDetail resource read states (%s)', (role) => {
+  beforeEach(() => {
+    auth.role = role;
+  });
+
+  it('shows the loading state, and no Save, while the read is pending', async () => {
+    api.get.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    await openResources();
+    expect(await screen.findByText('Loading connector resources…')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
+
+  it('shows a failed read (500) with a retry that reads again, and no Save meanwhile', async () => {
+    api.get.mockRejectedValueOnce(httpError(500, { success: false, error: 'Failed to get available resources' }));
+    renderPage();
+    await openResources();
+    expect(await screen.findByText('Could not load connector resources')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('EC2 Instances')).toBeVisible();
+    expect(screen.queryByText('Could not load connector resources')).not.toBeInTheDocument();
+  });
+
+  it('shows a refused read (403) with the server reason and no retry', async () => {
+    api.get.mockRejectedValue(httpError(403, { _error: 'Forbidden', _message: "Permission 'read' required" }));
+    renderPage();
+    await openResources();
+    expect(await screen.findByText('No access to connector resources')).toBeInTheDocument();
+    expect(screen.getByText("Permission 'read' required")).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
+});
+
+describe('ConnectorConfigDetail resources empty and read-only states', () => {
+  it('a writer sees the empty state, and no Save, when the connector lists no resources', async () => {
+    availableOnServer = [];
+    enabledOnServer = [];
+    renderPage();
+    await openResources();
+    expect(await screen.findByText('No resources available for this connector')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
+
+  it('a viewer sees only the enabled resources, with no checkbox and no Save', async () => {
+    auth.role = 'viewer';
+    enabledOnServer = ['ec2-instances', 's3-buckets', 'retired-resource'];
+    renderPage();
+    await openResources();
+    expect(await screen.findByText('EC2 Instances')).toBeVisible();
+    expect(screen.getByText('virtual-machine')).toBeVisible();
+    expect(screen.getByText('extract')).toBeVisible();
+    expect(screen.getByText('S3 Buckets')).toBeVisible();
+    expect(screen.getByText('retired-resource')).toBeVisible();
+    expect(screen.queryByText('iam-roles')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
+
+  it('a viewer is told the defaults are used when nothing is enabled', async () => {
+    auth.role = 'viewer';
+    enabledOnServer = [];
+    renderPage();
+    await openResources();
+    expect(await screen.findByText('No resources enabled. Using connector defaults.')).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
 });

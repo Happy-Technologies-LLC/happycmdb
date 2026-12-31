@@ -158,6 +158,15 @@ describe('dashboard navigation', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Showing newest 1 of 9 runs');
   });
 
+  it('opens a deployed connector at its own address on a click', async () => {
+    const user = userEvent.setup();
+    serve(configsOk(CONFIGS));
+    mount();
+
+    await user.click(await screen.findByText('Deployed b'));
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/connectors\/b$/);
+  });
+
   it('opens a deployed connector from the keyboard', async () => {
     const user = userEvent.setup();
     serve(configsOk(CONFIGS));
@@ -167,7 +176,7 @@ describe('dashboard navigation', () => {
     const card = screen.getAllByRole('link')[0];
     card.focus();
     await user.keyboard('{Enter}');
-    expect(screen.getByTestId('where')).toHaveTextContent('/connectors?tab=definitions');
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/connectors\/a$/);
   });
 
   it('offers a viewer no write control', async () => {

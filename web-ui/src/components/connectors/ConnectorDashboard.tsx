@@ -146,7 +146,7 @@ export const ConnectorDashboard: React.FC = () => {
               const icon = connector.type === 'servicenow' ? '🔷' : connector.type === 'jira' ? '📘' :
                           connector.type === 'datadog' ? '🐕' : connector.type === 'splunk' ? '🔍' :
                           connector.type === 'bmc_remedy' ? '🔶' : '⚙️';
-              const open = () => navigate('/connectors?tab=definitions');
+              const open = () => navigate(`/connectors/${connector.id}`);
               return (
                 <Card
                   key={connector.id}

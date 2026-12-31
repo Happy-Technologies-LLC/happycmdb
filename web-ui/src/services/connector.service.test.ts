@@ -16,13 +16,14 @@ vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
 // Dynamic on purpose: the client must be created after fetch is stubbed.
 const { connectorService } = await import('./connector.service');
 
-const refusal = (code: string, message: string) => ({
-  data: null,
+// The server's shapes: `connectorConfiguration` is nullable in the schema, so a failed read carries a null field;
+// the four mutations are non-null, so a refused one carries `data: null`.
+const refusal = (code: string, message: string, data: Record<string, null> | null = null) => ({
+  data,
   errors: [{ message, extensions: { code } }],
 });
 
-const CALLS = [
-  ['ConnectorConfiguration', () => connectorService.getConnectorConfiguration('cfg-1')],
+const MUTATIONS = [
   ['RunConnector', () => connectorService.runConnector('cfg-1')],
   ['EnableConnectorConfiguration', () => connectorService.enableConnectorConfiguration('cfg-1')],
   ['DisableConnectorConfiguration', () => connectorService.disableConnectorConfiguration('cfg-1')],
@@ -34,7 +35,15 @@ beforeEach(() => {
 });
 
 describe('connector service refusals', () => {
-  it.each(CALLS)('%s rejects a FORBIDDEN GraphQL result with the server reason', async (operation, call) => {
+  it('a refused configuration read rejects with FORBIDDEN and the server reason', async () => {
+    answer = refusal('FORBIDDEN', 'Organization claim required', { connectorConfiguration: null });
+
+    await expect(connectorService.getConnectorConfiguration('cfg-1')).rejects.toMatchObject({
+      graphQLErrors: [{ message: 'Organization claim required', extensions: { code: 'FORBIDDEN' } }],
+    });
+  });
+
+  it.each(MUTATIONS)('%s rejects a FORBIDDEN GraphQL result with the server reason', async (operation, call) => {
     answer = refusal('FORBIDDEN', 'Organization claim required');
 
     await expect(call()).rejects.toMatchObject({
@@ -44,7 +53,7 @@ describe('connector service refusals', () => {
   });
 
   it('a read of an unknown configuration rejects with NOT_FOUND', async () => {
-    answer = refusal('NOT_FOUND', 'Configuration not found');
+    answer = refusal('NOT_FOUND', 'Configuration not found', { connectorConfiguration: null });
 
     await expect(connectorService.getConnectorConfiguration('gone')).rejects.toMatchObject({
       graphQLErrors: [{ extensions: { code: 'NOT_FOUND' } }],

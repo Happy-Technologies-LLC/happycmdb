@@ -55,10 +55,10 @@ describe('CICard', () => {
     expect(screen.getByText('+1')).toBeInTheDocument();
   });
 
-  it('opens the record on a card click, to the inventory route by default', async () => {
+  it('opens the record on a card click, to the CI page by default', async () => {
     renderCard();
     await userEvent.click(screen.getByText('Handles invoicing'));
-    expect(mockNavigate).toHaveBeenCalledWith('/inventory/ci-7');
+    expect(mockNavigate).toHaveBeenCalledWith('/cis/ci-7');
   });
 
   it('an action button runs its own action only, not the card click', async () => {

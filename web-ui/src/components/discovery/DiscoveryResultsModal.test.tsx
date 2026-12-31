@@ -84,11 +84,11 @@ describe('DiscoveryResultsModal', () => {
     expect(within(table()).getAllByRole('row')).toHaveLength(2);
   });
 
-  it('View opens that CI in the inventory and closes the dialog', () => {
+  it('View opens that CI page and closes the dialog', () => {
     const onClose = renderModal([ci(1)]);
     fireEvent.click(screen.getByRole('button', { name: 'View' }));
 
-    expect(navigate).toHaveBeenCalledWith('/inventory/ci-1');
+    expect(navigate).toHaveBeenCalledWith('/cis/ci-1');
     expect(onClose).toHaveBeenCalled();
   });
 

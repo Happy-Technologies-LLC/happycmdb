@@ -73,7 +73,7 @@ export const DiscoveryResultsModal: React.FC<DiscoveryResultsModalProps> = ({
           variant="ghost"
           icon="arrow-square-out"
           onClick={() => {
-            navigate(`/inventory/${ci.id}`);
+            navigate(`/cis/${ci.id}`);
             onClose();
           }}
         >

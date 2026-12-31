@@ -98,7 +98,7 @@ export const Inventory: React.FC = () => {
   };
 
   const handleViewClick = (ci: CI) => {
-    navigate(`/inventory/${ci.id}`);
+    navigate(`/cis/${ci.id}`);
   };
 
   return (

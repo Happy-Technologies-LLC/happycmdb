@@ -32,7 +32,7 @@ export const CICard: React.FC<CICardProps> = ({
     if (onView) {
       onView(ci);
     } else {
-      navigate(`/inventory/${ci.id}`);
+      navigate(`/cis/${ci.id}`);
     }
   };
 

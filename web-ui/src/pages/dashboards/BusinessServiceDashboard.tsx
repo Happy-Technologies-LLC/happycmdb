@@ -13,7 +13,7 @@ import {
   TONE_LABEL,
   type StatusTone,
 } from '@happy-technologies/design-system';
-import { useBusinessServiceDashboard, useExportDashboard } from '@/hooks/useDashboardData';
+import { useBusinessServiceDashboard } from '@/hooks/useDashboardData';
 import { KPICard } from '@/components/dashboard/KPICard';
 import { QueryState } from '@/components/estate/SurfaceState';
 import { brand } from '@/lib/brandColors';
@@ -71,8 +71,6 @@ export const BusinessServiceDashboard: React.FC = () => {
     valueStreamHealth,
     serviceDependencies,
   } = useBusinessServiceDashboard(selectedService || undefined, selectedBusinessUnit || undefined);
-
-  const { exportToPDF, exportToExcel } = useExportDashboard();
 
   const loading = serviceHealth.loading;
   const error = serviceHealth.error;
@@ -214,20 +212,6 @@ export const BusinessServiceDashboard: React.FC = () => {
             <option value="finance">Finance</option>
             <option value="operations">Operations</option>
           </NativeSelect>
-          <Button
-            variant="secondary"
-            icon="download-simple"
-            onClick={() => exportToPDF('business-service', { selectedService, selectedBusinessUnit })}
-          >
-            Export PDF
-          </Button>
-          <Button
-            variant="secondary"
-            icon="download-simple"
-            onClick={() => exportToExcel('business-service', { selectedService, selectedBusinessUnit })}
-          >
-            Export Excel
-          </Button>
           <Button variant="secondary" onClick={refresh}>
             Refresh
           </Button>

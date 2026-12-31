@@ -95,13 +95,6 @@ describe('ExecutiveDashboard with no backing data', () => {
   });
 });
 
-const readBlob = (blob: Blob) => new Promise<string>((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(String(reader.result));
-  reader.onerror = () => reject(reader.error);
-  reader.readAsText(blob);
-});
-
 const KNOWN: ExecutiveSummaryData = {
   ...NO_DATA,
   totalITSpend: 0,
@@ -178,10 +171,12 @@ describe('ExecutiveDashboard states', () => {
 });
 
 describe('ExecutiveDashboard controls', () => {
-  it('offers only read actions: the range, two exports and a refresh (there is no write control)', async () => {
+  it('offers no Export PDF or Export Excel control: the range and a refresh are the only actions', async () => {
     renderWith(KNOWN);
     await screen.findByRole('heading', { level: 1, name: 'Executive Dashboard' });
-    expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Export PDF', 'Export Excel', 'Refresh']);
+    expect(screen.queryAllByText(/export (pdf|excel)/i)).toHaveLength(0);
+    expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Refresh']);
+    expect(screen.queryAllByRole('link', { name: /export/i })).toHaveLength(0);
     expect(screen.getAllByRole('combobox')).toHaveLength(1);
   });
 
@@ -198,23 +193,6 @@ describe('ExecutiveDashboard controls', () => {
     const before = vi.mocked(apiClient.get).mock.calls.length;
     await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(vi.mocked(apiClient.get).mock.calls.length).toBeGreaterThan(before));
-  });
-
-  it('exports the current time range as a JSON download', async () => {
-    renderWith(KNOWN);
-    const blobs: Blob[] = [];
-    window.URL.createObjectURL = vi.fn((blob: Blob) => { blobs.push(blob); return 'blob:export'; });
-    window.URL.revokeObjectURL = vi.fn();
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Time range' }), '30d');
-    await userEvent.click(await screen.findByRole('button', { name: 'Export PDF' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Export Excel' }));
-    await waitFor(() => expect(blobs).toHaveLength(2));
-    expect(click).toHaveBeenCalledTimes(2);
-    for (const blob of blobs) {
-      expect(JSON.parse(await readBlob(blob))).toEqual({ timeRange: { start: '30d', end: 'now', label: 'Last 30 days' } });
-    }
-    click.mockRestore();
   });
 });
 

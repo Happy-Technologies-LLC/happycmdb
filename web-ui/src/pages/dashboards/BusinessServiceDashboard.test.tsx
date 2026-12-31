@@ -25,19 +25,15 @@ vi.mock('@/services/api', () => ({ apiClient: { get: vi.fn() } }));
 //         carries an id (loading, empty, error and 403 are the real query states).
 //   idle: the real hook as the app mounts it, before any service is chosen: the
 //         id-less overview request, then the id request when a tile is chosen.
-// The export hook is replaced by spies; the export arguments are the contract.
 const mocked = vi.hoisted(() => ({
   mode: 'stub' as 'stub' | 'live' | 'idle',
   payload: undefined as unknown,
   refetch: {} as Record<string, ReturnType<typeof vi.fn>>,
-  exportToPDF: vi.fn(),
-  exportToExcel: vi.fn(),
 }));
 vi.mock('@/hooks/useDashboardData', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/hooks/useDashboardData')>();
   return {
     ...actual,
-    useExportDashboard: () => ({ exportToPDF: mocked.exportToPDF, exportToExcel: mocked.exportToExcel }),
     useBusinessServiceDashboard: (serviceId?: string, businessUnit?: string) => {
       if (mocked.mode === 'live') return actual.useBusinessServiceDashboard('bs-live', businessUnit);
       if (mocked.mode === 'idle') return actual.useBusinessServiceDashboard(serviceId, businessUnit);
@@ -117,8 +113,6 @@ beforeEach(() => {
   vi.mocked(apiClient.get).mockReset();
   mocked.mode = 'stub';
   mocked.refetch = {};
-  mocked.exportToPDF.mockClear();
-  mocked.exportToExcel.mockClear();
 });
 
 it('shows an explicit empty state for the heat map and offers no selection', () => {
@@ -352,7 +346,7 @@ describe('page states', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
 
     const names = screen.getAllByRole('button').map((button) => button.textContent ?? '');
-    expect(names).toEqual(['Export PDF', 'Export Excel', 'Refresh']);
+    expect(names).toEqual(['Refresh']);
     expect(names.filter((name) => WRITE_CONTROL.test(name))).toEqual([]);
   });
 
@@ -365,10 +359,13 @@ describe('page states', () => {
     expect(names.filter((name) => WRITE_CONTROL.test(name))).toEqual([]);
   });
 
-  it('refresh sends the query again', async () => {
+  it('offers no Export PDF or Export Excel control, and Refresh sends the query again', async () => {
     serve(selectablePayload);
     renderLive();
     await screen.findByText('Quotes');
+    expect(screen.queryAllByText(/export (pdf|excel)/i)).toHaveLength(0);
+    expect(screen.queryAllByRole('button', { name: /export/i })).toHaveLength(0);
+    expect(screen.queryAllByRole('link', { name: /export/i })).toHaveLength(0);
     const before = vi.mocked(apiClient.get).mock.calls.length;
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
@@ -394,18 +391,6 @@ describe('controls', () => {
     for (const key of ['revenueAtRisk', 'customerImpact', 'complianceStatus']) {
       expect(mocked.refetch[key]).toHaveBeenCalledTimes(1);
     }
-  });
-
-  it('exports with the selected service and business unit', () => {
-    renderDashboard(selectablePayload, 'Quotes');
-    fireEvent.change(screen.getByRole('combobox', { name: 'Business unit' }), { target: { value: 'sales' } });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Export Excel' }));
-
-    const args = ['business-service', { selectedService: 'bs-1', selectedBusinessUnit: 'sales' }];
-    expect(mocked.exportToPDF).toHaveBeenCalledWith(...args);
-    expect(mocked.exportToExcel).toHaveBeenCalledWith(...args);
   });
 
   it('titles the page and its sections with real headings', () => {

@@ -10,8 +10,8 @@ export interface RangeOption {
 }
 
 /**
- * The header shared by the Executive and CIO dashboards: eyebrow, title, the time-range select, the two exports
- * and a refresh. Presentation only: the caller owns the range state, the query and the export calls.
+ * The header shared by the Executive and CIO dashboards: eyebrow, title, the time-range select and a refresh.
+ * Presentation only: the caller owns the range state and the query.
  */
 export function DashboardHeader({
   eyebrow,
@@ -20,8 +20,6 @@ export function DashboardHeader({
   range,
   ranges,
   onRangeChange,
-  onExportPdf,
-  onExportExcel,
   onRefresh,
 }: {
   eyebrow: string;
@@ -30,8 +28,6 @@ export function DashboardHeader({
   range: string;
   ranges: readonly RangeOption[];
   onRangeChange: (value: string) => void;
-  onExportPdf: () => void;
-  onExportExcel: () => void;
   onRefresh: () => void;
 }) {
   return (
@@ -53,12 +49,6 @@ export function DashboardHeader({
               </option>
             ))}
           </NativeSelect>
-          <Button variant="outline" size="sm" icon="download-simple" onClick={onExportPdf}>
-            Export PDF
-          </Button>
-          <Button variant="outline" size="sm" icon="download-simple" onClick={onExportExcel}>
-            Export Excel
-          </Button>
           <Button variant="outline" size="sm" onClick={onRefresh}>
             Refresh
           </Button>

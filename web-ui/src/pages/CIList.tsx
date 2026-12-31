@@ -33,7 +33,7 @@ export const CIListPage: React.FC = () => {
         lede="Browse and manage all configuration items in your CMDB"
         actions={
           <Button icon="plus" onClick={() => navigate('/inventory')}>
-            Manage CIs
+            Manage in Inventory
           </Button>
         }
       />

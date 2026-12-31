@@ -26,6 +26,11 @@ interface CIFormProps {
   onSubmit: (data: CreateCIRequest | UpdateCIRequest) => void | Promise<void>;
   onCancel: () => void;
   isSubmitting?: boolean;
+  /**
+   * Edit of `ci` from its own page: only the fields PUT /cis/:id saves (no description or tags), an absent environment
+   * stays unset, and onSubmit receives the changed fields only.
+   */
+  inPlaceEdit?: boolean;
 }
 
 const CI_TYPES: CIType[] = [
@@ -50,11 +55,13 @@ export const CIForm: React.FC<CIFormProps> = ({
   onSubmit,
   onCancel,
   isSubmitting = false,
+  inPlaceEdit = false,
 }) => {
+  const inPlace = inPlaceEdit && !!ci;
   const {
     control,
     handleSubmit,
-    formState: { errors },
+    formState: { errors, dirtyFields },
     watch,
     setValue,
   } = useForm<CreateCIRequest>({
@@ -62,7 +69,8 @@ export const CIForm: React.FC<CIFormProps> = ({
       name: ci?.name || '',
       type: ci?.type || 'server',
       status: ci?.status || 'active',
-      environment: ci?.environment || 'development',
+      // In place, '' is the "Not set" choice of a CI that has no environment.
+      environment: ci?.environment || (inPlace ? ('' as Environment) : 'development'),
       description: ci?.description || '',
       tags: ci?.tags || [],
       attributes: ci?.attributes || {},
@@ -89,8 +97,19 @@ export const CIForm: React.FC<CIFormProps> = ({
     );
   };
 
+  /** In place, a select shows the CI's stored value even when the list does not offer it. */
+  const choices = <T extends string>(offered: T[], stored: T | undefined): T[] =>
+    inPlace && stored && !offered.includes(stored) ? [stored, ...offered] : offered;
+
   const onFormSubmit = handleSubmit(async (data) => {
-    await onSubmit(data);
+    if (!inPlace) {
+      await onSubmit(data);
+      return;
+    }
+    const saved = ['name', 'type', 'status', 'environment'] as const;
+    await onSubmit(
+      Object.fromEntries(saved.filter((key) => dirtyFields[key]).map((key) => [key, data[key]]))
+    );
   });
 
   const formatLabel = (value: string) => {
@@ -133,7 +152,7 @@ export const CIForm: React.FC<CIFormProps> = ({
                 rules={{ required: 'Type is required' }}
                 render={({ field }) => (
                   <NativeSelect {...field} id="type" error={errors.type?.message}>
-                    {CI_TYPES.map((type) => (
+                    {choices(CI_TYPES, ci?.type).map((type) => (
                       <option key={type} value={type}>
                         {formatLabel(type)}
                       </option>
@@ -153,7 +172,7 @@ export const CIForm: React.FC<CIFormProps> = ({
                 rules={{ required: 'Status is required' }}
                 render={({ field }) => (
                   <NativeSelect {...field} id="status" error={errors.status?.message}>
-                    {CI_STATUSES.map((status) => (
+                    {choices(CI_STATUSES, ci?.status).map((status) => (
                       <option key={status} value={status}>
                         {formatLabel(status)}
                       </option>
@@ -166,16 +185,17 @@ export const CIForm: React.FC<CIFormProps> = ({
 
           {/* Environment Field */}
           <div className="flex flex-col gap-2">
-            <Label htmlFor="environment" required>
+            <Label htmlFor="environment" required={!inPlace}>
               Environment
             </Label>
             <Controller
               name="environment"
               control={control}
-              rules={{ required: 'Environment is required' }}
+              rules={inPlace ? undefined : { required: 'Environment is required' }}
               render={({ field }) => (
                 <NativeSelect {...field} id="environment" error={errors.environment?.message}>
-                  {ENVIRONMENTS.map((env) => (
+                  {inPlace && !ci?.environment && <option value="">Not set</option>}
+                  {choices(ENVIRONMENTS, ci?.environment).map((env) => (
                     <option key={env} value={env}>
                       {formatLabel(env)}
                     </option>
@@ -185,43 +205,48 @@ export const CIForm: React.FC<CIFormProps> = ({
             />
           </div>
 
-          {/* Description Field */}
-          <Controller
-            name="description"
-            control={control}
-            render={({ field }) => (
-              <Textarea
-                {...field}
-                id="description"
-                label="Description"
-                rows={3}
-                error={errors.description?.message}
+          {/* In place there is no Description or Tags field: PUT /cis/:id saves neither */}
+          {!inPlace && (
+            <>
+              {/* Description Field */}
+              <Controller
+                name="description"
+                control={control}
+                render={({ field }) => (
+                  <Textarea
+                    {...field}
+                    id="description"
+                    label="Description"
+                    rows={3}
+                    error={errors.description?.message}
+                  />
+                )}
               />
-            )}
-          />
 
-          {/* Tags Field */}
-          <div className="space-y-2">
-            <Input
-              id="tags"
-              type="text"
-              label="Tags"
-              hint="Press Enter to add a tag"
-              value={tagInput}
-              onChange={(e) => setTagInput(e.target.value)}
-              onKeyDown={handleAddTag}
-              placeholder="Add tags and press Enter"
-            />
-            {tags.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {tags.map((tag) => (
-                  <Tag key={tag} tone="accent" onRemove={() => handleDeleteTag(tag)}>
-                    {tag}
-                  </Tag>
-                ))}
+              {/* Tags Field */}
+              <div className="space-y-2">
+                <Input
+                  id="tags"
+                  type="text"
+                  label="Tags"
+                  hint="Press Enter to add a tag"
+                  value={tagInput}
+                  onChange={(e) => setTagInput(e.target.value)}
+                  onKeyDown={handleAddTag}
+                  placeholder="Add tags and press Enter"
+                />
+                {tags.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {tags.map((tag) => (
+                      <Tag key={tag} tone="accent" onRemove={() => handleDeleteTag(tag)}>
+                        {tag}
+                      </Tag>
+                    ))}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            </>
+          )}
 
           {/* Action Buttons */}
           <div className="flex justify-end gap-3 pt-4">

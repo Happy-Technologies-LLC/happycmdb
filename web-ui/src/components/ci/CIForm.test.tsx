@@ -110,3 +110,64 @@ describe('CIForm', () => {
     expect(screen.getByRole('button', { name: /cancel/i })).toBeDisabled();
   });
 });
+
+describe('CIForm inPlaceEdit', () => {
+  const onSubmit = vi.fn();
+  beforeEach(() => vi.clearAllMocks());
+
+  const inPlace = (ci: CI) => render(<CIForm inPlaceEdit ci={ci} onSubmit={onSubmit} onCancel={vi.fn()} />);
+  const save = () => userEvent.click(screen.getByRole('button', { name: /save/i }));
+
+  it('offers Name, Type, Status and Environment only, not the fields the server would drop', () => {
+    inPlace(existing);
+    for (const label of [/^name/i, /^type/i, /^status/i, /^environment/i]) {
+      expect(screen.getByLabelText(label)).toBeInTheDocument();
+    }
+    expect(screen.queryByLabelText(/^description/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^tags/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Not set' })).not.toBeInTheDocument();
+  });
+
+  it('reads "Not set" for a CI without environment, saves without it and submits the changed name only', async () => {
+    inPlace({ ...existing, environment: undefined as unknown as CI['environment'] });
+    const environment = screen.getByLabelText(/^environment/i);
+    expect(environment).toHaveDisplayValue('Not set');
+    expect(environment).toHaveValue('');
+
+    await userEvent.clear(screen.getByLabelText(/^name/i));
+    await userEvent.type(screen.getByLabelText(/^name/i), 'billing-api-v2');
+    await save();
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toStrictEqual({ name: 'billing-api-v2' });
+    expect(screen.queryByText('Environment is required')).not.toBeInTheDocument();
+  });
+
+  it('submits an environment the user picks for a CI that had none, and every other changed field', async () => {
+    inPlace({ ...existing, environment: undefined as unknown as CI['environment'] });
+    await userEvent.selectOptions(screen.getByLabelText(/^environment/i), 'production');
+    await userEvent.selectOptions(screen.getByLabelText(/^type/i), 'database');
+    await save();
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toStrictEqual({ type: 'database', environment: 'production' });
+  });
+
+  it('shows stored values the lists do not offer, and leaves them out of the submit', async () => {
+    inPlace({ ...existing, type: 'policy', status: 'retired', environment: 'qa' } as unknown as CI);
+    expect(screen.getByLabelText(/^type/i)).toHaveDisplayValue('Policy');
+    expect(screen.getByLabelText(/^status/i)).toHaveDisplayValue('Retired');
+    expect(screen.getByLabelText(/^environment/i)).toHaveDisplayValue('Qa');
+
+    await save();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toStrictEqual({});
+  });
+
+  it('has no effect without a CI: the create form is the whole form', () => {
+    render(<CIForm inPlaceEdit onSubmit={onSubmit} onCancel={vi.fn()} />);
+    expect(screen.getByLabelText(/^description/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^environment/i)).toHaveValue('development');
+  });
+});
+

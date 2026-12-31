@@ -210,6 +210,16 @@ describe('CI detail page: edit', () => {
     expect(await title('orders-db')).toBeInTheDocument();
   });
 
+  it('shows a 403 in the dialog as a refusal even when the body carries no message', async () => {
+    world.onWrite = () => ({ status: 403, body: { _error: 'Forbidden' } });
+    const user = mount();
+    const dialog = await rename(user, 'orders-db-eu');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Forbidden');
+    expect(dialog.getByLabelText(/^name/i)).toHaveValue('orders-db-eu');
+  });
+
   it('saves on a second try, and a reopened dialog has no old failure', async () => {
     world.onWrite = () => ({ status: 500, body: { message: 'database is down' } });
     const user = mount();

@@ -163,18 +163,21 @@ describe('CIDetail write controls', () => {
 describe('CIDetail source-owned records', () => {
   const NOTE = /changes only through its source sync/;
 
-  it.each([...SOURCE_OWNED_CI_TYPES, 'AI_Model', ' Agent_Release '])(
-    'a %j CI gets no Edit or Delete, and says how it does change',
-    async (type) => {
-      play({ [`/cis/${ID}`]: ok({ success: true, data: { ...ci, type } }) });
-      mount();
+  async function expectReadOnly(type: string) {
+    play({ [`/cis/${ID}`]: ok({ success: true, data: { ...ci, type } }) });
+    mount();
 
-      expect(await screen.findByRole('heading', { level: 1, name: 'orders-db' })).toBeInTheDocument();
-      expect(screen.getByText(NOTE)).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
-    }
-  );
+    expect(await screen.findByRole('heading', { level: 1, name: 'orders-db' })).toBeInTheDocument();
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+  }
+
+  it('a source-owned CI gets no Edit or Delete, and says how it does change', async () => {
+    await expectReadOnly('ai-model');
+  });
+
+  it.each([...SOURCE_OWNED_CI_TYPES, 'AI_Model', ' Agent_Release '])('so does a %j CI', expectReadOnly);
 
   it('any other CI has no such note', async () => {
     mount();

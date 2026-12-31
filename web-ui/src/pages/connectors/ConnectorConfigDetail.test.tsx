@@ -609,9 +609,18 @@ describe('ConnectorConfigDetail resource picker (write)', () => {
     renderPage();
     await openResources();
     await userEvent.click(await findBox('S3 Buckets'));
-    svc.getConnectorConfiguration.mockResolvedValue(makeConfig({ enabled: false }));
+    // The reload is held open, so the page is looked at while it is in flight.
+    let reload!: () => void;
+    svc.getConnectorConfiguration.mockReturnValue(
+      new Promise((resolve) => {
+        reload = () => resolve(makeConfig({ enabled: false }));
+      })
+    );
     await userEvent.click(screen.getByRole('button', { name: /more actions/i }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Disable' }));
+    await waitFor(() => expect(svc.getConnectorConfiguration).toHaveBeenCalledTimes(2));
+    expect(box('S3 Buckets')).toBeChecked();
+    reload();
     // The reloaded configuration is on the page once Run Now, which a disabled configuration cannot use, turns off.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Run Now' })).toBeDisabled());
     expect(box('S3 Buckets')).toBeChecked();

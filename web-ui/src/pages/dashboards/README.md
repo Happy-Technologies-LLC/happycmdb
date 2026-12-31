@@ -94,8 +94,6 @@ This directory contains 5 comprehensive dashboards tailored for different stakeh
 ## Common Features
 
 All dashboards support:
-- ✅ Export to PDF
-- ✅ Export to Excel
 - ✅ Auto-refresh (30 seconds default, 10 seconds for ITSM)
 - ✅ Time range selector
 - ✅ Drill-down capability

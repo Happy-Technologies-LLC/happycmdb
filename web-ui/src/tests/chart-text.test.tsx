@@ -62,7 +62,7 @@ vi.mock('@/hooks/useDashboardData', () => {
   const read = (value: unknown) => ({ data: value, loading: false, error: null, refetch: vi.fn() });
   return {
     useTimeRange: (start: string) => ({ timeRange: { start, end: 'now', label: start }, updateTimeRange: vi.fn() }),
-    useExportDashboard: () => ({ exportData: vi.fn(), exportToPDF: vi.fn(), exportToExcel: vi.fn() }),
+    useExportDashboard: () => ({ exportData: vi.fn() }),
     useCIODashboard: () => read(data.cio),
     useExecutiveDashboard: () => read(data.executive),
     useFinOpsDashboard: () => {

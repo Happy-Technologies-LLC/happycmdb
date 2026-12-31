@@ -26,7 +26,6 @@ const RANGES: readonly RangeOption[] = [
 export const ExecutiveDashboard: React.FC = () => {
   const { timeRange, updateTimeRange } = useTimeRange('1y'); // Default to 1 year for executives
   const { data, loading, error, refetch } = useExecutiveDashboard(timeRange);
-  const { exportToPDF, exportToExcel } = useExportDashboard();
 
   if (error || loading || !data) {
     return (
@@ -45,8 +44,6 @@ export const ExecutiveDashboard: React.FC = () => {
         range={timeRange.start}
         ranges={RANGES}
         onRangeChange={updateTimeRange}
-        onExportPdf={() => exportToPDF('executive', { timeRange })}
-        onExportExcel={() => exportToExcel('executive', { timeRange })}
         onRefresh={() => refetch()}
       />
       <ExecutiveContent data={data} timeRange={timeRange} />

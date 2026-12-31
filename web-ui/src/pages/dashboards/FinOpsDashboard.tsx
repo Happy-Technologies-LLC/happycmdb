@@ -9,7 +9,7 @@ import {
   PageHeader,
   SectionHeading,
 } from '@happy-technologies/design-system';
-import { useFinOpsDashboard, useTimeRange, useExportDashboard } from '@/hooks/useDashboardData';
+import { useFinOpsDashboard, useTimeRange } from '@/hooks/useDashboardData';
 import { KPICard } from '@/components/dashboard/KPICard';
 import { CostTrendChart } from '@/components/dashboard/CostTrendChart';
 import { CostBreakdownChart } from '@/components/dashboard/CostBreakdownChart';
@@ -61,7 +61,6 @@ const Section: React.FC<{ title: string; description: React.ReactNode; children:
 export const FinOpsDashboard: React.FC = () => {
   const { timeRange, updateTimeRange } = useTimeRange('90d');
   const { unavailable, cloudCosts, onPremVsCloud, costByTower, budgetVariance, unitEconomics, costOptimization } = useFinOpsDashboard(timeRange);
-  const { exportToPDF, exportToExcel } = useExportDashboard();
 
   const loading = cloudCosts.loading || onPremVsCloud.loading || costByTower.loading;
   const error = cloudCosts.error || onPremVsCloud.error || costByTower.error;
@@ -89,20 +88,6 @@ export const FinOpsDashboard: React.FC = () => {
             <option value="90d">Last 90 days</option>
             <option value="1y">Last year</option>
           </NativeSelect>
-          <Button
-            variant="secondary"
-            icon="download-simple"
-            onClick={() => exportToPDF('finops', { timeRange })}
-          >
-            Export PDF
-          </Button>
-          <Button
-            variant="secondary"
-            icon="download-simple"
-            onClick={() => exportToExcel('finops', { timeRange })}
-          >
-            Export Excel
-          </Button>
           <Button variant="secondary" onClick={refresh}>
             Refresh
           </Button>

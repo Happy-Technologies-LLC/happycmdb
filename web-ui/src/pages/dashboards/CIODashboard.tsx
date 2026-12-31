@@ -1,6 +1,6 @@
 import React from 'react';
 import { Badge, ProgressBar } from '@happy-technologies/design-system';
-import { useCIODashboard, useTimeRange, useExportDashboard } from '@/hooks/useDashboardData';
+import { useCIODashboard, useTimeRange } from '@/hooks/useDashboardData';
 import { KPICard } from '@/components/dashboard/KPICard';
 import { QueryState } from '@/components/estate/SurfaceState';
 import { brand } from '@/lib/brandColors';
@@ -44,7 +44,6 @@ const RANGES: readonly RangeOption[] = [
 export const CIODashboard: React.FC = () => {
   const { timeRange, updateTimeRange } = useTimeRange('30d');
   const { data, loading, error, refetch } = useCIODashboard(timeRange);
-  const { exportToPDF, exportToExcel } = useExportDashboard();
 
   if (error || loading || !data) {
     return (
@@ -63,8 +62,6 @@ export const CIODashboard: React.FC = () => {
         range={timeRange.start}
         ranges={RANGES}
         onRangeChange={updateTimeRange}
-        onExportPdf={() => exportToPDF('cio', { timeRange })}
-        onExportExcel={() => exportToExcel('cio', { timeRange })}
         onRefresh={() => refetch()}
       />
       <CIOContent data={data} timeRange={timeRange} />

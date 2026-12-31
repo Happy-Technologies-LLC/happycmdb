@@ -198,18 +198,8 @@ export const useExportDashboard = () => {
     window.URL.revokeObjectURL(url);
   };
 
-  const exportToPDF = async (dashboardType: string, filters?: any) => {
-    exportData(dashboardType, filters);
-  };
-
-  const exportToExcel = async (dashboardType: string, filters?: any) => {
-    exportData(dashboardType, filters);
-  };
-
   return {
     exportData,
-    exportToPDF,
-    exportToExcel,
     loading: false,
     error: null,
   };

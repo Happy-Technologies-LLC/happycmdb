@@ -79,7 +79,6 @@ YoY Change:          +12.8% ↑
 **Actions**:
 - Hover over chart to see exact values
 - Click on legend to hide/show categories
-- Click "Export" to download CSV for presentations
 
 ---
 
@@ -121,7 +120,6 @@ Other:          $10,000   (8.0%)  ███
 **Actions**:
 - Click on tower to drill down to specific resources
 - Use "Compare to Industry" to see benchmarks
-- Export data for board presentations
 
 ---
 
@@ -408,10 +406,10 @@ Cloud Migration Project:
 
 ### Monthly Board Meeting Prep (15 minutes)
 
-1. Export **Cost Trends** chart (PDF)
+1. Screenshot the **Cost Trends** chart
 2. Screenshot **Risk Matrix**
 3. Copy **Value Scorecard** metrics to presentation
-4. Download **Top Cost Drivers** table (CSV)
+4. Copy the **Top Cost Drivers** table
 5. Prepare talking points on:
    - Cost trajectory
    - Risk posture
@@ -471,21 +469,6 @@ Cloud Migration Project:
    - [ ] Top cost driver increases by >20%
 3. Enter email addresses
 4. Set alert frequency (real-time, daily digest, weekly summary)
-
----
-
-### Exporting Data
-
-**Export Options**:
-- **PDF**: Full dashboard screenshot (for presentations)
-- **CSV**: Raw data tables (for analysis)
-- **PowerPoint**: Pre-formatted slides (for board meetings)
-
-**How to export**:
-1. Click "Export" button (top-right)
-2. Select format
-3. Choose sections to include
-4. Click "Download"
 
 ---
 

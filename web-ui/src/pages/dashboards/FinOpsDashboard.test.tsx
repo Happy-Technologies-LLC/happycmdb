@@ -12,17 +12,8 @@ import { apiClient } from '@/services/api';
 
 vi.mock('@/services/api', () => ({ apiClient: { get: vi.fn() } }));
 
-// The export hook is replaced by spies: the arguments it is called with are the contract.
-const exports = vi.hoisted(() => ({ exportToPDF: vi.fn(), exportToExcel: vi.fn() }));
-vi.mock('@/hooks/useDashboardData', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/hooks/useDashboardData')>();
-  return { ...actual, useExportDashboard: () => exports };
-});
-
 beforeEach(() => {
   vi.mocked(apiClient.get).mockReset();
-  exports.exportToPDF.mockClear();
-  exports.exportToExcel.mockClear();
 });
 
 function servePayload(payload: unknown) {
@@ -249,16 +240,19 @@ describe('page states', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
 
     const names = screen.getAllByRole('button').map((button) => button.textContent ?? '');
-    expect(names).toEqual(['Export PDF', 'Export Excel', 'Refresh']);
+    expect(names).toEqual(['Refresh']);
     expect(names.filter((name) => WRITE_CONTROL.test(name))).toEqual([]);
   });
 });
 
 describe('controls', () => {
-  it('refresh sends the query again', async () => {
+  it('offers no Export PDF or Export Excel control, and Refresh sends the query again', async () => {
     servePayload(noBackingData);
     renderWithShell();
     await screen.findByRole('heading', { name: 'FinOps Dashboard' });
+    expect(screen.queryAllByText(/export (pdf|excel)/i)).toHaveLength(0);
+    expect(screen.queryAllByRole('button', { name: /export/i })).toHaveLength(0);
+    expect(screen.queryAllByRole('link', { name: /export/i })).toHaveLength(0);
     const before = vi.mocked(apiClient.get).mock.calls.length;
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
@@ -278,19 +272,6 @@ describe('controls', () => {
     await waitFor(() => expect(vi.mocked(apiClient.get).mock.calls.at(-1)?.[0]).toBe('/dashboards/finops?days=30'));
     fireEvent.change(await screen.findByRole('combobox', { name: 'Time range' }), { target: { value: '1y' } });
     await waitFor(() => expect(vi.mocked(apiClient.get).mock.calls.at(-1)?.[0]).toBe('/dashboards/finops?days=365'));
-  });
-
-  it('exports with the selected range', async () => {
-    servePayload(noBackingData);
-    renderWithShell();
-    await screen.findByRole('heading', { name: 'FinOps Dashboard' });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Export Excel' }));
-
-    const args = ['finops', { timeRange: { start: '90d', end: 'now', label: 'Last 90 days' } }];
-    expect(exports.exportToPDF).toHaveBeenCalledWith(...args);
-    expect(exports.exportToExcel).toHaveBeenCalledWith(...args);
   });
 
   it('titles the page and its sections with real headings', async () => {

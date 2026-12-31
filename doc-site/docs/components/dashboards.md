@@ -25,7 +25,6 @@ All dashboards share common capabilities:
 
 - **Auto-Refresh**: Configurable refresh intervals (10s to 1h)
 - **Time Range Selection**: 7d, 30d, 90d, 1y views
-- **Export Options**: PDF and Excel export for reporting
 - **Responsive Design**: Works on desktop, tablet, and mobile
 - **Dark Mode**: Full dark mode support
 - **Real-Time Updates**: WebSocket subscriptions for live data
@@ -143,10 +142,9 @@ ROI = ((Annual Revenue - Annual Cost) / Annual Cost) × 100
 
 ### Use Cases
 
-1. **Board Meeting Preparation**: Export executive summary to PDF for board presentations
-2. **Budget Planning**: Use cost trends and ROI to justify IT investment requests
-3. **Risk Review**: Identify high-risk services requiring leadership attention
-4. **Strategic Planning**: Compare cost vs. value to prioritize initiatives
+1. **Budget Planning**: Use cost trends and ROI to justify IT investment requests
+2. **Risk Review**: Identify high-risk services requiring leadership attention
+3. **Strategic Planning**: Compare cost vs. value to prioritize initiatives
 
 ### Customization
 
@@ -154,18 +152,6 @@ Executives can customize:
 - Default time range (90d or 1y recommended)
 - KPI thresholds (e.g., "high risk" threshold)
 - Excluded business units (e.g., R&D)
-
-### Export Options
-
-**PDF Export**:
-- Single-page executive summary
-- Includes all charts and KPIs
-- Branded with company logo
-
-**Excel Export**:
-- Multiple sheets: KPIs, Cost Breakdown, Value Scorecard
-- Raw data for further analysis
-- Pivot table ready
 
 ---
 
@@ -322,18 +308,6 @@ CIOs can customize:
 - SLA targets per tier
 - Capacity utilization thresholds
 - Budget variance alert thresholds
-
-### Export Options
-
-**PDF Export**:
-- Operational summary report
-- All charts and metrics
-- Trend analysis commentary
-
-**Excel Export**:
-- Multiple sheets: Availability, Changes, Incidents, Capacity
-- Pivot tables for custom analysis
-- Variance calculations
 
 ---
 
@@ -548,20 +522,6 @@ subscription {
 - Instant notifications
 - Live status updates
 - Collaborative workflows
-
-### Export Options
-
-**PDF Export**:
-- Current snapshot of all metrics
-- Open incidents list
-- Changes in progress
-- SLA compliance report
-
-**Excel Export**:
-- Incident details (all fields)
-- Change request details
-- CI drift report
-- SLA compliance data
 
 ---
 
@@ -802,21 +762,6 @@ The FinOps dashboard integrates with **TBM Cost Engine**:
 - **GCP Billing BigQuery**: Daily sync via API
 - **On-Premise Costs**: Manual entry or GL integration
 - **Depreciation Schedule**: Asset management system
-
-### Export Options
-
-**PDF Export**:
-- Executive cost summary
-- Budget variance report
-- Optimization recommendations
-- Trend analysis
-
-**Excel Export**:
-- Detailed cost breakdown (all services)
-- Budget variance by capability
-- Optimization recommendations (sortable)
-- Unit economics time series
-- TCO comparison
 
 ---
 
@@ -1092,20 +1037,6 @@ The Business Service Dashboard integrates with **BSM Impact Engine**:
 - Cascade failure prediction
 - Downstream service impact
 
-### Export Options
-
-**PDF Export**:
-- Service health summary
-- Compliance report card
-- Dependency map (PNG image)
-- Revenue at risk report
-
-**Excel Export**:
-- Service health by business unit
-- Compliance status matrix
-- Value stream metrics
-- Dependency list (source → target)
-
 ---
 
 ## Common Features
@@ -1143,30 +1074,7 @@ All five dashboards share these capabilities:
 | FinOps | 90 days | Quarterly budget cycles |
 | Business Service | 30 days | Service health trends |
 
-### 3. Export Functionality
-
-**PDF Export**:
-- Single-page summary (A4/Letter)
-- All charts rendered as images
-- Data tables included
-- Company branding (logo, colors)
-- Timestamp and user info
-- Export time: 3-5 seconds
-
-**Excel Export**:
-- Multiple sheets (one per section)
-- Raw data tables (no charts)
-- Formulas for calculations
-- Pivot table ready
-- CSV alternative available
-- Export time: 1-2 seconds
-
-**Export Limits**:
-- Max 100,000 rows per Excel sheet
-- Max 10 charts per PDF
-- Max file size: 25 MB
-
-### 4. Responsive Design
+### 3. Responsive Design
 
 **Breakpoints**:
 - **Desktop**: 1920px+ (4-column grid)
@@ -1181,7 +1089,7 @@ All five dashboards share these capabilities:
 - Bottom navigation bar
 - Touch-friendly buttons (44px min)
 
-### 5. Dark Mode
+### 4. Dark Mode
 
 **Theme Toggle**: Top-right corner (sun/moon icon)
 
@@ -1207,7 +1115,7 @@ All five dashboards share these capabilities:
 
 **Persisted**: Theme choice saved to localStorage
 
-### 6. Interactive Charts
+### 5. Interactive Charts
 
 **Library**: Recharts (React wrapper for D3)
 
@@ -1226,7 +1134,7 @@ All five dashboards share these capabilities:
 - Scatter plot (correlations)
 - Heat map (matrix data)
 
-### 7. Accessibility
+### 6. Accessibility
 
 **WCAG 2.1 AA Compliant**:
 - ✅ Keyboard navigation (Tab, Enter, Arrow keys)
@@ -1238,7 +1146,6 @@ All five dashboards share these capabilities:
 
 **Keyboard Shortcuts**:
 - `R`: Refresh dashboard
-- `E`: Export to PDF
 - `T`: Toggle theme (light/dark)
 - `F`: Open filters
 - `?`: Show keyboard shortcuts
@@ -1259,7 +1166,7 @@ Dashboard access is controlled by **Role-Based Access Control (RBAC)**:
 | **Finance / FinOps** | Executive, FinOps |
 | **Service Owner** | Business Service |
 | **Support Engineer** | ITSM |
-| **Read-Only Viewer** | All (view only, no export) |
+| **Read-Only Viewer** | All (view only) |
 
 ### Permission Levels
 
@@ -1267,10 +1174,6 @@ Dashboard access is controlled by **Role-Based Access Control (RBAC)**:
 - See dashboard data
 - Interact with filters
 - View details
-
-**Export**:
-- Download PDF/Excel
-- Share reports
 
 **Admin**:
 - Configure dashboard settings
@@ -1307,8 +1210,7 @@ Each dashboard has a "Settings" menu (⚙️ icon):
 1. **Default Time Range**: Set preferred default (7d, 30d, 90d, 1y)
 2. **Auto-Refresh**: Enable/disable and set interval
 3. **Theme**: Light, Dark, or Auto (system preference)
-4. **Export Format**: PDF or Excel default
-5. **KPI Thresholds**: Customize color thresholds (green/yellow/red)
+4. **KPI Thresholds**: Customize color thresholds (green/yellow/red)
 
 **Example Settings JSON**:
 ```json
@@ -1318,7 +1220,6 @@ Each dashboard has a "Settings" menu (⚙️ icon):
   "autoRefresh": true,
   "refreshInterval": 3600,
   "theme": "auto",
-  "exportFormat": "pdf",
   "thresholds": {
     "healthScore": { "good": 80, "warning": 60 },
     "riskCount": { "low": 5, "high": 10 }
@@ -1477,40 +1378,7 @@ All Capabilities > Customer Experience > E-commerce Platform > API Gateway
 - Share with team members
 - Import view from JSON
 
-### 4. Scheduled Reports
-
-**Email Reports**:
-
-1. Navigate to dashboard settings
-2. Click "Schedule Report"
-3. Configure:
-   - **Frequency**: Daily, Weekly, Monthly
-   - **Day**: Monday, Tuesday, etc.
-   - **Time**: 8:00 AM, 9:00 AM, etc.
-   - **Recipients**: Email addresses
-   - **Format**: PDF or Excel
-   - **Include**: Charts, data tables, or both
-
-**Example Schedule**:
-```json
-{
-  "dashboard": "executive",
-  "frequency": "weekly",
-  "dayOfWeek": "monday",
-  "time": "08:00",
-  "timezone": "America/New_York",
-  "recipients": ["ceo@example.com", "cfo@example.com"],
-  "format": "pdf",
-  "include": ["charts", "tables"]
-}
-```
-
-**Report Delivery**:
-- Sent via email with attachment
-- Subject: "[HappyCMDB] Executive Dashboard - Week of Nov 4, 2025"
-- Body: Brief summary with key highlights
-
-### 5. Alerts & Notifications
+### 4. Alerts & Notifications
 
 **Configure Alerts**:
 
@@ -1724,32 +1592,7 @@ console.error(...);
 // Some charts need minimum data points (e.g., 30 days for trends)
 ```
 
-#### 3. Export Failed
-
-**Problem**: PDF/Excel export fails or downloads corrupt file
-
-**Possible Causes**:
-- Too much data (exceeds limits)
-- Export service timeout
-- Browser popup blocker
-
-**Solution**:
-```bash
-# Check export limits
-# PDF: Max 10 charts, 25 MB file size
-# Excel: Max 100K rows per sheet
-
-# Reduce data:
-# - Shorten time range
-# - Filter by business unit
-# - Export specific sections only
-
-# Check popup blocker:
-# - Allow popups from happycmdb.example.com
-# - Or right-click export button → "Save link as"
-```
-
-#### 4. Real-Time Updates Not Working (ITSM)
+#### 3. Real-Time Updates Not Working (ITSM)
 
 **Problem**: ITSM dashboard not showing new incidents instantly
 
@@ -1774,7 +1617,7 @@ ws.onerror = (err) => console.error('❌ WebSocket error:', err);
 // If WebSocket fails, dashboard automatically falls back to 10s polling
 ```
 
-#### 5. Slow Performance
+#### 4. Slow Performance
 
 **Problem**: Dashboard takes long time to load or interact
 
@@ -1829,7 +1672,6 @@ ws.onerror = (err) => console.error('❌ WebSocket error:', err);
 | Services displayed | 50 | 200 |
 | Chart data points | 90 | 365 |
 | Table rows per page | 25 | 100 |
-| Export file size | 5 MB | 25 MB |
 | WebSocket subscriptions | 5 | 10 |
 
 ---

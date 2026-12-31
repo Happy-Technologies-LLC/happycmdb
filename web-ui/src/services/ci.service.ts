@@ -60,8 +60,9 @@ export type Environment = 'production' | 'staging' | 'development' | 'test';
  */
 const SOURCE_OWNED_CI_TYPES = ['agent-release', 'ai-model', 'cell', 'ai-deployment', 'ai-agent', 'mcp-server', 'ai-dataset'];
 
-export const isSourceOwnedCIType = (type: string): boolean =>
-  SOURCE_OWNED_CI_TYPES.includes(type.trim().toLowerCase().replace(/_/g, '-'));
+// `unknown`, as on the server: a CI created by reconciliation merge has no `type`.
+export const isSourceOwnedCIType = (type: unknown): boolean =>
+  typeof type === 'string' && SOURCE_OWNED_CI_TYPES.includes(type.trim().toLowerCase().replace(/_/g, '-'));
 
 export interface CIRelationship {
   id: string;

@@ -179,6 +179,17 @@ describe('CIDetail source-owned records', () => {
 
   it.each([...SOURCE_OWNED_CI_TYPES, 'AI_Model', ' Agent_Release '])('so does a %j CI', expectReadOnly);
 
+  // A CI created by reconciliation merge stores ci_type, so GET /cis/:id sends no type at all.
+  it.each([undefined, null])('a CI whose type is %s renders and offers Edit and Delete', async (type) => {
+    play({ [`/cis/${ID}`]: ok({ success: true, data: { ...ci, type } }) });
+    mount();
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'orders-db' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+  });
+
   it('any other CI has no such note', async () => {
     mount();
 

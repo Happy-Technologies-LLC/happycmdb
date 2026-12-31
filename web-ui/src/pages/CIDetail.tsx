@@ -1,7 +1,7 @@
 // Copyright 2026 Happy Technologies LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Banner, ConfirmDialog, Dialog, ErrorBanner } from '@happy-technologies/design-system';
 import { useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -36,6 +36,13 @@ const CIDetailScreen: React.FC<{ ciId: string }> = ({ ciId }) => {
   const [failure, setFailure] = useState<string | null>(null);
   // A ref, not isPending: a second click can arrive before the pending state has rendered.
   const writing = useRef(false);
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
 
   const open = (next: 'edit' | 'delete') => {
     setFailure(null);
@@ -78,7 +85,8 @@ const CIDetailScreen: React.FC<{ ciId: string }> = ({ ciId }) => {
       return;
     }
     showToast('Configuration item deleted successfully', 'success');
-    navigate('/cis');
+    // The dialog does not block browser back or forward: whoever has left this CI stays where they went.
+    if (onScreen.current) navigate('/cis');
   };
 
   const failureBanner = failure && (

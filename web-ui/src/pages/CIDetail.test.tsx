@@ -3,6 +3,7 @@
 // HAP-4304: editing and deleting a CI from its own page, against a played server. The page, the detail component,
 // the form, the hooks, the service and its session interceptors are the real ones; an axios adapter answers as the
 // server does. Only who is signed in and the drift panel (not under test here) are replaced.
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -71,19 +72,22 @@ const { ciFixture } = await import('../tests/fixtures/impactEvidence');
 function mount() {
   const user = userEvent.setup();
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ToastProvider>
-        <MemoryRouter initialEntries={['/cis/ci-1']}>
-          <Link to="/cis/ci-2">other CI</Link>
-          <Routes>
-            <Route path="/cis" element={<p>CI list page</p>} />
-            <Route path="/cis/:ciId" element={<CIDetailPage />} />
-            <Route path="/inventory" element={<p>inventory page</p>} />
-          </Routes>
-        </MemoryRouter>
-        <Toaster />
-      </ToastProvider>
-    </QueryClientProvider>
+    // As main.tsx renders the app: effects run, clean up and run again.
+    <StrictMode>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ToastProvider>
+          <MemoryRouter initialEntries={['/cis/ci-1']}>
+            <Link to="/cis/ci-2">other CI</Link>
+            <Routes>
+              <Route path="/cis" element={<p>CI list page</p>} />
+              <Route path="/cis/:ciId" element={<CIDetailPage />} />
+              <Route path="/inventory" element={<p>inventory page</p>} />
+            </Routes>
+          </MemoryRouter>
+          <Toaster />
+        </ToastProvider>
+      </QueryClientProvider>
+    </StrictMode>
   );
   return user;
 }
@@ -191,6 +195,16 @@ describe('CI detail page: edit', () => {
 
     await user.keyboard('{Escape}');
     expect(editDialog()).not.toBeInTheDocument();
+  });
+
+  it('edits a CI that has no type, and writes none to it', async () => {
+    delete world.cis['ci-1'].type;
+    const user = mount();
+    const dialog = await rename(user, 'orders-db-eu');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+
+    expect(await title('orders-db-eu')).toBeInTheDocument();
+    expect(world.writes.map((w) => w.body)).toEqual([{ name: 'orders-db-eu' }]);
   });
 
   it.each([
@@ -308,5 +322,20 @@ describe('CI detail page: delete', () => {
     await user.click(dialog.getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('CI list page')).toBeInTheDocument();
     expect(world.writes).toHaveLength(2);
+  });
+
+  it('leaves the user where they went when the DELETE is answered after they left the CI', async () => {
+    const answer = hold();
+    const user = mount();
+    const dialog = await openDialog(user, 'Delete');
+    await user.click(dialog.getByRole('button', { name: 'Delete' }));
+    // In a browser: back or forward, which the open dialog does not block.
+    await user.click(screen.getByRole('link', { name: 'other CI' }));
+    expect(await title('payments-api')).toBeInTheDocument();
+
+    answer({ status: 204 });
+    expect(await screen.findByText('Configuration item deleted successfully')).toBeInTheDocument();
+    expect(screen.queryByText('CI list page')).not.toBeInTheDocument();
+    expect(await title('payments-api')).toBeInTheDocument();
   });
 });

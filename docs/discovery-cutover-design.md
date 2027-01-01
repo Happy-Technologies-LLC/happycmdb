@@ -145,7 +145,9 @@ approved schedule ── DiscoveryScheduler repeatable ────────�
 
 **[Inferred]** In a rolling deploy an old replica's drain may take a new job. It fails closed: nothing is scanned and the sweep fails the run. With switches off there are no new jobs.
 
-**[Proposed]** Claim: one conditional update from `queued` to `running` (scheduled jobs insert the row, unique on `(definition_id, scheduled_for)`). A job whose row is already `running` or terminal (stalled redelivery, operator retry) never scans again.
+**[Proposed]** Claim: one conditional update from `queued` to `running`. A job with a `queued` row for its id is a manual run. A BullMQ repeatable occurrence is a scheduled run and inserts its row, unique on `(definition_id, scheduled_for)`; if the definition or organization already has its limit of active runs, that row is `refused`, `RUN_ALREADY_ACTIVE`. Any other job is refused. A job whose row is already `running` or terminal (stalled redelivery, operator retry) never scans again.
+
+**[Proposed]** Cancel: the existing `DELETE /discovery/jobs/:id` (platform admin) marks the caller organization's nmap run `cancelled`, removes a waiting job, and stops a running scan at the next 5 s check.
 
 **[Proposed]** Run record, new table `discovery_runs`: `run_id` (primary key), `organization_id`, `definition_id` (no cascade delete), `trigger` (`manual`, `schedule`), `scheduled_for`, `status` (`queued`, `running`, `completed`, `partial`, `failed`, `refused`, `cancelled`, `missed`), `reason_code`, `requested_by`, `revision`, counts (`addresses`, `hosts_seen`, `created`, `updated`, `unchanged`, `write_failed`), timestamps. A partial unique index allows one `queued`/`running` row per `(organization_id, definition_id)`. Kept 90 days. No targets, errors or nmap output are stored. The table needs its `cmdb_app` grant in `deploy/build01-staging-app-login.sql` (`$hap2126$` block) and in `deploy/cmdb-app-grants.expected`. `discovery_definitions.last_run_status` allows only four values (`packages/database/src/postgres/migrations/001_complete_schema.sql:1159-1161`): `partial` maps to `completed`, `refused` and `cancelled` to `failed`.
 
@@ -186,7 +188,7 @@ An unreadable switch counts as off.
 **[Proposed]** On turn-off:
 
 - Queued work: the consumer still runs, claims each job, marks it `cancelled` with the switch as reason and does not scan. Nothing is replayed when the switch returns.
-- Running work: the worker re-reads the organization switch every 5 seconds and calls `cancelScan()`, which kills the nmap child (node-nmap `index.js:207-210`). The run is `cancelled`; writes already committed stay and are journaled.
+- Running work: every 5 seconds the worker re-reads the organization switch, the run row and the definition. A switch off, a cancel, a deleted or deactivated definition or, for a scheduled run, a cleared approval calls `cancelScan()`, which kills the nmap child (node-nmap `index.js:207-210`). The run is `cancelled`; writes already committed stay and are journaled.
 - Schedules: reconcile removes that organization's repeatables within one 60 s tick; the dequeue check covers the gap.
 - **[Observed]** With the scheduler switch off at start, nothing touches queues (`switch:10-11`), so repeatables from an earlier process stay in Redis. **[Proposed]** The dequeue check refuses them.
 - **[Inferred]** An env switch changes only on restart. The organization switch is the runtime stop.
@@ -241,7 +243,7 @@ An unreadable switch counts as off.
 
 ## g. Missed runs, retries, dead letters, health
 
-**[Proposed]** Missed runs. On each 60 s tick, for every approved, armed definition, the scheduler computes the cron slots since the later of the last recorded slot and the latest of enable time and switch-on time. A slot older than 10 minutes with no run row becomes `missed` (insert, ignore on conflict; at most 24 per definition per tick). There is no catch-up scan. Slots while a switch was off are not "missed". The occurrence's `scheduled_for` is the slot BullMQ records for it (**[Inferred]** `opts.prevMillis`; a test pins the mapping).
+**[Proposed]** Missed runs. On each 60 s tick, for every approved, armed definition, the scheduler computes the cron slots since the later of the last recorded slot and the latest of enable time and switch-on time. A slot older than 60 minutes with no run row becomes `missed` (generated `run_id`, insert, ignore on conflict; at most 24 per definition per tick). The consumer applies the same limit: it does not scan an occurrence more than 60 minutes after its slot, so a job waiting behind other runs cannot be both missed and executed. There is no catch-up scan. Slots while a switch was off are not "missed". The occurrence's `scheduled_for` is the slot BullMQ records for it (**[Inferred]** `opts.prevMillis`; a test pins the mapping).
 
 **[Proposed]** Reconciliation runs every tick against approved rows, replacing the watermark (G5). The built-in default schedules and their fallback are removed (G6); a database error leaves nothing newly armed and is retried. One scheduling process is assumed; reconciliation takes a PostgreSQL advisory lock so a second replica waits.
 
@@ -254,7 +256,8 @@ An unreadable switch counts as off.
 | Target refusal | `refused`, `TARGET_REFUSED`, terminal |
 | Journal or audit unavailable | stop writing; `failed`, `JOURNAL_UNAVAILABLE` |
 | One CI write aborted | count `write_failed`, continue, `partial` |
-| `queued` over 15 min or `running` over 30 min | `failed`, `WORKER_LOST` (swept by the consumer process, also with the scheduler off) |
+| `queued` over 60 min | `failed`, `QUEUE_TIMEOUT`; the job, if it still runs, does not scan |
+| `running` over 30 min | `failed`, `WORKER_LOST` (both swept by the consumer process, also with the scheduler off) |
 
 The dead-letter record is the run row plus the BullMQ failed set (7 days, 500 jobs, `queue-config:28-31`). **[Observed]** From discovery data the DLQ keeps at most `_runId` or `_definitionId` (`packages/common/src/queues/error-handler.ts:142-150`), and such jobs cannot be retried (`packages/common/src/queues/queue-manager.ts:280-289`). A re-run goes through the API.
 

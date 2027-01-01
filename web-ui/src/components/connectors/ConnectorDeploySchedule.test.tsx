@@ -8,13 +8,23 @@ import { MemoryRouter } from 'react-router-dom';
 
 const { apiClient } = vi.hoisted(() => ({ apiClient: { get: vi.fn(), post: vi.fn() } }));
 vi.mock('@/lib/api-client', () => ({ apiClient }));
+// The catalog page's registry comes from GraphQL: one ServiceNow card.
+vi.mock('@/services/connector.service', () => ({
+  default: {
+    getConnectorRegistry: async () => [{
+      connectorType: 'servicenow', name: 'ServiceNow', description: 'ServiceNow CMDB sync', verified: true,
+      latestVersion: '1.0.0', versions: [], author: '', homepage: '', license: null, downloads: 0, rating: 0, tags: [],
+    }],
+    getInstalledConnectors: async () => [],
+  },
+}));
 vi.mock('@happy-technologies/design-system', async (importActual) => ({
   ...(await importActual<typeof import('@happy-technologies/design-system')>()),
   Icon: () => null,
 }));
 
 import { ConnectorDefinitionList } from './ConnectorDefinitionList';
-import { ConnectorMarketplace } from './ConnectorMarketplace';
+import { ConnectorCatalog } from '../../pages/ConnectorCatalog';
 import { ConnectorDashboard } from './ConnectorDashboard';
 // These screens gate their write controls on the signed-in role (HAP-1252 S1); this test is about the writes, so the user may write.
 vi.mock('@/hooks/usePermission', () => ({ usePermission: () => true }));
@@ -44,7 +54,7 @@ beforeEach(() => {
 
 for (const [name, Component] of [
   ['definition list', ConnectorDefinitionList],
-  ['marketplace', ConnectorMarketplace],
+  ['catalog', ConnectorCatalog],
 ] as const) {
   describe(`${name} wizard deployment`, () => {
     for (const scheduled of [true, false]) {
@@ -57,7 +67,7 @@ for (const [name, Component] of [
           await user.click(screen.getByRole('button', { name: 'Install Connector' }));
           await user.click(await screen.findByRole('button', { name: 'Deploy', exact: true }));
         } else {
-          await user.click(screen.getAllByRole('button', { name: 'Deploy Connector' })[0]);
+          await user.click(await screen.findByRole('button', { name: 'Deploy Connector' }));
         }
         await user.type(screen.getByLabelText('Connector Name *'), 'My ServiceNow');
         await user.click(screen.getByRole('switch', { name: 'Enable Schedule' }));
@@ -94,7 +104,7 @@ it('shows configuration updates without claiming an unavailable last-run timesta
     throw new Error('Unexpected test endpoint');
   });
 
-  for (const Component of [ConnectorDashboard, ConnectorDefinitionList, ConnectorMarketplace]) {
+  for (const Component of [ConnectorDashboard, ConnectorDefinitionList, ConnectorCatalog]) {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const view = render(<QueryClientProvider client={queryClient}><MemoryRouter><Component /></MemoryRouter></QueryClientProvider>);
     await screen.findAllByText('My ServiceNow');

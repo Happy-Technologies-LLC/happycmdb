@@ -1,16 +1,15 @@
 // Copyright 2026 Happy Technologies LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import React, { useState, useMemo, useId } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import React, { useState, useId } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { connectorRunErrorMessage, connectorsApi } from '../../api/connectors';
+import { connectorsApi } from '../../api/connectors';
 import {
   Badge,
   Button,
   Card,
   Chip,
-  ConfirmDialog,
   DataTable,
   Dialog,
   EmptyState,
@@ -23,82 +22,16 @@ import {
   type Column,
 } from '@happy-technologies/design-system';
 import { connectorTypeLabel } from '@/lib/connector-icons';
-import { ConnectorConfigModal } from './ConnectorConfigModal';
-import { toast } from 'sonner';
+import {
+  ConnectorDeleteDialog,
+  ConnectorDeployModal,
+  useInstalledTemplates,
+  useRunConnector,
+  type ConnectorTemplate,
+} from './connectorActions';
 import { RequirePermission } from '@/components/common/RequirePermission';
 import { QueryState } from '@/components/estate/SurfaceState';
 import { useDateFormatter } from '../../lib/format-date';
-
-interface ConnectorTemplate {
-  type: string;
-  name: string;
-  description: string;
-  icon: string;
-  category: 'itsm' | 'cloud' | 'monitoring' | 'custom';
-  config_schema: Record<string, any>;
-}
-
-// Icon mapping for connector types
-const CONNECTOR_ICONS: Record<string, string> = {
-  servicenow: '🔷',
-  jira: '📘',
-  sccm: '🪟',
-  intune: '📱',
-  jamf: '🍎',
-  crowdstrike: '🦅',
-  defender: '🛡️',
-  datadog: '🐕',
-  dynatrace: '📊',
-  appdynamics: '📈',
-  tenable: '🔒',
-  infoblox: '🌐',
-  cisco_meraki: '📡',
-  wiz: '☁️',
-  veeam: '💾',
-  rubrik: '📦',
-  prometheus: '🔥',
-  bmc_remedy: '🔶',
-  splunk: '🔍',
-  custom: '⚙️',
-};
-
-// Category mapping based on connector metadata
-const getCategoryFromTags = (tags: string[] = []): 'itsm' | 'cloud' | 'monitoring' | 'custom' => {
-  if (tags.some(t => ['itsm', 'ticketing', 'cmdb'].includes(t.toLowerCase()))) return 'itsm';
-  if (tags.some(t => ['monitoring', 'apm', 'observability'].includes(t.toLowerCase()))) return 'monitoring';
-  if (tags.some(t => ['cloud', 'infrastructure'].includes(t.toLowerCase()))) return 'cloud';
-  return 'custom';
-};
-
-// Transform API connector to UI template format
-const transformConnectorToTemplate = (connector: any): ConnectorTemplate => {
-  const connectionSchema = connector.configuration_schema?.properties || connector.connection_schema?.properties || {};
-
-  // Transform schema to config_schema format expected by modal
-  const config_schema: Record<string, any> = {};
-  Object.entries(connectionSchema).forEach(([key, schema]: [string, any]) => {
-    config_schema[key] = {
-      type: schema.type === 'boolean' ? 'checkbox' : schema.type === 'integer' ? 'number' : schema.format === 'password' ? 'password' : 'string',
-      required: schema.required || false,
-      label: schema.title || key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
-      description: schema.description,
-      default: schema.default,
-      options: schema.enum,
-      // HAP-1895: the modal picks SecretInput/SecretTextarea from these, not from `type`.
-      format: schema.format,
-      sensitive: schema.sensitive === true,
-    };
-  });
-
-  return {
-    type: connector.connector_type,
-    name: connector.name,
-    description: connector.description || '',
-    icon: CONNECTOR_ICONS[connector.connector_type] || '🔌',
-    category: connector.category?.toLowerCase() === 'connector' ? getCategoryFromTags(connector.tags) : 'custom',
-    config_schema,
-  };
-};
 
 export const ConnectorDefinitionList: React.FC = () => {
   const dates = useDateFormatter();
@@ -108,15 +41,11 @@ export const ConnectorDefinitionList: React.FC = () => {
   const [showMarketplace, setShowMarketplace] = useState(false);
   const [configuring, setConfiguring] = useState<ConnectorTemplate | null>(null);
   const [deletingConnector, setDeletingConnector] = useState<any>(null);
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
 
   // Fetch installed connectors (available templates)
-  const installedQuery = useQuery({
-    queryKey: ['connectors', 'installed'],
-    queryFn: connectorsApi.listInstalled,
-  });
-  const { data: installedConnectors = [], isLoading: loadingInstalled } = installedQuery;
+  const { query: installedQuery, templates: CONNECTOR_TEMPLATES } = useInstalledTemplates();
+  const { isLoading: loadingInstalled } = installedQuery;
 
   // Fetch configured connectors (deployed instances)
   const configsQuery = useQuery({
@@ -125,31 +54,9 @@ export const ConnectorDefinitionList: React.FC = () => {
   });
   const { data: connectors = [], isLoading: loadingConfigs } = configsQuery;
 
-  // Transform API connectors to UI templates
-  const CONNECTOR_TEMPLATES = useMemo(() => {
-    return installedConnectors.map(transformConnectorToTemplate);
-  }, [installedConnectors]);
-
   const isLoading = loadingInstalled || loadingConfigs;
 
-  const runMutation = useMutation({
-    mutationFn: (configId: string) => connectorsApi.run(configId),
-    onSuccess: () => {
-      toast.success('Connector started successfully');
-      queryClient.invalidateQueries({ queryKey: ['connectors'] });
-    },
-    onError: (error) => toast.error(connectorRunErrorMessage(error)),
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: (id: string) => connectorsApi.delete(id),
-    onSuccess: () => {
-      toast.success('Connector deleted');
-      queryClient.invalidateQueries({ queryKey: ['connectors'] });
-      setDeletingConnector(null);
-    },
-    onError: () => toast.error('Failed to delete connector'),
-  });
+  const runMutation = useRunConnector();
 
   const filteredConnectors = connectors.filter((conn) => {
     if (search && !conn.name.toLowerCase().includes(search.toLowerCase())) {
@@ -481,42 +388,10 @@ export const ConnectorDefinitionList: React.FC = () => {
       </Dialog>
 
       {/* Configuration Modal */}
-      {configuring && (
-        <ConnectorConfigModal
-          template={configuring}
-          onClose={() => setConfiguring(null)}
-          onDeploy={async (config) => {
-            try {
-              await connectorsApi.create({
-                name: config.name,
-                connector_type: config.type,
-                enabled: config.enabled,
-                schedule: config.schedule.cron_expression,
-                schedule_enabled: config.schedule.enabled,
-                connection: config.connection,
-                enabled_resources: config.enabled_resources,
-                resource_configs: config.field_mappings,
-              });
-              toast.success(`${configuring.name} connector deployed!`);
-              setConfiguring(null);
-              queryClient.invalidateQueries({ queryKey: ['connectors'] });
-            } catch {
-              toast.error('Failed to deploy connector');
-            }
-          }}
-        />
-      )}
+      {configuring && <ConnectorDeployModal template={configuring} onClose={() => setConfiguring(null)} />}
 
       {/* Delete Confirmation Dialog */}
-      <ConfirmDialog
-        open={!!deletingConnector}
-        tone="danger"
-        title="Delete Connector"
-        body={`Are you sure you want to delete "${deletingConnector?.name}"? This action cannot be undone.`}
-        confirmLabel="Delete"
-        onConfirm={() => deleteMutation.mutate(deletingConnector.id)}
-        onCancel={() => setDeletingConnector(null)}
-      />
+      <ConnectorDeleteDialog connector={deletingConnector} onClose={() => setDeletingConnector(null)} />
     </div>
   );
 };

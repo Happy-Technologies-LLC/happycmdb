@@ -114,18 +114,18 @@ export const Discovery: React.FC = () => {
           <div className="space-y-3">
             <p>
               For bi-directional sync with ServiceNow, Jira, Datadog, or other external systems, use the
-              <strong> Connector Marketplace </strong> instead.
+              <strong> Connector Catalog </strong> instead.
             </p>
             <p>
               Discovery is for one-way infrastructure scanning from cloud providers, servers, and network devices.
             </p>
           </div>
         }
-        confirmLabel="Go to Connectors"
+        confirmLabel="Go to Connector Catalog"
         cancelLabel="Close"
         onConfirm={() => {
           setShowHelpDialog(false);
-          navigate('/connectors');
+          navigate('/connectors/catalog');
         }}
         onCancel={() => setShowHelpDialog(false)}
       />

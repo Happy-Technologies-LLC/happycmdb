@@ -152,6 +152,8 @@ QUEUE_BACKOFF_TYPE=exponential
 |----------|----------|---------|-------------|
 | `DISCOVERY_ENABLED` | No | `true` | Enable/disable discovery engine |
 | `DISCOVERY_SCHEDULER_ENABLED` | No | `false` | Arms scheduled discovery (`DiscoveryScheduler` + `SchedulerSyncService`) at API server startup and `worker start discovery --schedulers`. Only the exact string `true` enables. Enable only once discovery execution is switched on; until then, scheduled jobs are drained and discarded |
+| `DISCOVERY_EXECUTION_ENABLED` | No | `false` | Only the exact string `true` lets discovery definition run and schedule enable pass admission; otherwise 409 `DISCOVERY_DISABLED`. Execution itself is not available until the journaled cutover: a request that passes every check still answers 503 |
+| `DISCOVERY_EXCLUDED_CIDRS` | For run and enable | unset | Comma-separated IP addresses and CIDRs that discovery must never touch. Unset, empty or any bad entry makes the whole list invalid: run and schedule enable answer 409 `EXCLUSIONS_UNCONFIGURED`. While the list is valid, creating or updating a definition with a target in it is a 400 |
 | `DISCOVERY_CONCURRENCY` | No | `5` | Concurrent discovery jobs |
 | `DISCOVERY_INTERVAL` | No | `3600000` | Discovery interval (ms) - 1 hour |
 | `DISCOVERY_TIMEOUT` | No | `1800000` | Discovery job timeout (ms) - 30 minutes |

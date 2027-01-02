@@ -69,7 +69,7 @@ describe('Discovery Definition REST API Integration Tests', () => {
         provider: 'nmap',
         method: 'agentless',
         config: {
-          targets: ['10.0.0.0/24'],
+          targets: ['8.8.8.0/24'],
           scanOptions: { serviceDetection: true },
         },
         schedule: '0 2 * * *', // Daily at 2 AM
@@ -386,18 +386,19 @@ describe('Discovery Definition REST API Integration Tests', () => {
   });
 
   describe('S3 discovery execution gate', () => {
-    it('refuses existing and missing definition runs identically', async () => {
+    it('refuses existing and missing definition runs identically for a caller that is not a platform admin', async () => {
       const created = await request(app).post('/api/v1/discovery/definitions').send({
         name: 'NMAP Discovery', provider: 'nmap', method: 'agentless',
-        config: { targets: ['192.0.2.1'] },
+        config: { targets: ['8.8.4.4'] },
       }).expect(201);
 
       const existing = await request(app)
-        .post(`/api/v1/discovery/definitions/${created.body.data.id}/run`).expect(503);
+        .post(`/api/v1/discovery/definitions/${created.body.data.id}/run`).expect(403);
       const missing = await request(app)
-        .post(`/api/v1/discovery/definitions/${uuidv4()}/run`).expect(503);
+        .post(`/api/v1/discovery/definitions/${uuidv4()}/run`).expect(403);
       expect(existing.body).toEqual(missing.body);
-      expect(JSON.stringify(existing.body)).not.toContain('192.0.2.1');
+      expect(existing.body.code).toBe('PLATFORM_ADMIN_REQUIRED');
+      expect(JSON.stringify(existing.body)).not.toContain('8.8.4.4');
     });
 
     it('denies schedule controls before resource access without a platform JWT', async () => {
@@ -411,6 +412,7 @@ describe('Discovery Definition REST API Integration Tests', () => {
       const disable = await request(app)
         .post(`/api/v1/discovery/definitions/${id}/schedule/disable`).expect(403);
       expect(enable.body).toEqual(disable.body);
+      expect(enable.body.code).toBe('PLATFORM_ADMIN_REQUIRED');
       expect((await request(app).get(`/api/v1/discovery/definitions/${id}`).expect(200))
         .body.data.is_active).toBe(false);
     });

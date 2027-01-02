@@ -45,6 +45,8 @@ import { applyTrustProxy } from './trust-proxy';
 import { getAuthMiddleware } from '../auth/auth-bootstrap';
 // eslint-disable-next-line import/order -- appended last; this file's existing imports are already out of order
 import { httpMetrics } from '../middleware/http-metrics.middleware';
+// eslint-disable-next-line import/order -- appended last, as above
+import { discoverySwitchRoutes } from './routes/discovery-switch.routes';
 
 /**
  * Listen target read from the environment, shared by index.ts and tests.
@@ -168,6 +170,7 @@ export class RestAPIServer {
     this.app.use('/api/v1', getAuthMiddleware().authenticate());
     this.app.use('/api/v1/cis', ciRoutes);
     this.app.use('/api/v1/discovery/definitions', discoveryDefinitionRoutes);
+    this.app.use('/api/v1/discovery/switch', discoverySwitchRoutes);
     this.app.use('/api/v1/discovery', discoveryRoutes);
     this.app.use('/api/v1/agents', discoveryAgentRoutes);
     this.app.use('/api/v1', unifiedCredentialRoutes);

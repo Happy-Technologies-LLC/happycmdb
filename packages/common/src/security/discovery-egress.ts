@@ -114,14 +114,21 @@ export async function connectCheckedHost(
 // HAP-1079: code constants, never configuration; raising them is a reviewed change.
 export const MAX_DISCOVERY_RANGE_ADDRESSES = 4096; // IPv4 /20, IPv6 /116
 export const MAX_DISCOVERY_SCAN_ADDRESSES = 65536; // per definition and per nmap batch
+// HAP-4349: what a definition may be saved, run or enabled with, per range and in total. The two caps above stay for
+// stored rows, agent networks and the worker.
+export const MAX_DISCOVERY_DEFINITION_ADDRESSES = 1024;
+
+/** A hostname or IP literal is one pinned address; a CIDR is 2^(bits - prefix), NaN for a prefix that is no number. */
+function addressCount(target: string): number {
+  const [address = '', prefix] = target.split('/');
+  return prefix === undefined ? 1 : 2 ** ((isIP(address) === 6 ? 128 : 32) - Number(prefix));
+}
 
 /** Refuse any target above the per-range cap or a batch above the total cap; NaN fails closed. */
 export function assertDiscoveryScanVolume(targets: readonly string[]): void {
   let total = 0;
   for (const target of targets) {
-    // A hostname or IP literal is one pinned address; a CIDR is 2^(bits - prefix).
-    const [address = '', prefix] = target.split('/');
-    const count = prefix === undefined ? 1 : 2 ** ((isIP(address) === 6 ? 128 : 32) - Number(prefix));
+    const count = addressCount(target);
     if (!(count <= MAX_DISCOVERY_RANGE_ADDRESSES)) throw new Error(DISCOVERY_TARGET_REFUSED);
     total += count;
   }
@@ -154,4 +161,93 @@ export function assertDiscoveryRange(range: string): string {
     }
   }
   return range;
+}
+
+/**
+ * Refuse definition targets that together exceed the definition cap. An entry that cannot be counted (a malformed
+ * stored row) adds nothing: the configuration check refuses that row.
+ */
+export function assertDiscoveryDefinitionVolume(targets: readonly string[]): void {
+  let total = 0;
+  for (const target of targets) {
+    const count = addressCount(target);
+    if (count > 0) {
+      total += count;
+    }
+  }
+  if (total > MAX_DISCOVERY_DEFINITION_ADDRESSES) {
+    throw new Error(DISCOVERY_TARGET_REFUSED);
+  }
+}
+
+/** The operator's excluded addresses (`DISCOVERY_EXCLUDED_CIDRS`). */
+export interface DiscoveryExclusions {
+  /** Whether the literal `address`, or the CIDR `address/prefix`, shares any address with the list. */
+  overlaps(address: string, prefix?: number): boolean;
+}
+
+/** Comma-separated IP literals or CIDRs. Unset, empty or any bad entry: null, the whole list is invalid. */
+export function parseDiscoveryExclusions(value: string | undefined): DiscoveryExclusions | null {
+  if (value === undefined || value.trim() === '') {
+    return null;
+  }
+  const list = new BlockList();
+  const entries: Array<[string, 'ipv4' | 'ipv6']> = [];
+  for (const entry of value.split(',')) {
+    const [address = '', prefix, extra] = entry.trim().split('/');
+    const family = /^[0-9a-fA-F.:]+$/.test(address) ? isIP(address) : 0;
+    if (family === 0 || extra !== undefined ||
+      (prefix !== undefined && !(/^(0|[1-9]\d{0,2})$/.test(prefix) && Number(prefix) <= (family === 4 ? 32 : 128)))) {
+      return null;
+    }
+    const type = family === 4 ? 'ipv4' : 'ipv6';
+    if (prefix === undefined) {
+      list.addAddress(address, type);
+    } else {
+      list.addSubnet(address, Number(prefix), type);
+    }
+    entries.push([address, type]);
+  }
+  return {
+    overlaps(address, prefix) {
+      const type = isIP(address) === 6 ? 'ipv6' : 'ipv4';
+      if (list.check(address, type)) {
+        return true;
+      }
+      if (prefix === undefined) {
+        return false;
+      }
+      // The other direction: an entry that lies inside the asked range.
+      const range = new BlockList();
+      range.addSubnet(address, prefix, type);
+      return entries.some(([listed, listedType]) => range.check(listed, listedType));
+    },
+  };
+}
+
+/** One definition target, without DNS: refuse platform names, blocked literals and CIDRs, and listed exclusions. */
+export function assertDiscoveryTarget(target: string, exclusions: DiscoveryExclusions | null): void {
+  if (!target.includes('/') && isIP(target) === 0) {
+    assertDiscoveryHostname(target);
+    return;
+  }
+  assertDiscoveryRange(target);
+  const [address = '', prefix] = target.split('/');
+  if (exclusions?.overlaps(address, prefix === undefined ? undefined : Number(prefix)) === true) {
+    throw new Error(DISCOVERY_TARGET_REFUSED);
+  }
+}
+
+/** `assertDiscoveryTarget`, then every DNS answer of a hostname must be public and outside the exclusion list. */
+export async function assertResolvedDiscoveryTarget(target: string, exclusions: DiscoveryExclusions): Promise<void> {
+  assertDiscoveryTarget(target, exclusions);
+  if (target.includes('/') || isIP(target) !== 0) {
+    return;
+  }
+  await resolveCheckedHost(target, address => {
+    assertDiscoveryAddress(address);
+    if (exclusions.overlaps(address)) {
+      throw new Error(DISCOVERY_TARGET_REFUSED);
+    }
+  });
 }

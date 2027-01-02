@@ -6,6 +6,7 @@ import { getPostgresClient, queueManager } from '@cmdb/database';
 import {
   logger, safeDiscoveryScanConfig, strictDiscoveryDefinitionConfig,
   publicDiscoveryDefinitionConfig, hasUnsafeDiscoveryDefinitionConfig,
+  assertDiscoveryDefinitionVolume, assertDiscoveryTarget, parseDiscoveryExclusions,
 } from '@cmdb/common';
 import {
   DiscoveryDefinition,
@@ -13,7 +14,15 @@ import {
   DiscoveryProvider,
 } from '@cmdb/common';
 
+import { definitionRevision, discoveryTargets, isDefinitionId, REVISION_COLUMNS } from './discovery-admission.service';
+import type { RevisionFields } from './discovery-admission.service';
 import { AGENT_NOT_FOUND } from './discovery-agent.service';
+import { recordDiscoveryStop } from './discovery-audit-outbox';
+
+/** Every column of a definition response, the revision inputs included. */
+const DEFINITION_COLUMNS = `id, name, description, provider, method, credential_id, credential_set_id, agent_id,
+  config, field_mappings, schedule, is_active, tags, created_by,
+  created_at, updated_at, last_run_at, last_run_status, last_job_id`;
 
 // HAP-774 C-1: only ssh consumes a credential; AD/SNMP attach is unsupported and nmap forbids one.
 const PROVIDER_CREDENTIAL_PROTOCOLS: Record<string, readonly string[]> = {
@@ -33,6 +42,23 @@ function requireCredentialForProvider(provider: string, credentialId: string | n
 /** C-4: ssh dials each target, so hostnames and IP literals only (no CIDR, no range); config is already strict. */
 function rejectSshRanges(provider: string, config: { range?: unknown; targets?: string[] } | undefined): void {
   if (provider === 'ssh' && (config?.range !== undefined || config?.targets?.some(target => target.includes('/')))) {
+    throw new Error('Invalid discovery scan configuration');
+  }
+}
+
+/**
+ * HAP-4349: the definition address cap and the target policy for an incoming config, without DNS. Writes only: stored
+ * rows are not classified by it, so a row saved earlier stays readable, editable and deletable.
+ */
+function requireAllowedTargets(config: unknown): void {
+  const targets = discoveryTargets(config);
+  const exclusions = parseDiscoveryExclusions(process.env['DISCOVERY_EXCLUDED_CIDRS']);
+  try {
+    assertDiscoveryDefinitionVolume(targets);
+    for (const target of targets) {
+      assertDiscoveryTarget(target, exclusions);
+    }
+  } catch {
     throw new Error('Invalid discovery scan configuration');
   }
 }
@@ -78,6 +104,7 @@ export class DiscoveryDefinitionService {
     try {
       await client.query('BEGIN');
       strictDiscoveryDefinitionConfig(input.config ?? {});
+      requireAllowedTargets(input.config);
       rejectSshRanges(input.provider, input.config);
       requireCredentialForProvider(input.provider, input.credential_id);
       if (input.agent_id !== undefined) {
@@ -108,11 +135,7 @@ export class DiscoveryDefinitionService {
           name, description, provider, method, credential_id, agent_id,
           config, schedule, is_active, tags, created_by, organization_id, field_mappings
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-        RETURNING
-          id,
-          name, description, provider, method, credential_id, agent_id,
-          config, field_mappings, schedule, is_active, tags, created_by,
-          created_at, updated_at, last_run_at, last_run_status, last_job_id`,
+        RETURNING ${DEFINITION_COLUMNS}`,
         [
           input.name,
           input.description || null,
@@ -155,11 +178,7 @@ export class DiscoveryDefinitionService {
   async getDefinition(id: string, organizationId: string): Promise<DiscoveryDefinition | null> {
     try {
       const result = await this.postgresClient.query(
-        `SELECT
-          id,
-          name, description, provider, method, credential_id, agent_id,
-          config, field_mappings, schedule, is_active, tags, created_by,
-          created_at, updated_at, last_run_at, last_run_status, last_job_id
+        `SELECT ${DEFINITION_COLUMNS}
         FROM discovery_definitions
         WHERE id = $1 AND organization_id = $2`,
         [id, organizationId]
@@ -212,11 +231,7 @@ export class DiscoveryDefinitionService {
       const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
       const result = await this.postgresClient.query(
-        `SELECT
-          id,
-          name, description, provider, method, credential_id, agent_id,
-          config, field_mappings, schedule, is_active, tags, created_by,
-          created_at, updated_at, last_run_at, last_run_status, last_job_id
+        `SELECT ${DEFINITION_COLUMNS}
         FROM discovery_definitions
         ${whereClause}
         ORDER BY created_at DESC`
@@ -254,7 +269,7 @@ export class DiscoveryDefinitionService {
 
       // Check if definition exists
       const existingResult = await client.query(
-        'SELECT id, credential_id, credential_set_id, provider, method, config FROM discovery_definitions WHERE id = $1 AND organization_id = $2 FOR UPDATE',
+        `SELECT id, ${REVISION_COLUMNS} FROM discovery_definitions WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
         [id, organizationId]
       );
 
@@ -268,6 +283,7 @@ export class DiscoveryDefinitionService {
       }
       if (updates.config !== undefined) {
         strictDiscoveryDefinitionConfig(updates.config);
+        requireAllowedTargets(updates.config);
       }
       if (updates.config !== undefined || updates.provider !== undefined) {
         rejectSshRanges(updates.provider ?? existing.provider, updates.config ?? existing.config);
@@ -385,13 +401,19 @@ export class DiscoveryDefinitionService {
         `UPDATE discovery_definitions
         SET ${updateFields.join(', ')}
         WHERE id = $${updateParams.length - 1} AND organization_id = $${updateParams.length}
-        RETURNING
-          id,
-          name, description, provider, method, credential_id, agent_id,
-          config, field_mappings, schedule, is_active, tags, created_by,
-          created_at, updated_at, last_run_at, last_run_status, last_job_id`,
+        RETURNING ${DEFINITION_COLUMNS}`,
         updateParams
       );
+
+      // A schedule approval covers one revision: any change to it withdraws the approval in the same transaction.
+      if (definitionRevision(result.rows[0] as RevisionFields) !== definitionRevision(existing as RevisionFields)) {
+        await client.query(
+          `UPDATE discovery_definitions
+           SET schedule_enabled = false, schedule_enabled_by = NULL, schedule_enabled_at = NULL, approved_revision = NULL
+           WHERE id = $1 AND organization_id = $2`,
+          [id, organizationId]
+        );
+      }
 
       await client.query('COMMIT');
 
@@ -453,7 +475,7 @@ export class DiscoveryDefinitionService {
         `SELECT
           id,
           name, description, provider, method, credential_id, credential_set_id,
-          config, schedule, is_active, tags, created_by,
+          config, field_mappings, schedule, is_active, tags, created_by,
           created_at, updated_at, last_run_at, last_run_status, last_job_id
         FROM discovery_definitions
         WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
@@ -566,67 +588,47 @@ export class DiscoveryDefinitionService {
       last_run_at: row.last_run_at ? row.last_run_at.toISOString() : undefined,
       last_run_status: row.last_run_status,
       last_job_id: row.last_job_id,
+      // An unsafe stored config gets no revision: nothing of it is hashed.
+      ...(hasUnsafeDiscoveryDefinitionConfig(row.config) ? {} : { revision: definitionRevision(row as RevisionFields) }),
     };
   }
 
   /**
-   * Enable scheduled execution for a definition
+   * The stop: clears the schedule approval and records an outbox row for the audit chain, whatever the switches, the
+   * revision, the stored configuration or the chain say. `is_active` is left alone. Null: no such definition here.
    */
-  async enableSchedule(id: string, organizationId: string): Promise<DiscoveryDefinition> {
+  async disableSchedule(
+    id: string,
+    organizationId: string,
+    actor: string,
+    origin: { ip?: string | undefined; userAgent?: string | undefined }
+  ): Promise<DiscoveryDefinition | null> {
+    if (!isDefinitionId(id)) {
+      return null;
+    }
+    const client = await this.postgresClient.getClient();
     try {
-      // Get the definition first to validate it has a schedule
-      const definition = await this.getDefinition(id, organizationId);
-
-      if (!definition) {
-        throw new Error(`Discovery definition ${id} not found`);
-      }
-      // Do not arm a schedule that background workers must refuse.
-      const boundSet = await this.postgresClient.query(
-        'SELECT credential_set_id, config FROM discovery_definitions WHERE id = $1 AND organization_id = $2',
+      await client.query('BEGIN');
+      const result = await client.query(
+        `UPDATE discovery_definitions
+         SET schedule_enabled = false, schedule_enabled_by = NULL, schedule_enabled_at = NULL, approved_revision = NULL
+         WHERE id = $1 AND organization_id = $2
+         RETURNING ${DEFINITION_COLUMNS}`,
         [id, organizationId]
       );
-      if (hasUnsafeDiscoveryDefinitionConfig(boundSet.rows[0]?.config)) {
-        throw new Error('Unsafe legacy discovery configuration requires migration');
+      if (result.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return null;
       }
-      if (definition.provider !== 'nmap') {
-        throw new Error('Credential-backed discovery execution is unavailable');
-      }
-      if (definition.credential_id || boundSet.rows[0]?.credential_set_id) {
-        throw new Error('Credential-backed discovery execution is unavailable');
-      }
-
-
-      if (!definition.schedule) {
-        throw new Error(
-          `Cannot enable schedule for definition ${id}: no schedule configured`
-        );
-      }
-
-      // Update is_active to true
-      return await this.updateDefinition(id, { is_active: true }, organizationId);
+      await recordDiscoveryStop(client, { actor, organizationId, action: 'schedule.disable', entityId: id, ...origin });
+      await client.query('COMMIT');
+      return this.mapRowToDefinition(result.rows[0]);
     } catch (error) {
-      logger.error('Error enabling schedule');
-      throw error;
-    }
-  }
-
-  /**
-   * Disable scheduled execution for a definition
-   */
-  async disableSchedule(id: string, organizationId: string): Promise<DiscoveryDefinition> {
-    try {
-      // Check if definition exists
-      const definition = await this.getDefinition(id, organizationId);
-
-      if (!definition) {
-        throw new Error(`Discovery definition ${id} not found`);
-      }
-
-      // Update is_active to false
-      return await this.updateDefinition(id, { is_active: false }, organizationId);
-    } catch (error) {
+      await client.query('ROLLBACK');
       logger.error('Error disabling schedule');
       throw error;
+    } finally {
+      client.release();
     }
   }
 

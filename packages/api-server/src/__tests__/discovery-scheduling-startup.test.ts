@@ -7,6 +7,7 @@
 const order: string[] = [];
 const c9Urls: unknown[] = [];
 const pool = { marker: 'pool' };
+let drainerStarts = 0;
 let schedulerStart: () => Promise<void>;
 let exit: jest.SpyInstance;
 
@@ -28,6 +29,7 @@ jest.mock('../../../discovery-engine/src/schedulers/scheduler-sync.service', () 
   getSchedulerSyncService: () => ({ start: async () => { order.push('sync-start'); } }),
 }));
 jest.mock('@cmdb/ai-ml-engine', () => ({ getAnomalyDetectionEngine: () => ({ loadConfiguration: async () => undefined }) }));
+jest.mock('../services/discovery-audit-outbox', () => ({ startDiscoveryAuditDrainer: () => { drainerStarts++; } }));
 jest.mock('../utils/connector-loader', () => ({ loadConnectorsAtStartup: async () => { order.push('connectors'); } }));
 jest.mock('../services/websocket.service', () => ({ getWebSocketService: () => ({ initialize: jest.fn() }) }));
 jest.mock('../graphql/server', () => ({ createGraphQLServer: async () => undefined }));
@@ -50,11 +52,13 @@ jest.mock('../db-role-guard', () => ({ checkDbRole: async () => { order.push('gu
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
 const savedSwitch = process.env['DISCOVERY_SCHEDULER_ENABLED'];
 const savedC9Url = process.env['HAPPYHIVE_C9_URL'];
+const savedExecution = process.env['DISCOVERY_EXECUTION_ENABLED'];
 
 beforeEach(() => {
   jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] }); // startServer arms an hourly interval
   order.length = 0;
   c9Urls.length = 0;
+  drainerStarts = 0;
   schedulerStart = async () => { order.push('scheduler-start'); };
   exit = jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
   jest.resetModules();
@@ -67,6 +71,8 @@ afterEach(() => {
   else process.env['DISCOVERY_SCHEDULER_ENABLED'] = savedSwitch;
   if (savedC9Url === undefined) delete process.env['HAPPYHIVE_C9_URL'];
   else process.env['HAPPYHIVE_C9_URL'] = savedC9Url;
+  if (savedExecution === undefined) delete process.env['DISCOVERY_EXECUTION_ENABLED'];
+  else process.env['DISCOVERY_EXECUTION_ENABLED'] = savedExecution;
 });
 
 test('switch unset: startup completes and no scheduler or sync service starts', async () => {
@@ -97,4 +103,14 @@ test('switch true and a failing scheduler start exits 1 before the AI syncs', as
   await settle();
   expect(exit).toHaveBeenCalledWith(1);
   expect(order).toEqual(['guard', 'connectors', 'listen', 'discovery']);
+});
+
+// HAP-4349: a stop must reach the audit chain whether or not discovery is switched on.
+it('starts the discovery audit outbox drainer once, with both discovery switches unset', async () => {
+  delete process.env['DISCOVERY_EXECUTION_ENABLED'];
+  delete process.env['DISCOVERY_SCHEDULER_ENABLED'];
+  jest.isolateModules(() => { require('../index'); });
+  await settle();
+  expect(drainerStarts).toBe(1);
+  expect(exit).not.toHaveBeenCalled();
 });

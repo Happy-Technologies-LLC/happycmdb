@@ -16,7 +16,8 @@ export type AuditAction =
   | 'DISCOVERY_UPDATE';
 
 // USER (HAP-1368): self-service password change attempts; migration 049 adds the database value.
-export type AuditEntityType = 'CI' | 'RELATIONSHIP' | 'BUSINESS_SERVICE' | 'SERVICE_OFFERING' | 'USER';
+// DISCOVERY (HAP-4349): discovery switch changes and schedule stops; migration 066 adds the database value.
+export type AuditEntityType = 'CI' | 'RELATIONSHIP' | 'BUSINESS_SERVICE' | 'SERVICE_OFFERING' | 'USER' | 'DISCOVERY';
 
 export interface AuditLogEntry {
   id: string;

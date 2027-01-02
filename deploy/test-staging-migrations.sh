@@ -348,7 +348,7 @@ grant_matrix() {
       FROM (VALUES ('CONNECT'), ('CREATE'), ('TEMP')) AS p(privilege)" | LC_ALL=C sort
 }
 grant_matrix > "$scratch/matrix_baseline"
-# Non-empty and carrying the six per-table grants of the app-login block, so an empty diff cannot pass.
+# Non-empty and carrying the per-table grants of the app-login block, so an empty diff cannot pass.
 [ "$(wc -l < "$scratch/matrix_baseline")" -gt 100 ] || { echo 'cmdb_app grant matrix is unexpectedly small' >&2; exit 1; }
 # cmdb_app owns nothing (an owner needs no grant and can grant onward), holds no grant option, and holds exactly the grants of
 # the expected-grants fixture (a drift in either direction fails, naming the rows). Checks: deploy/cmdb-app-grant-checks.sh.
@@ -358,7 +358,9 @@ check_no_grant_option "$scratch/matrix_baseline" || exit 1
 check_matrix_allowlist deploy/cmdb-app-grants.expected "$scratch/matrix_baseline" || exit 1
 for entry in service_offerings:SELECT,INSERT,UPDATE ai_sync_cursors:SELECT,INSERT,UPDATE portfolio_imports:SELECT,INSERT \
   portfolio_import_map:SELECT,INSERT relationship_evidence_receipts:SELECT,INSERT estate_kpi_snapshots:SELECT,INSERT ai_receipt_index:SELECT,INSERT \
-  credential_vault_bindings:SELECT,INSERT,UPDATE,DELETE credential_secret_ref_events:SELECT,INSERT; do
+  credential_vault_bindings:SELECT,INSERT,UPDATE,DELETE credential_secret_ref_events:SELECT,INSERT \
+  discovery_tenant_switches:SELECT,INSERT,UPDATE discovery_switch_history:SELECT,INSERT \
+  discovery_audit_outbox:SELECT,INSERT,DELETE; do
   for privilege in SELECT INSERT UPDATE DELETE TRUNCATE REFERENCES TRIGGER; do
     expected=f
     case ",${entry#*:}," in *",$privilege,"*) expected=t ;; esac

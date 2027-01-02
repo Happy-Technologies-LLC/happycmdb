@@ -67,6 +67,7 @@ beforeAll(async () => {
   await send('exec', `${table('discovery_definitions')} ${table('discovery_agents')}
     ALTER TABLE discovery_definitions ADD COLUMN organization_id UUID;
     ALTER TABLE discovery_agents ADD COLUMN organization_id UUID;`);
+  await send('exec', readFileSync(join(migrations, '066_discovery_admission_switches.sql'), 'utf8'));
   const agents: Array<[string, string | null, string[]]> = [
     ['agent-a1', ORG_A, ['0.0.0.0/0']],
     ['agent-a2', ORG_A, ['198.18.0.0/15']],
@@ -89,7 +90,7 @@ afterAll(async () => {
 
 let sequence = 0;
 const body = (extra: Record<string, unknown> = {}) => ({
-  name: `definition-${sequence++}`, provider: 'nmap', method: 'agentless', config: { targets: ['198.51.100.7'] }, ...extra,
+  name: `definition-${sequence++}`, provider: 'nmap', method: 'agentless', config: { targets: ['8.8.8.8'] }, ...extra,
 });
 const create = (extra: Record<string, unknown> = {}) => request(app).post('/definitions').send(body(extra));
 async function created(extra: Record<string, unknown> = {}): Promise<string> {

@@ -273,7 +273,13 @@ curl -X POST http://localhost:3000/api/v1/credentials/cred-123-abc/test \
 
 Manage reusable discovery configurations with scheduling.
 
-> **Status (2026-12-02, Observed at `d4aec907`):** discovery runs and schedules are disabled. The orchestrator throws `Discovery runs are unavailable until the journaled discovery cutover` for run and schedule operations (`packages/discovery-engine/src/orchestrator/discovery-orchestrator.ts:37-49`). Treat the run, schedule and job examples below as the **target** contract; the sample `queued` responses do not mean a discovery will execute. See [current behavior vs target state](../../../../docs/service-mapping-and-discovery-status.md).
+> **Status (2026-12-02, Observed at `d4aec907`):** discovery runs and schedules are disabled. The orchestrator throws `Discovery runs are unavailable until the journaled discovery cutover` for run and schedule operations (`packages/discovery-engine/src/orchestrator/discovery-orchestrator.ts:37-49`). Treat the job examples below as the **target** contract; the sample `queued` responses do not mean a discovery will execute. Definition run and schedule enable answer as described under [Run Definition](#run-definition). See [current behavior vs target state](../../../../docs/service-mapping-and-discovery-status.md).
+
+### Targets and revision
+
+- Targets must be public. Create and update refuse, with 400 `Invalid discovery scan configuration` and without a DNS lookup, blocked (private, loopback, reserved, documentation, metadata) addresses and CIDRs, platform host names, and anything inside or overlapping `DISCOVERY_EXCLUDED_CIDRS`.
+- One range and one definition hold at most 1024 addresses. A definition saved earlier with more stays readable, editable and deletable, and is refused (`TARGET_REFUSED`) at run and schedule enable.
+- Every definition response carries `revision`, a hash of the fields a run or schedule approval covers (`provider`, `method`, credential, `config`, `field_mappings`, `schedule`, `is_active`). A definition whose configuration requires migration has none.
 
 ### Create Definition
 
@@ -496,81 +502,100 @@ curl -X DELETE http://localhost:3000/api/v1/discovery/definitions/def-456-xyz \
 
 ### Run Definition
 
-Trigger a discovery definition to run immediately.
-
 **Endpoint**: `POST /api/v1/discovery/definitions/:id/run`
 
-**Example Request**:
+Platform administrators only: a JWT session with an organization claim (`write` permission and API keys are refused). Send the `revision` you read from the definition.
+
+**Discovery does not execute yet.** A request that passes every check answers 503 and queues nothing.
+
 ```bash
 curl -X POST http://localhost:3000/api/v1/discovery/definitions/def-456-xyz/run \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN"
+  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "revision": "REVISION_FROM_THE_DEFINITION" }'
 ```
 
-**Response** (202 Accepted):
+**Response when every check passes** (503):
 ```json
 {
-  "success": true,
-  "data": {
-    "jobId": "job-789-abc",
-    "definitionId": "def-456-xyz",
-    "status": "queued",
-    "queueName": "discovery:aws",
-    "queuedAt": "2025-10-05T11:30:00Z"
-  }
+  "success": false,
+  "error": "Service Unavailable",
+  "message": "Discovery execution is disabled until the journaled cutover"
 }
 ```
+
+Otherwise the first failing check answers `{ "success": false, "error": "...", "code": "...", "message": "..." }`, in this order:
+
+| Status | `code` | Meaning |
+|--------|--------|---------|
+| 403 | `PLATFORM_ADMIN_REQUIRED`, `ORGANIZATION_REQUIRED` | Caller |
+| 404 | `DEFINITION_NOT_FOUND` | Missing, malformed or another organization's id |
+| 409 | `DISCOVERY_DISABLED` | `DISCOVERY_EXECUTION_ENABLED` is not `true` |
+| 409 | `SCHEDULER_DISABLED` | Schedule enable only: `DISCOVERY_SCHEDULER_ENABLED` is not `true` |
+| 409 | `EXCLUSIONS_UNCONFIGURED` | `DISCOVERY_EXCLUDED_CIDRS` is unset or has a bad entry |
+| 409 | `ORGANIZATION_DISABLED` | The organization switch is off |
+| 400 run, 409 enable | `TARGET_REFUSED` | More than 1024 addresses |
+| 409 | `CONFIG_MIGRATION_REQUIRED` | Stored configuration requires migration |
+| 409 | `DEFINITION_CHANGED` | `revision` missing or stale |
+| 409 | `DEFINITION_INACTIVE` | `is_active` is false |
+| 409 | `CREDENTIAL_RUNS_UNAVAILABLE` | The definition has a credential or credential set |
+| 409 | `PROVIDER_UNSUPPORTED`, `METHOD_UNSUPPORTED` | Only agentless `nmap` can run |
+| 409 | `SCAN_MODE_UNSUPPORTED` | A `scanOptions` flag is true |
+| 409 | `FIELD_MAPPINGS_UNSUPPORTED` | The definition has field mappings |
+| 409 | `SCHEDULE_MISSING`, `SCHEDULE_UNSUPPORTED`, `SCHEDULE_LIMIT` | Schedule enable only: no schedule; not a 5-field UTC cron with a single-number minute; 5 schedules already enabled |
+| 400 run, 409 enable | `TARGET_REFUSED` | A target, or any DNS answer for it, is not public, is excluded or does not resolve; or there is no target |
+| 503 | `JOURNAL_UNAVAILABLE` | The audit chain or journal schema is not ready |
 
 ---
 
 ### Enable Schedule
 
-Enable automated scheduling for a discovery definition.
-
 **Endpoint**: `POST /api/v1/discovery/definitions/:id/schedule/enable`
 
-**Example Request**:
+Platform administrators only: a JWT session with an organization claim (`write` permission and API keys are refused). Takes the `revision`, applies the checks above, and still answers 503 once every check passes: no schedule is approved until the journaled cutover.
+
 ```bash
 curl -X POST http://localhost:3000/api/v1/discovery/definitions/def-456-xyz/schedule/enable \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN"
-```
-
-**Response** (200 OK):
-```json
-{
-  "success": true,
-  "data": {
-    "id": "def-456-xyz",
-    "scheduleEnabled": true,
-    "scheduleCronPattern": "0 * * * *",
-    "nextRunAt": "2025-10-05T12:00:00Z"
-  }
-}
+  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "revision": "REVISION_FROM_THE_DEFINITION" }'
 ```
 
 ---
 
 ### Disable Schedule
 
-Disable automated scheduling for a discovery definition.
-
 **Endpoint**: `POST /api/v1/discovery/definitions/:id/schedule/disable`
 
-**Example Request**:
+Platform administrators only: a JWT session with an organization claim (`write` permission and API keys are refused). Takes no body. Withdraws the schedule approval and leaves `is_active` unchanged. It works with every discovery switch off and without the audit chain.
+
 ```bash
 curl -X POST http://localhost:3000/api/v1/discovery/definitions/def-456-xyz/schedule/disable \
   -H "Authorization: Bearer YOUR_JWT_TOKEN"
 ```
 
-**Response** (200 OK):
+**Response** (200 OK): `data` is the definition.
 ```json
 {
   "success": true,
-  "data": {
-    "id": "def-456-xyz",
-    "scheduleEnabled": false,
-    "nextRunAt": null
-  }
+  "data": { "id": "def-456-xyz", "is_active": true, "revision": "REVISION_FROM_THE_DEFINITION" },
+  "message": "Schedule disabled successfully"
 }
+```
+
+---
+
+### Organization Switch
+
+**Endpoint**: `PUT /api/v1/discovery/switch`
+
+Platform administrators only: a JWT session with an organization claim (`write` permission and API keys are refused). Turns discovery on or off for the caller's own organization; it is off until switched on. The body is exactly `{ "enabled": true }` or `{ "enabled": false }`; anything else is a 400. Turning on needs a working audit chain (503 `JOURNAL_UNAVAILABLE` otherwise); turning off does not wait for it.
+
+```bash
+curl -X PUT http://localhost:3000/api/v1/discovery/switch \
+  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "enabled": true }'
 ```
 
 ---

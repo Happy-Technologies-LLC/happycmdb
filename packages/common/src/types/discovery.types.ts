@@ -136,6 +136,8 @@ export interface DiscoveryDefinition {
   last_run_status?: JobStatus;
   /** ID of last discovery job */
   last_job_id?: string;
+  /** SHA-256 of what a run or schedule approval covers; absent for a row whose configuration requires migration. */
+  revision?: string;
 }
 
 /**

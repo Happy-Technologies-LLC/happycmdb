@@ -26,8 +26,8 @@ export interface UseDiscoveryDefinitionsReturn {
   createDefinition: (data: DiscoveryDefinitionInput) => Promise<void>;
   updateDefinition: (id: string, updates: Partial<DiscoveryDefinitionInput>) => Promise<void>;
   deleteDefinition: (id: string) => Promise<void>;
-  runDefinition: (id: string) => Promise<string>;
-  enableSchedule: (id: string) => Promise<void>;
+  runDefinition: (id: string, revision: string | undefined) => Promise<string>;
+  enableSchedule: (id: string, revision: string | undefined) => Promise<void>;
   disableSchedule: (id: string) => Promise<void>;
   setFilters: (filters: DefinitionFilters) => void;
 }
@@ -138,9 +138,9 @@ export const useDiscoveryDefinitions = (
    * Run a discovery definition (triggers a job)
    */
   const runDefinition = useCallback(
-    async (id: string): Promise<string> => {
+    async (id: string, revision: string | undefined): Promise<string> => {
       try {
-        const jobId = await discoveryService.runDefinition(id);
+        const jobId = await discoveryService.runDefinition(id, revision);
         showToast('Discovery job started successfully', 'success');
 
         // Refresh definitions to update lastRunAt
@@ -160,9 +160,9 @@ export const useDiscoveryDefinitions = (
    * Enable schedule for a discovery definition
    */
   const enableSchedule = useCallback(
-    async (id: string) => {
+    async (id: string, revision: string | undefined) => {
       try {
-        await discoveryService.enableSchedule(id);
+        await discoveryService.enableSchedule(id, revision);
 
         if (mountedRef.current) {
           setDefinitions((prev) =>

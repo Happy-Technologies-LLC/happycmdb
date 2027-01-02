@@ -22,6 +22,7 @@ import { getAnomalyDetectionEngine } from '@cmdb/ai-ml-engine';
 import { loadConnectorsAtStartup } from './utils/connector-loader';
 import { getWebSocketService } from './services/websocket.service';
 import { createGraphQLServer } from './graphql/server';
+import { startDiscoveryAuditDrainer } from './services/discovery-audit-outbox';
 
 const { port: PORT, host: HOST } = listenTargetFromEnv(process.env);
 
@@ -58,6 +59,9 @@ async function startServer() {
 
     // HP1 v16 §4.3: recover pending journaled CI writes every 15 s.
     startJournalSweeper();
+
+    // HAP-4349: append discovery stops to the audit chain, whatever the discovery switches say.
+    startDiscoveryAuditDrainer();
 
     // Start discovery workers
     const discoveryOrchestrator = getDiscoveryOrchestrator();

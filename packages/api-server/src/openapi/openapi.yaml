@@ -3316,7 +3316,12 @@ paths:
     post:
       tags: [Discovery]
       summary: Create discovery definition
-      description: Create a reusable discovery configuration
+      description: >-
+        Create a reusable discovery configuration. Targets must be public: blocked
+        (private, loopback, reserved, documentation, metadata) addresses and CIDRs,
+        platform host names and anything in DISCOVERY_EXCLUDED_CIDRS are refused with
+        400 "Invalid discovery scan configuration", without a DNS lookup. One range and
+        one definition hold at most 1024 addresses.
       operationId: createDiscoveryDefinition
       requestBody:
         required: true
@@ -3345,11 +3350,10 @@ paths:
                   name: Production Network Scan
                   description: Scan production subnet for devices
                   provider: nmap
-                  method: agent
-                  agent_id: agent-prod-01
+                  method: agentless
                   config:
-                    target_networks: ["10.0.0.0/24"]
-                    scan_type: comprehensive
+                    # Replace with a public range your organization owns.
+                    targets: ["8.8.8.0/28"]
                   schedule: "0 2 * * *"
                   is_active: true
       responses:
@@ -3393,6 +3397,11 @@ paths:
     put:
       tags: [Discovery]
       summary: Update discovery definition
+      description: >-
+        A new config is held to the create rules (public targets, at most 1024
+        addresses). A change to provider, method, credential, config,
+        field_mappings, schedule or is_active changes the revision and withdraws the
+        schedule approval.
       operationId: updateDiscoveryDefinition
       parameters:
         - name: id
@@ -3475,7 +3484,18 @@ paths:
     post:
       tags: [Discovery]
       summary: Run discovery definition
-      description: Trigger discovery job execution
+      description: >-
+        Platform administrators only (JWT session with an organization claim; 'write'
+        and API keys are refused). Send the revision you read. The first failing check
+        answers, in this order: 404 DEFINITION_NOT_FOUND; 409 DISCOVERY_DISABLED,
+        EXCLUSIONS_UNCONFIGURED, ORGANIZATION_DISABLED; 400 TARGET_REFUSED (more than
+        1024 addresses); 409 CONFIG_MIGRATION_REQUIRED, DEFINITION_CHANGED,
+        DEFINITION_INACTIVE, CREDENTIAL_RUNS_UNAVAILABLE, PROVIDER_UNSUPPORTED,
+        METHOD_UNSUPPORTED, SCAN_MODE_UNSUPPORTED, FIELD_MAPPINGS_UNSUPPORTED; 400
+        TARGET_REFUSED (a target, or any DNS answer for it, that is not public, is
+        excluded or does not resolve); 503 JOURNAL_UNAVAILABLE. When every check
+        passes the request still answers 503 "Discovery execution is disabled until
+        the journaled cutover": no job is queued.
       operationId: runDiscoveryDefinition
       parameters:
         - name: id
@@ -3484,30 +3504,53 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DiscoveryRevisionInput'
       responses:
-        '202':
-          description: Discovery job queued
+        '400':
+          description: TARGET_REFUSED
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  job_id:
-                    type: string
-                  queue:
-                    type: string
-                  status:
-                    type: string
+                $ref: '#/components/schemas/DiscoveryRefusal'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
-          $ref: '#/components/responses/NotFound'
+          description: DEFINITION_NOT_FOUND (missing, other organization's and malformed ids answer alike)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiscoveryRefusal'
+        '409':
+          description: Refused; read code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiscoveryRefusal'
+        '503':
+          description: JOURNAL_UNAVAILABLE, or (without code) execution is disabled until the journaled cutover
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiscoveryRefusal'
 
   /discovery/definitions/{id}/schedule/enable:
     post:
       tags: [Discovery]
       summary: Enable schedule
-      description: Enable scheduled discovery runs
+      description: >-
+        Same callers, body and checks as run, with these differences: 409
+        SCHEDULER_DISABLED unless the scheduler is switched on; TARGET_REFUSED is 409;
+        and before the DNS check 409 SCHEDULE_MISSING, SCHEDULE_UNSUPPORTED (5 fields,
+        UTC, a single-number minute, so at most hourly) or SCHEDULE_LIMIT (5 enabled
+        schedules per organization). When every check passes the request still answers
+        503 until the journaled cutover: no approval is written.
       operationId: enableDiscoverySchedule
       parameters:
         - name: id
@@ -3516,19 +3559,44 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DiscoveryRevisionInput'
       responses:
-        '200':
-          description: Schedule enabled
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
-          $ref: '#/components/responses/NotFound'
+          description: DEFINITION_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiscoveryRefusal'
+        '409':
+          description: Refused; read code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiscoveryRefusal'
+        '503':
+          description: JOURNAL_UNAVAILABLE, or (without code) execution is disabled until the journaled cutover
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiscoveryRefusal'
 
   /discovery/definitions/{id}/schedule/disable:
     post:
       tags: [Discovery]
       summary: Disable schedule
-      description: Disable scheduled discovery runs
+      description: >-
+        Platform administrators only (JWT session with an organization claim). Takes no
+        body. Withdraws the schedule approval and leaves is_active unchanged; works
+        with every discovery switch off and without the audit chain.
       operationId: disableDiscoverySchedule
       parameters:
         - name: id
@@ -3539,11 +3607,76 @@ paths:
             format: uuid
       responses:
         '200':
-          description: Schedule disabled
+          description: Schedule disabled; the definition
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/DiscoveryDefinition'
+                  message:
+                    type: string
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
-          $ref: '#/components/responses/NotFound'
+          description: DEFINITION_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiscoveryRefusal'
+
+  /discovery/switch:
+    put:
+      tags: [Discovery]
+      summary: Switch discovery on or off for the caller's organization
+      description: >-
+        Platform administrators only (JWT session with an organization claim). Off by
+        default; run and schedule enable are refused with ORGANIZATION_DISABLED while
+        off. Turning on needs the audit chain; turning off never waits for it.
+      operationId: setDiscoverySwitch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              additionalProperties: false
+              properties:
+                enabled:
+                  type: boolean
+      responses:
+        '200':
+          description: Switch stored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      enabled:
+                        type: boolean
+        '400':
+          description: The body is not exactly {"enabled":boolean}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: JOURNAL_UNAVAILABLE (turning on); nothing changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiscoveryRefusal'
 
   # =============================================================================
   # DISCOVERY AGENTS
@@ -7934,6 +8067,31 @@ components:
           type: string
           format: date-time
         created_by:
+          type: string
+        revision:
+          type: string
+          description: >-
+            SHA-256 of the fields a run or schedule approval covers; send it to run or
+            schedule enable. Absent for a definition whose configuration requires migration.
+
+    DiscoveryRevisionInput:
+      type: object
+      properties:
+        revision:
+          type: string
+          description: The definition's revision as last read; missing or stale is DEFINITION_CHANGED
+
+    DiscoveryRefusal:
+      type: object
+      properties:
+        success:
+          type: boolean
+          enum: [false]
+        error:
+          type: string
+        code:
+          type: string
+        message:
           type: string
 
     CreateDiscoveryDefinitionInput:

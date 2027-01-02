@@ -193,6 +193,7 @@ stream of the same organization's CI writes, about one queued referenced write p
 - `POST /discovery/definitions/{id}/run` - Run discovery
 - `POST /discovery/definitions/{id}/schedule/enable` - Enable schedule
 - `POST /discovery/definitions/{id}/schedule/disable` - Disable schedule
+- `PUT /discovery/switch` - Switch discovery on or off for the caller's organization
 
 An `agent_id` must name an agent of the same organization; unknown, ownerless and
 other organizations' ids return the same 404 `Agent not found` and write nothing,
@@ -207,20 +208,36 @@ CIDRs that do not start at the network address.
 Definitions require a verified organization claim. New definitions are owned by
 that organization; pre-existing NULL-owner definitions are inaccessible until an
 independently reviewed owner mapping exists. Foreign and missing IDs return the
-same 404. Credential IDs must belong to the same organization. Credential-backed
-manual runs and schedule enables return the same fixed 409 for every caller
-(including admins); they do not resolve credentials or queue jobs. SSH manual jobs,
-definition runs and schedule enables return the fixed 409, including legacy
-credentialless SSH definitions. Credentialless Active Directory/SNMP definitions
-cannot be created or changed to those providers; legacy credentialless definitions
-also return 409 on run/enable and are excluded from definition scheduling.
-Background SSH triggers, schedules and workers fail closed; disabling schedules
-remains available. Discovery definition writes reject malformed targets and
-nonboolean scan-mode flags with a fixed 400. Credential-free Nmap definition
-manual runs and repeatable definition jobs queue only scan targets, an organization
-stamp and boolean `scanOptions.aggressive`, `osDetection`, `serviceDetection`,
-`fullPortScan` and `portScan` switches. Opaque config and credentials are not
-queued by discovery definition producers. Legacy `POST /discovery/schedule`
+same 404. Credential IDs must belong to the same organization. Background SSH
+triggers, schedules and workers fail closed. Discovery definition writes reject
+malformed targets and nonboolean scan-mode flags with a fixed 400, and refuse,
+without a DNS lookup, blocked (private, loopback, reserved, documentation,
+metadata) addresses and CIDRs, platform host names and anything in
+`DISCOVERY_EXCLUDED_CIDRS`. A range and a definition hold at most 1024
+addresses. Stored rows saved before these rules stay readable, editable and
+deletable; they are refused at run and schedule enable.
+
+Every definition response carries `revision` (except for a configuration that
+requires migration). Run, schedule enable and schedule disable need a platform
+administrator's JWT session with an organization; `write` and API keys are
+refused. Run and schedule enable take `{"revision":"..."}`, check the
+deployment switches (`DISCOVERY_EXECUTION_ENABLED`, and
+`DISCOVERY_SCHEDULER_ENABLED` for enable), the excluded list, the organization
+switch, the definition and every DNS answer of every target, and answer the
+first failure with a `code`: `DEFINITION_NOT_FOUND` (404), `DISCOVERY_DISABLED`,
+`SCHEDULER_DISABLED`, `EXCLUSIONS_UNCONFIGURED`, `ORGANIZATION_DISABLED`,
+`TARGET_REFUSED` (400 at run, 409 at enable), `CONFIG_MIGRATION_REQUIRED`,
+`DEFINITION_CHANGED`, `DEFINITION_INACTIVE`, `CREDENTIAL_RUNS_UNAVAILABLE`,
+`PROVIDER_UNSUPPORTED` (only nmap), `METHOD_UNSUPPORTED` (only agentless),
+`SCAN_MODE_UNSUPPORTED`, `FIELD_MAPPINGS_UNSUPPORTED`, `SCHEDULE_MISSING`,
+`SCHEDULE_UNSUPPORTED` (5 UTC fields with a single-number minute),
+`SCHEDULE_LIMIT` (5 per organization) and `JOURNAL_UNAVAILABLE` (503). When
+every check passes both still answer 503 "Discovery execution is disabled until
+the journaled cutover": nothing is queued or approved. Disable takes no body,
+works with every switch off and without the audit chain, withdraws the approval
+and leaves `is_active` unchanged. `PUT /discovery/switch` takes exactly
+`{"enabled": boolean}` for the caller's organization (off by default).
+Legacy `POST /discovery/schedule`
 also queues only allowlisted Nmap targets and scan switches with a verified
 organization stamp; SSH/AD/SNMP return fixed 409. Legacy job list/detail/cancel
 require the session organization, hide orgless jobs and return only safe provider,

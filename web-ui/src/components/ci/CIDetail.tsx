@@ -23,7 +23,7 @@ import { useNavigate } from 'react-router-dom';
 import { useCI } from '../../hooks/useCIs';
 import { isSourceOwnedCIType } from '../../services/ci.service';
 import { useCIRelationships, useImpactEnvelope } from '../../hooks/useCIRelationships';
-import type { CIRelationship, ImpactEdge } from '../../services/ci.service';
+import type { CIRelationship, CIType, ImpactEdge } from '../../services/ci.service';
 import CurrentnessBadge from '../impact/CurrentnessBadge';
 import EdgeEvidenceDrawer from '../impact/EdgeEvidenceDrawer';
 import ImpactBasisBanner from '../impact/ImpactBasisBanner';
@@ -68,6 +68,12 @@ const scalarText = (value: unknown): string => {
 const isComplex = (value: unknown): boolean => typeof value === 'object' && value !== null;
 
 const FIGURE_SKELETON = <Skeleton className="h-8 w-12" />;
+
+const UNKNOWN_TYPE_ICON = <Icon name="question" size={16} />;
+
+/** A CI may have no type (a reconciliation merge stores ci_type), or one outside typeIcons. */
+const typeIcon = (type: CIType | null | undefined): React.ReactElement =>
+  (type && typeIcons[type]) || UNKNOWN_TYPE_ICON;
 
 export const CIDetail: React.FC<CIDetailProps> = ({
   ciId,
@@ -301,7 +307,7 @@ export const CIDetail: React.FC<CIDetailProps> = ({
                 directUpstream.map((r) => (
                   <div key={r.id} className="flex items-center">
                     <div className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md border border-[var(--hh-hairline)] bg-[var(--hh-bg-elevated)] px-3 py-2.5">
-                      <span className="flex-none text-[var(--hh-accent-text)]">{typeIcons[r.source_ci!.type]}</span>
+                      <span className="flex-none text-[var(--hh-accent-text)]">{typeIcon(r.source_ci!.type)}</span>
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[12.5px] font-semibold text-[var(--hh-text-primary)]">
                           {r.source_ci!.name}
@@ -323,11 +329,11 @@ export const CIDetail: React.FC<CIDetailProps> = ({
             {/* Focal node: navy in both themes (the DS navy hero idiom) */}
             <div className="relative z-[2] mx-2 min-w-[200px] rounded-lg bg-gradient-to-br from-[var(--hh-navy)] to-[var(--hh-navy-deep)] p-5 text-center text-[var(--hh-on-dark-text)] shadow-lg">
               <span className="mb-3 inline-flex h-[46px] w-[46px] items-center justify-center rounded-md bg-[var(--hh-on-dark-bg)]">
-                {React.cloneElement(typeIcons[ci.type] as React.ReactElement<{ size?: number }>, { size: 24 })}
+                {React.cloneElement(typeIcon(ci.type) as React.ReactElement<{ size?: number }>, { size: 24 })}
               </span>
               <div className="text-sm font-bold leading-tight">{ci.name}</div>
               <div className="mt-1 text-[11px] capitalize opacity-70">
-                {ci.type.replace(/-/g, ' ')} · {ci.environment}
+                {ci.type ? ci.type.replace(/-/g, ' ') : 'Unknown type'} · {ci.environment}
               </div>
               <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--hh-on-dark-bg)] px-2.5 py-1 text-[11px] font-semibold capitalize">
                 <span className="h-[7px] w-[7px] rounded-full" style={{ background: statusColors[ci.status] }} />
@@ -350,7 +356,7 @@ export const CIDetail: React.FC<CIDetailProps> = ({
                   <div key={r.id} className="flex items-center">
                     <div className="h-0 w-[34px] flex-none border-t-2 border-dashed border-[var(--hh-border-field)]" />
                     <div className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md border border-[var(--hh-hairline)] bg-[var(--hh-bg-elevated)] px-3 py-2.5">
-                      <span className="flex-none text-[var(--hh-accent-text)]">{typeIcons[r.target_ci!.type]}</span>
+                      <span className="flex-none text-[var(--hh-accent-text)]">{typeIcon(r.target_ci!.type)}</span>
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[12.5px] font-semibold text-[var(--hh-text-primary)]">
                           {r.target_ci!.name}

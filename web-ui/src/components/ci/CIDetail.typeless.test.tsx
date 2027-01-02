@@ -1,7 +1,7 @@
 // Copyright 2026 Happy Technologies LLC
 // SPDX-License-Identifier: Apache-2.0
 // HAP-4360: the Relationships tab of a CI with no type, or with a type the web UI has no icon for. The real
-// service and hooks talk to an axios stand-in; only Icon is stubbed, so the assertions can read its name and size.
+// service and hooks talk to an axios stand-in; Icon is stubbed so the assertions can read its name and size.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -103,6 +103,19 @@ describe('CIDetail relationships tab for a CI with no known type', () => {
     await openRelationshipsTab(ciOfType(FOCAL, 'focal-ci', 'ai-model'), [upstreamServer], [downstreamServer]);
 
     expect(screen.getByText('upstream-ci')).toBeInTheDocument();
+  it('renders the Relationships tab when the CI and its neighbours all have no type', async () => {
+    await openRelationshipsTab(
+      ciOfType(FOCAL, 'focal-ci', undefined),
+      [ciOfType('ci-up', 'upstream-ci', null)],
+      [ciOfType('ci-down', 'downstream-ci', undefined)]
+    );
+
+    expect(icons(focalNode())).toEqual([['question', '24']]);
+    expect(within(focalNode()).getByText('Unknown type · production')).toBeInTheDocument();
+    expect(icons(neighbourCard('upstream-ci'))).toEqual([['question', '16']]);
+    expect(icons(neighbourCard('downstream-ci'))).toEqual([['question', '16']]);
+  });
+
     expect(screen.getByText('downstream-ci')).toBeInTheDocument();
     expect(icons(focalNode())).toEqual([['question', '24']]);
     expect(within(focalNode()).getByText('ai model · production')).toBeInTheDocument();

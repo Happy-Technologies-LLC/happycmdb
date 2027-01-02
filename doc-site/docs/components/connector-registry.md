@@ -141,7 +141,7 @@ CREATE INDEX idx_registry_cache_tags ON connector_registry_cache USING gin(tags)
 
 ### Web UI
 
-**Connector Catalog Page** - Browse available connectors with:
+**Connector Catalog Page** (`/connectors/catalog`) - Browse available connectors with:
 - **Search** - Full-text search across name, description, tags
 - **Category Filter** - Discovery vs Integration Connectors
 - **Verified Badge** - Show only verified connectors
@@ -154,8 +154,17 @@ CREATE INDEX idx_registry_cache_tags ON connector_registry_cache USING gin(tags)
 - Downloads count
 - Star rating
 - Tags
-- Installed/available-for-deployment status (no application install control)
+- Installed/available-for-deployment status
 - "Verified" badge if applicable
+
+**Deployed Connectors** - The page lists each deployed connector with its name, type, status and last update.
+
+**Actions** - Users with `write` permission can:
+- **Deploy Connector** on the card of an installed connector: set the name and schedule, the connection settings and the field mappings
+- **Run Now** on a deployed connector
+- **Delete** a deployed connector, after confirming
+
+Viewers can browse only. The page has no control to install, update or uninstall connector code; that is done through deployment packaging.
 
 ### REST API
 

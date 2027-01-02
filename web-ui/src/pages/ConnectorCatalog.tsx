@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Browse, search and filter connector templates. Installation is deploy-time only.
+ * Browse, search and filter connector templates, and manage deployed connectors: a user with `write` can deploy
+ * an installed connector and run or delete a deployed one. Installing connector code is deploy-time only.
  *
  * Features:
  * - Grid/List view toggle
@@ -19,21 +20,34 @@ import {
   Card,
   Checkbox,
   Chip,
+  DataTable,
   EmptyState,
   Eyebrow,
+  IconButton,
   Input,
   MetricCard,
   PageHeader,
   Popover,
+  SectionHeading,
   SegmentedControl,
   Select,
+  type Column,
 } from '@happy-technologies/design-system';
 import { ConnectorCard } from '@/components/connectors/ConnectorCard';
 import { ConnectorDetailModal } from '@/components/connectors/ConnectorDetailModal';
+import {
+  ConnectorDeleteDialog,
+  ConnectorDeployModal,
+  useInstalledTemplates,
+  useRunConnector,
+  type ConnectorTemplate,
+} from '@/components/connectors/connectorActions';
+import { RequirePermission } from '@/components/common/RequirePermission';
 import { QueryState } from '@/components/estate/SurfaceState';
 import connectorService, { ConnectorRegistry, InstalledConnector } from '@/services/connector.service';
-import { getCategoryLabel } from '@/lib/connector-icons';
-import { UNKNOWN_VALUE } from '@/api/connectors';
+import { connectorTypeLabel, getCategoryLabel } from '@/lib/connector-icons';
+import { useDateFormatter } from '@/lib/format-date';
+import { connectorsApi, UNKNOWN_VALUE, type ConnectorConfigSummary } from '@/api/connectors';
 
 type ViewMode = 'grid' | 'list';
 type SortOption = 'name' | 'downloads' | 'rating' | 'latest';
@@ -62,6 +76,79 @@ const CATEGORIES = [
   'custom'
 ];
 
+/** The deployed connector configurations; a user with `write` can run and delete each. */
+const DeployedConnectors: React.FC = () => {
+  const dates = useDateFormatter();
+  const [deleting, setDeleting] = useState<ConnectorConfigSummary | null>(null);
+  const configsQuery = useQuery({ queryKey: ['connectors'], queryFn: connectorsApi.list });
+  const runMutation = useRunConnector();
+
+  const columns: Array<Column<ConnectorConfigSummary>> = [
+    { header: 'Name', render: (c) => <span className="text-sm font-medium">{c.name}</span> },
+    { header: 'Type', render: (c) => <Badge variant="neutral">{connectorTypeLabel(c.type)}</Badge> },
+    {
+      header: 'Status',
+      render: (c) => (
+        <Badge variant={c.status === 'active' ? 'success' : 'neutral'} dot>
+          {c.status === 'active' ? 'Active' : 'Inactive'}
+        </Badge>
+      ),
+    },
+    {
+      header: 'Updated',
+      render: (c) => <span className="text-sm text-[var(--hh-text-muted)]">{dates.dateTime(c.updated_at)}</span>,
+    },
+    {
+      header: 'Actions',
+      className: 'text-right',
+      render: (c) => (
+        <RequirePermission permission="write">
+          <div className="flex justify-end gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              icon="play"
+              disabled={runMutation.isPending}
+              onClick={() => runMutation.mutate(c.id)}
+            >
+              Run Now
+            </Button>
+            <IconButton
+              icon="trash"
+              variant="ghost"
+              aria-label={`Delete ${c.name}`}
+              title="Delete"
+              onClick={() => setDeleting(c)}
+            />
+          </div>
+        </RequirePermission>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      <SectionHeading level={2}>Deployed Connectors</SectionHeading>
+      {configsQuery.isPending ? (
+        <Card>
+          <QueryState what="deployed connectors" loading />
+        </Card>
+      ) : configsQuery.isError ? (
+        <Card>
+          <QueryState what="deployed connectors" error={configsQuery.error} onRetry={() => void configsQuery.refetch()} />
+        </Card>
+      ) : configsQuery.data.length === 0 ? (
+        <Card>
+          <EmptyState icon="plugs" title="No connectors deployed yet" />
+        </Card>
+      ) : (
+        <DataTable rows={configsQuery.data} columns={columns} rowKey={(c) => c.id} />
+      )}
+      <ConnectorDeleteDialog connector={deleting} onClose={() => setDeleting(null)} />
+    </div>
+  );
+};
+
 export const ConnectorCatalog: React.FC = () => {
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [searchQuery, setSearchQuery] = useState('');
@@ -69,6 +156,7 @@ export const ConnectorCatalog: React.FC = () => {
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [selectedConnector, setSelectedConnector] = useState<ConnectorRegistry | null>(null);
+  const [deploying, setDeploying] = useState<ConnectorTemplate | null>(null);
 
   // Fetch connector registry
   const registryQuery = useQuery({
@@ -86,6 +174,13 @@ export const ConnectorCatalog: React.FC = () => {
     queryFn: () => connectorService.getInstalledConnectors(),
   });
   const installedConnectors = installedQuery.isError ? undefined : installedQuery.data;
+
+  // A connector can be deployed when GET /connectors/installed lists its type; a failed read offers no deploy.
+  const { query: templatesQuery, templates } = useInstalledTemplates();
+  const deployable = useMemo(
+    () => new Map((templatesQuery.isError ? [] : templates).map(t => [t.type, t])),
+    [templatesQuery.isError, templates]
+  );
 
   // Create a map of installed versions for quick lookup
   const installedMap = useMemo(() => {
@@ -196,6 +291,8 @@ export const ConnectorCatalog: React.FC = () => {
           loading={registryQuery.isPending}
         />
       </div>
+
+      <DeployedConnectors />
 
       {/* Search and Controls */}
       <Card>
@@ -323,6 +420,7 @@ export const ConnectorCatalog: React.FC = () => {
             >
               {filteredConnectors.map(connector => {
                 const installed = installedMap.get(connector.connectorType);
+                const template = deployable.get(connector.connectorType);
                 return (
                   <ConnectorCard
                     key={connector.connectorType}
@@ -330,6 +428,7 @@ export const ConnectorCatalog: React.FC = () => {
                     isInstalled={!!installed}
                     installedVersion={installed?.installedVersion}
                     onSelect={() => setSelectedConnector(connector)}
+                    onDeploy={template && (() => setDeploying(template))}
                   />
                 );
               })}
@@ -346,6 +445,8 @@ export const ConnectorCatalog: React.FC = () => {
           onClose={() => setSelectedConnector(null)}
         />
       )}
+
+      {deploying && <ConnectorDeployModal template={deploying} onClose={() => setDeploying(null)} />}
     </div>
   );
 };

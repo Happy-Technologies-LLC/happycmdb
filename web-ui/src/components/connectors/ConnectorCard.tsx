@@ -3,6 +3,7 @@ import { Badge, Button, Card, Icon } from '@happy-technologies/design-system';
 import { ConnectorRegistry } from '@/services/connector.service';
 import { getConnectorIcon, getCategoryLabel } from '@/lib/connector-icons';
 import { safeExternalUrl } from '@/lib/safe-external-url';
+import { RequirePermission } from '@/components/common/RequirePermission';
 
 interface ConnectorCardProps {
   connector: ConnectorRegistry;
@@ -10,6 +11,8 @@ interface ConnectorCardProps {
   installedVersion?: string;
   /** Opens the connector's detail. The whole card is clickable and the name is its keyboard-reachable trigger. */
   onSelect?: () => void;
+  /** Set when the connector can be deployed; a user with `write` then gets "Deploy Connector". */
+  onDeploy?: () => void;
 }
 
 const TILE_TONE = {
@@ -79,6 +82,7 @@ export function ConnectorCard({
   isInstalled = false,
   installedVersion,
   onSelect,
+  onDeploy,
 }: ConnectorCardProps) {
 
   // Extract category and icon from metadata if available
@@ -188,6 +192,23 @@ export function ConnectorCard({
           </Button>
         )}
       </div>
+
+      {/* Deploys a configuration via POST /connector-configs (requirePermission('write')) */}
+      {onDeploy && (
+        <RequirePermission permission="write">
+          <Button
+            size="sm"
+            icon="plus"
+            className="mt-3 w-full"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDeploy();
+            }}
+          >
+            Deploy Connector
+          </Button>
+        </RequirePermission>
+      )}
     </Card>
   );
 }

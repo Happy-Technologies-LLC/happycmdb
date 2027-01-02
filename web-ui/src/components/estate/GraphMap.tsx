@@ -16,6 +16,21 @@ const CATEGORY_TOKEN: Record<Category, string> = {
 const LAYOUT_PADDING = 96;
 
 /**
+ * Splits a translucent token for Cytoscape, which parses no `#rgba`/`#rrggbbaa` and ignores the alpha of `rgba()` in
+ * `line-color`. A build writes the same token in either form, depending on which CSS minifier handled its stylesheet.
+ */
+function colorAndAlpha(value: string): { color: string; alpha: number } {
+  const hex = /^#(?:([\da-f]{3})([\da-f])|([\da-f]{6})([\da-f]{2}))$/i.exec(value);
+  if (hex) {
+    const [, short, shortAlpha, long, longAlpha] = hex;
+    return { color: `#${short ?? long}`, alpha: parseInt(longAlpha ?? `${shortAlpha}${shortAlpha}`, 16) / 255 };
+  }
+  const rgba = /^rgba\(([^,]+,[^,]+,[^,]+),\s*([\d.]+)\)$/.exec(value);
+  if (rgba) return { color: `rgb(${rgba[1]})`, alpha: Number(rgba[2]) };
+  return { color: value, alpha: 1 };
+}
+
+/**
  * ME7: the dependency graph, Cytoscape on the Stage background (N1). Colours are the design-system tokens read from
  * the mounted element, so light and dark need no second palette. Nodes open their CI on tap (ME16); the List view
  * is the keyboard path, since a canvas has no focusable nodes.
@@ -40,6 +55,7 @@ export function GraphMap({
     if (!el) return;
     const token = (name: string) => getComputedStyle(el).getPropertyValue(name).trim();
     const fill = Object.fromEntries(CATEGORY_ORDER.map((c) => [c, token(CATEGORY_TOKEN[c])]));
+    const edge = colorAndAlpha(token('--hh-stage-glass-active'));
     let graph: Core;
     try {
       graph = cytoscape({
@@ -65,7 +81,8 @@ export function GraphMap({
             selector: 'edge',
             style: {
               width: 1,
-              'line-color': token('--hh-stage-glass-active'),
+              'line-color': edge.color,
+              'line-opacity': edge.alpha,
               'curve-style': 'haystack',
             },
           },

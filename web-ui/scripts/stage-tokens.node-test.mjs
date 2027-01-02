@@ -1,7 +1,7 @@
-// HAP-3268: the DS Stage, OrbitMap and GraphMap read `--hh-stage-*` custom properties that only the design system's
-// `ai.css` declares. The DS `./ai` barrel imports it, but the bundler resolves `Stage` straight to `Stage.tsx` and drops
-// the barrel, so the stylesheet is in the build only if web-ui imports it itself. jsdom applies no stylesheet, so this
-// runs the real `vite build` (in memory) and reads the emitted CSS:
+// HAP-3268: the DS Stage and web-ui's estate maps read `--hh-stage-*` custom properties that only the design system's
+// `ai.css` declares. The DS `./ai` barrel imports it, and since DS 1.3.0 the package lists that barrel in `sideEffects`,
+// so the bundler keeps the stylesheet because `EstateHub` imports `Stage` from `./ai`; web-ui imports no DS file by path
+// for it. jsdom applies no stylesheet, so this runs the real `vite build` (in memory) and reads the emitted CSS:
 //   node --test web-ui/scripts/stage-tokens.node-test.mjs     (npm run test:scripts --workspace=web-ui)
 // Named `*.node-test.mjs`, not `*.test.mjs`, so check-test-discovery.mjs (vitest files only) leaves it alone.
 import assert from 'node:assert/strict';

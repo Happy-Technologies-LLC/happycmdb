@@ -8,11 +8,13 @@
  *
  * Authentication is enforced centrally: server.ts mounts
  * `authMiddleware.authenticate()` on every /api/v1 route before this
- * router. Create/update/delete/run and enabling or disabling a schedule
- * all mutate definition state, so they additionally require the 'write'
- * permission (`authMiddleware.requirePermission('write')`, satisfied by
- * operator, agent, and admin roles). Normal listing and reads require
+ * router. Create/update/delete mutate definition state, so they additionally
+ * require the 'write' permission (`authMiddleware.requirePermission('write')`,
+ * satisfied by operator, agent, and admin roles). Run, schedule enable and
+ * schedule disable require a platform administrator's JWT session instead
+ * (HAP-4349); 'write' grants none of the three. Normal listing and reads require
  * authentication; the quarantined-row inventory additionally requires admin.
+ * Every route is scoped to the caller's organization claim.
  */
 
 import { Router } from 'express';
@@ -36,14 +38,22 @@ function requireDefinitionOrganization(req: Request, res: Response, next: NextFu
 export const discoveryDefinitionRoutes = Router();
 const controller = new DiscoveryDefinitionController();
 const authMiddleware = getAuthMiddleware();
-// S5 installs organization-owned schedules; S3 must not enqueue or enable
-// legacy definition payloads (which may contain inline credentials).
-const unavailable = (_req: Request, res: Response): void => {
-  res.status(503).json({ success: false, error: 'Service Unavailable',
-    message: 'Discovery execution is disabled until the journaled cutover' });
-};
-discoveryDefinitionRoutes.use('/:id/schedule',
-  authMiddleware.requirePlatformAdmin(), unavailable);
+// Declared ahead of the router-wide organization check, so that a caller who is no platform administrator is told
+// that first. Run and schedule enable answer 503 until the journaled cutover even when every check passes.
+const executionGate = [authMiddleware.requirePlatformAdmin(), requireDefinitionOrganization];
+
+// The three handlers answer every error themselves, so their promises never reject.
+// POST /api/v1/discovery/definitions/:id/run
+discoveryDefinitionRoutes.post('/:id/run', ...executionGate, (req, res) => void controller.runDefinition(req, res));
+
+// POST /api/v1/discovery/definitions/:id/schedule/enable
+discoveryDefinitionRoutes.post('/:id/schedule/enable', ...executionGate,
+  (req, res) => void controller.enableSchedule(req, res));
+
+// POST /api/v1/discovery/definitions/:id/schedule/disable - the stop: no switch, revision or audit-chain refusal
+discoveryDefinitionRoutes.post('/:id/schedule/disable', ...executionGate,
+  (req, res) => void controller.disableSchedule(req, res));
+
 discoveryDefinitionRoutes.use(requireDefinitionOrganization);
 
 // Do not let validation details reflect arbitrary inline credential values.
@@ -171,25 +181,4 @@ discoveryDefinitionRoutes.delete(
   '/:id',
   authMiddleware.requirePermission('write'),
   controller.deleteDefinition.bind(controller)
-);
-
-// POST /api/v1/discovery/definitions/:id/run - Run definition (trigger discovery job) (write)
-discoveryDefinitionRoutes.post(
-  '/:id/run',
-  authMiddleware.requirePermission('write'),
-  unavailable
-);
-
-// POST /api/v1/discovery/definitions/:id/schedule/enable - Enable scheduled runs (write)
-discoveryDefinitionRoutes.post(
-  '/:id/schedule/enable',
-  authMiddleware.requirePermission('write'),
-  controller.enableSchedule.bind(controller)
-);
-
-// POST /api/v1/discovery/definitions/:id/schedule/disable - Disable scheduled runs (write)
-discoveryDefinitionRoutes.post(
-  '/:id/schedule/disable',
-  authMiddleware.requirePermission('write'),
-  controller.disableSchedule.bind(controller)
 );

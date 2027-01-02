@@ -478,15 +478,14 @@ cmdb agents show dc1-scanner-01
 # Find best agent for network
 cmdb agents find-best --networks 8.8.8.0/24 --provider nmap
 
-# Manually assign job to agent
-cmdb discovery run def-123 --agent dc1-scanner-01
-
 # Disable agent
 cmdb agents disable dc1-scanner-01
 
 # Delete agent
 cmdb agents delete dc1-scanner-01
 ```
+
+There is no CLI command to run a discovery definition or to assign its job to an agent. Use `POST /api/v1/discovery/definitions/:id/run` with `{ "revision": "..." }` (platform administrator, JWT session with an organization); runs do not execute yet and answer 503 once every check passes ([rules](/api/rest/discovery#run-definition)).
 
 ## Security Considerations
 

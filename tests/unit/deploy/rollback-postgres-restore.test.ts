@@ -202,7 +202,7 @@ describe('HAP-1749/HAP-1762: rollback.sh PostgreSQL restore, guarded over a live
       '039_recent_audit_activity_acl', '044_business_service_journal_read_acl', '045_staging_app_login_acl', '046_service_offerings',
       '047_ai_sync_cursors', '048_portfolio_import', '050_bi_cost_view_grants', '051_bi_view_security_barrier',
       '054_relationship_evidence_receipts', '056_estate_kpi_snapshots', '059_ai_receipt_index', '060_credential_vault_bindings',
-      '063_credential_vault_binding_delete'].map((name) => `${name}.sql`);
+      '063_credential_vault_binding_delete', '066_discovery_admission_switches'].map((name) => `${name}.sql`);
     mkdirSync(join(dir, 'grant'));
     stub('grant/psql', [
       'echo "psql $*" >> "$OUT.calls"',
@@ -258,6 +258,19 @@ describe('HAP-1749/HAP-1762: rollback.sh PostgreSQL restore, guarded over a live
       expect(vaultCalls[0]).not.toMatch(/ -f /);
     } else {
       expect(vaultCalls).toEqual([]);
+    }
+    // 066 is replayed the same way: exactly its grants, without the migration file, and nothing after an earlier failure.
+    const discoveryCalls = calls.filter((line) => /discovery_(tenant_switches|switch_history|audit_outbox)/.test(line));
+    if (failFile === '') {
+      expect(discoveryCalls).toHaveLength(1);
+      expect(discoveryCalls[0]!.match(/GRANT [A-Z, ]+ ON public\.[a-z_]+/g)).toEqual([
+        'GRANT SELECT, INSERT, UPDATE ON public.discovery_tenant_switches',
+        'GRANT SELECT, INSERT ON public.discovery_switch_history',
+        'GRANT SELECT, INSERT, DELETE ON public.discovery_audit_outbox',
+      ]);
+      expect(discoveryCalls[0]).not.toMatch(/ -f |REVOKE|TRUNCATE/);
+    } else {
+      expect(discoveryCalls).toEqual([]);
     }
     expect(calls.findIndex((line) => line.includes('REVOKE EXECUTE'))).toBeLessThan(calls.findIndex((line) => line.includes(' -f ')));
     expect(calls.findIndex((line) => line.includes('REVOKE EXECUTE'))).toBeGreaterThanOrEqual(0);

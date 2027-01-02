@@ -5,6 +5,7 @@ import { lookup } from 'dns/promises';
 import {
   DISCOVERY_TARGET_REFUSED, assertDiscoveryAddress, assertDiscoveryHostname,
   assertDiscoveryRange, resolveDiscoveryHost, connectDiscoveryHost,
+  assertDiscoveryDefinitionVolume, assertDiscoveryTarget, assertResolvedDiscoveryTarget, parseDiscoveryExclusions,
 } from '../discovery-egress';
 
 jest.mock('dns/promises', () => ({ lookup: jest.fn() }));
@@ -62,4 +63,51 @@ it('rejects mixed public/private DNS answers before selecting any target', async
   mockedLookup.mockResolvedValue([{ address: '8.8.8.8', family: 4 },
     { address: '169.254.169.254', family: 4 }] as never);
   await expect(resolveDiscoveryHost('public.example')).rejects.toThrow(DISCOVERY_TARGET_REFUSED);
+});
+
+it('HAP-4349: refuses definition targets that together exceed 1,024 addresses', () => {
+  for (const targets of [['8.8.0.0/22'], ['8.8.0.0/23', '8.8.2.0/23'], ['3001::/118'], ['public.example', '8.8.4.4']]) {
+    expect(() => assertDiscoveryDefinitionVolume(targets)).not.toThrow();
+  }
+  for (const targets of [['8.8.0.0/21'], ['8.8.0.0/22', '8.8.4.4'], ['3001::/117'], ['8.8.0.0/22', 'public.example']]) {
+    expect(() => assertDiscoveryDefinitionVolume(targets)).toThrow(DISCOVERY_TARGET_REFUSED);
+  }
+});
+
+it.each([
+  undefined, '', '  ', 'nmap', 'example.com', '8.8.8.8,', ',8.8.8.8', '8.8.8.8,,9.9.9.9', '8.8.8.0/33', '2001:db8::/129',
+  '8.8.8.0/', '8.8.8.0/-1', '8.8.8.0/024', '8.8.8.0/24/8', 'fe80::1%eth0', '8.8.8.8 9.9.9.9', '8.8.8.8;9.9.9.9',
+  '9.9.9.0/24,nonsense',
+])('HAP-4349: the exclusion list %j is invalid as a whole', value => {
+  expect(parseDiscoveryExclusions(value)).toBeNull();
+});
+
+it('HAP-4349: refuses a target that shares any address with an exclusion', () => {
+  const exclusions = parseDiscoveryExclusions(' 9.9.9.0/24, 8.8.4.4 ,2620:fe::/48')!;
+  for (const target of ['9.9.9.9', '9.9.9.128/25', '9.9.8.0/23', '8.8.4.4', '8.8.4.0/24', '2620:fe::fe']) {
+    expect(() => assertDiscoveryTarget(target, exclusions)).toThrow(DISCOVERY_TARGET_REFUSED);
+    expect(() => assertDiscoveryTarget(target, null)).not.toThrow();
+  }
+  for (const target of ['9.9.10.0/24', '8.8.4.5', '8.8.8.8', '2606:4700:4700::1111', 'public.example']) {
+    expect(() => assertDiscoveryTarget(target, exclusions)).not.toThrow();
+  }
+  // A range around a blocked address, and a platform name, are refused with or without a list.
+  for (const target of ['168.63.128.0/20', '10.0.0.0/24', 'redis', '127.0.0.1']) {
+    expect(() => assertDiscoveryTarget(target, null)).toThrow(DISCOVERY_TARGET_REFUSED);
+  }
+  expect(mockedLookup).not.toHaveBeenCalled();
+});
+
+it('HAP-4349: refuses a hostname when any DNS answer is excluded or not public', async () => {
+  const exclusions = parseDiscoveryExclusions('9.9.9.0/24')!;
+  const answer = (...addresses: string[]) =>
+    mockedLookup.mockResolvedValueOnce(addresses.map(address => ({ address, family: 4 })) as never);
+  for (const addresses of [['8.8.8.8', '9.9.9.9'], ['8.8.8.8', '10.0.0.3']]) {
+    answer(...addresses);
+    await expect(assertResolvedDiscoveryTarget('public.example', exclusions)).rejects.toThrow(DISCOVERY_TARGET_REFUSED);
+  }
+  answer('8.8.8.8', '1.1.1.1');
+  await expect(assertResolvedDiscoveryTarget('public.example', exclusions)).resolves.toBeUndefined();
+  await expect(assertResolvedDiscoveryTarget('8.8.8.0/24', exclusions)).resolves.toBeUndefined();
+  expect(mockedLookup).toHaveBeenCalledTimes(3);
 });

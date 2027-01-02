@@ -31,6 +31,13 @@ rows are quarantined like any other unsafe row above. Execution re-checks both c
 and runs at most 4 nmap ranges at once per batch, starting none after a refusal.
 The caps are code constants, not settings.
 
+**HAP-4349: public targets and a tighter definition cap.** Create and update also refuse, with
+the same 400, more than 1,024 addresses in a range or definition, blocked (private, reserved,
+metadata) addresses and CIDRs, platform host names and anything in `DISCOVERY_EXCLUDED_CIDRS`.
+Run, schedule enable and schedule disable are platform-admin only; see the
+[discovery API](/api/rest/discovery#run-definition) for the checks, the `revision` field and the
+organization switch.
+
 ### Operator-only quarantine inventory and manual review
 
 An authenticated tenant admin can call `GET /api/v1/discovery/definitions/migration/inventory`.
@@ -617,52 +624,19 @@ Deleting a definition does NOT delete historical job records. Job history is pre
 
 **Endpoint**: `POST /api/v1/discovery/definitions/:id/run`
 
-Triggers an immediate discovery job without waiting for the schedule.
-
-**Response**:
-```json
-{
-  "success": true,
-  "data": {
-    "jobId": "job-789-abc",
-    "definitionId": "def-456-xyz",
-    "status": "queued",
-    "queuedAt": "2025-10-05T11:30:00Z"
-  }
-}
-```
+Platform administrators only: a JWT session with an organization claim (`write` permission and API keys are refused). The body is `{ "revision": "..." }`, the revision you read. Discovery does not execute yet: a request that passes every check answers 503 "Discovery execution is disabled until the journaled cutover"; otherwise the answer names the failing check in `code` ([list](/api/rest/discovery#run-definition)).
 
 ### Enable Schedule
 
 **Endpoint**: `POST /api/v1/discovery/definitions/:id/schedule/enable`
 
-**Response**:
-```json
-{
-  "success": true,
-  "data": {
-    "id": "def-456-xyz",
-    "scheduleEnabled": true,
-    "nextRunAt": "2025-10-05T12:00:00Z"
-  }
-}
-```
+Same callers and body as run. It also still answers 503 once every check passes: no schedule is approved yet.
 
 ### Disable Schedule
 
 **Endpoint**: `POST /api/v1/discovery/definitions/:id/schedule/disable`
 
-**Response**:
-```json
-{
-  "success": true,
-  "data": {
-    "id": "def-456-xyz",
-    "scheduleEnabled": false,
-    "nextRunAt": null
-  }
-}
-```
+Platform administrators only. No body. Returns the definition with the schedule approval withdrawn; `is_active` is unchanged.
 
 ### Get Definition Jobs
 
@@ -754,18 +728,9 @@ cmdb definitions update def-456-xyz --file updated-definition.json
 cmdb definitions delete def-456-xyz
 ```
 
-### Run Definition
+### Run, Enable and Disable
 
-```bash
-cmdb definitions run def-456-xyz
-```
-
-### Enable/Disable Schedule
-
-```bash
-cmdb definitions schedule enable def-456-xyz
-cmdb definitions schedule disable def-456-xyz
-```
+There is no CLI command. Use the REST calls: [run](#run-definition), [schedule enable](#enable-schedule) and [schedule disable](#disable-schedule), with the platform-admin, `revision` and 503 rules described there.
 
 ### List Jobs for Definition
 
@@ -830,26 +795,7 @@ ORDER BY last_run_at ASC;
 
 ### Schedule Not Running
 
-**Problem**: Scheduled discovery not executing
-
-**Symptoms**:
-- `nextRunAt` is in the past
-- No recent jobs created
-
-**Solution**:
-```bash
-# 1. Check if discovery scheduler is running
-ps aux | grep discovery-scheduler
-
-# 2. Check scheduler logs
-tail -f /var/log/cmdb/discovery-scheduler.log
-
-# 3. Verify schedule is enabled
-curl http://localhost:3000/api/v1/discovery/definitions/def-456-xyz
-
-# 4. Re-enable schedule
-curl -X POST http://localhost:3000/api/v1/discovery/definitions/def-456-xyz/schedule/enable
-```
+Scheduled definition runs do not execute yet: schedule enable answers 503 until the journaled discovery cutover, and no schedule is approved. `POST /api/v1/discovery/definitions/:id/schedule/disable` (platform administrator, no body) withdraws an approval.
 
 ### Jobs Failing Consistently
 
@@ -871,9 +817,12 @@ curl -X POST http://localhost:3000/api/v1/discovery/definitions/def-456-xyz/sche
    - Check filters aren't too restrictive
    - Ensure credential has required permissions
 
-4. **Run on demand to debug**:
+4. **Check what a run would be refused for** (platform administrator; runs do not execute yet, so a definition that passes every check answers 503):
    ```bash
-   curl -X POST http://localhost:3000/api/v1/discovery/definitions/{def_id}/run
+   curl -X POST http://localhost:3000/api/v1/discovery/definitions/{def_id}/run \
+     -H "Authorization: Bearer YOUR_JWT_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{ "revision": "REVISION_FROM_THE_DEFINITION" }'
    ```
 
 ### Credential Reference Error
@@ -931,10 +880,9 @@ curl -X PUT http://localhost:3000/api/v1/discovery/definitions/{def_id} \
    - Why does it exist?
    - Who maintains it?
 
-6. **Test Before Scheduling** - Always run on demand first
+6. **Review Before Scheduling** - Runs do not execute yet
    - Verify configuration
-   - Check discovery results
-   - Confirm duration is acceptable
+   - Keep targets public and within 1,024 addresses
 
 7. **Use Consistent Credentials** - Minimize credential sprawl
    - One credential per environment per provider

@@ -326,35 +326,27 @@ curl -X DELETE http://localhost:3000/api/v1/discovery/definitions/{definition_id
 
 ### Running Definitions On Demand
 
-Run a discovery definition immediately without waiting for the schedule:
+Running a definition and enabling or disabling its schedule are for platform administrators only: a JWT session with an organization claim. Run and schedule enable take the definition's `revision`. **Discovery does not execute yet:** once every check passes, both answer 503 "Discovery execution is disabled until the journaled cutover"; before that the answer names the failing check in `code` ([rules and codes](/api/rest/discovery#run-definition)).
 
 ```bash
 curl -X POST http://localhost:3000/api/v1/discovery/definitions/{definition_id}/run \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN"
-```
-
-Response:
-```json
-{
-  "success": true,
-  "data": {
-    "jobId": "job-abc-123",
-    "status": "queued",
-    "queuedAt": "2025-10-05T10:30:00Z"
-  }
-}
+  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "revision": "REVISION_FROM_THE_DEFINITION" }'
 ```
 
 ### Managing Schedules
 
-**Enable schedule:**
+**Enable schedule** (answers 503 once every check passes; nothing is approved yet):
 
 ```bash
 curl -X POST http://localhost:3000/api/v1/discovery/definitions/{definition_id}/schedule/enable \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN"
+  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "revision": "REVISION_FROM_THE_DEFINITION" }'
 ```
 
-**Disable schedule:**
+**Disable schedule** (no body; works with discovery switched off):
 
 ```bash
 curl -X POST http://localhost:3000/api/v1/discovery/definitions/{definition_id}/schedule/disable \
@@ -365,20 +357,7 @@ curl -X POST http://localhost:3000/api/v1/discovery/definitions/{definition_id}/
 
 ### Definition-Based Discovery (Recommended)
 
-The recommended approach is to create discovery definitions and either:
-
-1. **Let schedules run automatically** - Set up cron patterns for regular discovery
-2. **Run on demand** - Trigger definitions manually when needed
-
-```bash
-# Run a definition on demand
-curl -X POST http://localhost:3000/api/v1/discovery/definitions/{definition_id}/run \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN"
-
-# Check job status
-curl http://localhost:3000/api/v1/discovery/jobs/{job_id} \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN"
-```
+The recommended approach is to keep reusable discovery definitions. Neither their schedules nor on-demand runs execute yet (see above).
 
 ### Ad-Hoc Discovery
 
@@ -459,11 +438,8 @@ cmdb definitions list
 # Create definition
 cmdb definitions create --file definition.json
 
-# Run definition
-cmdb definitions run {definition_id}
-
-# Check job status
-cmdb discovery status {job_id}
+# There is no CLI command to run a definition: use the REST call under
+# "Running Definitions On Demand" (platform administrator, with revision).
 ```
 
 ## Discovery Results

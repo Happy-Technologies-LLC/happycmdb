@@ -88,6 +88,7 @@ jest.mock('@cmdb/database', () => ({
 jest.mock('@cmdb/common', () => ({
   QUEUE_NAMES: { _DISCOVERY_SSH: 'discovery-ssh', _DISCOVERY_NMAP: 'discovery-nmap' },
   logger: { info: jest.fn(), error: jest.fn(), warn: jest.fn() },
+  ...require('../../../../../common/src/security/discovery-egress'),
   safeDiscoveryScanConfig: require('../../../../../common/src/utils/discovery-scan-config').safeDiscoveryScanConfig,
   strictDiscoveryDefinitionConfig: require('../../../../../common/src/utils/discovery-scan-config').strictDiscoveryDefinitionConfig,
   publicDiscoveryDefinitionConfig: require('../../../../../common/src/utils/discovery-scan-config').publicDiscoveryDefinitionConfig,
@@ -139,6 +140,15 @@ const headers = (user: string) => ({ 'x-test-user': user });
 const url = '/api/v1/discovery/definitions';
 const inventoryUrl = `${url}/migration/inventory`;
 const migrationDir = join(__dirname, '../../../../../database/src/postgres/migrations');
+// HAP-4349: no deployment switch is set here, so a platform admin's run or enable of an own definition stops at this.
+const switchedOff = { success: false, error: 'Conflict', code: 'DISCOVERY_DISABLED',
+  message: 'Discovery execution is switched off for this deployment' };
+const notFound = { success: false, error: 'Not Found', code: 'DEFINITION_NOT_FOUND', message: 'Discovery definition not found' };
+const runAndEnable = async (id: string, user: string) => {
+  const replies = [await request(app).post(`${url}/${id}/run`).set(headers(user)),
+    await request(app).post(`${url}/${id}/schedule/enable`).set(headers(user))];
+  return replies.map(({ status, body }) => ({ status, body }));
+};
 
 beforeAll(async () => {
   const schema = readFileSync(join(migrationDir, '001_complete_schema.sql'), 'utf8');
@@ -147,6 +157,7 @@ beforeAll(async () => {
   await exec(`CREATE TABLE credentials (id UUID PRIMARY KEY, protocol TEXT NOT NULL, organization_id UUID);
     ${ddl[0]}`);
   await run024Migration();
+  await exec(readFileSync(join(migrationDir, '066_discovery_admission_switches.sql'), 'utf8'));
   await query(`INSERT INTO credentials (id, protocol, organization_id) VALUES ($1, 'ssh_password', $2), ($3, 'ssh_password', $4)`,
     [CRED_B, ORG_B, CRED_A, ORG_A]);
   await exec(`ALTER TABLE credentials ADD COLUMN created_by TEXT;
@@ -165,7 +176,7 @@ afterAll(async () => {
 test('mounted definitions isolate two organizations, redact credentials and refuse execution', async () => {
   const create = (name: string, user: string) => request(app).post(url).set(headers(user)).send({
     name, provider: 'nmap', method: 'agentless', config: {
-      targets: ['192.0.2.1'], scanOptions: { serviceDetection: true },
+      targets: ['8.8.8.8'], scanOptions: { serviceDetection: true },
     }, schedule: '0 * * * *',
   });
   const own = await create(`own-${randomBytes(4).toString('hex')}`, 'a');
@@ -175,8 +186,8 @@ test('mounted definitions isolate two organizations, redact credentials and refu
   const idB = other.body.data.id;
   const invalidConfig = { success: false, error: 'Bad Request', message: 'Invalid discovery scan configuration' };
   for (const config of [
-    { targets: [{ host: '192.0.2.1' }] },
-    { targets: ['192.0.2.1'], scanOptions: { serviceDetection: 'yes' } },
+    { targets: [{ host: '8.8.8.8' }] },
+    { targets: ['8.8.8.8'], scanOptions: { serviceDetection: 'yes' } },
   ]) {
     const created = await request(app).post(url).set(headers('a'))
       .send({ name: 'invalid-config', provider: 'nmap', method: 'agentless', config });
@@ -185,7 +196,7 @@ test('mounted definitions isolate two organizations, redact credentials and refu
     expect([created.body, updated.body]).toEqual([invalidConfig, invalidConfig]);
   }
   expect((await query('SELECT config FROM discovery_definitions WHERE id = $1', [idA])).rows[0])
-    .toMatchObject({ config: { targets: ['192.0.2.1'], scanOptions: { serviceDetection: true } } });
+    .toMatchObject({ config: { targets: ['8.8.8.8'], scanOptions: { serviceDetection: true } } });
   const credentialRequired = { success: false, error: 'Bad Request', message: 'Discovery provider requires credential' };
   for (const provider of ['active-directory', 'snmp']) {
     const created = await request(app).post(url).set(headers('a'))
@@ -223,29 +234,20 @@ test('mounted definitions isolate two organizations, redact credentials and refu
   });
   expect(attached.status).toBe(201);
   const queueBefore = queue.add.mock.calls.length;
-  const unavailable = await request(app).post(`${url}/${attached.body.data.id}/run`).set(headers('a'));
-  expect(unavailable.status).toBe(503);
-  expect(queue.add).toHaveBeenCalledTimes(queueBefore);
-  const unavailableSchedule = await request(app).post(`${url}/${attached.body.data.id}/schedule/enable`).set(headers('admin-a'));
-  expect(unavailableSchedule.status).toBe(503);
-  expect(unavailableSchedule.body).toEqual(unavailable.body);
-  expect(queue.add).toHaveBeenCalledTimes(queueBefore);
+  const refused = { status: 409, body: switchedOff };
+  expect(await runAndEnable(attached.body.data.id, 'admin-a')).toEqual([refused, refused]);
+  // 'write' no longer grants run or enable.
+  expect((await runAndEnable(attached.body.data.id, 'a')).map(reply => reply.status)).toEqual([403, 403]);
   await query('UPDATE credentials SET organization_id = $1 WHERE id = $2', [ORG_B, CRED_A]);
   const staleAttachment = await request(app).put(`${url}/${attached.body.data.id}`).set(headers('a'))
     .send({ credential_id: CRED_A });
   expect(staleAttachment.status).toBe(404);
   expect(staleAttachment.body).toEqual({ success: false, error: 'Not Found', message: 'Credential not found' });
-  const reassigned = await request(app).post(`${url}/${attached.body.data.id}/run`).set(headers('a'));
-  expect(reassigned.status).toBe(503);
-  expect(reassigned.body).toEqual(unavailable.body);
-  expect(queue.add).toHaveBeenCalledTimes(queueBefore);
-  for (const [user, id] of [['a', idA], ['b', idB], ['a', idB], ['a', LEGACY]] as const) {
-    const run = await request(app).post(`${url}/${id}/run`).set(headers(user));
-    const schedule = await request(app).post(`${url}/${id}/schedule/enable`).set(headers('admin-a'));
-    expect([run.status, schedule.status]).toEqual([503, 503]);
-    expect(run.body).toEqual(unavailable.body);
-    expect(schedule.body).toEqual(unavailable.body);
-  }
+  expect(await runAndEnable(attached.body.data.id, 'admin-a')).toEqual([refused, refused]);
+  expect(await runAndEnable(idA, 'admin-a')).toEqual([refused, refused]);
+  expect(await runAndEnable(idB, 'admin-b')).toEqual([refused, refused]);
+  const miss = { status: 404, body: notFound };
+  for (const id of [idB, LEGACY]) expect(await runAndEnable(id, 'admin-a')).toEqual([miss, miss]);
   expect(queue.add).toHaveBeenCalledTimes(queueBefore);
   const noOrg = await request(app).get(url).set(headers('none'));
   expect([noOrg.status, noOrg.body]).toEqual([403, expect.objectContaining({
@@ -258,21 +260,21 @@ test('inline credentials and unknown settings never cross the writer-to-viewer b
   const secret = 'synthetic-inline-credential';
   const payload = {
     name: `sensitive-${randomBytes(4).toString('hex')}`, provider: 'nmap', method: 'agentless',
-    config: { targets: ['192.0.2.1'], scanOptions: { serviceDetection: true, password: secret },
+    config: { targets: ['8.8.8.8'], scanOptions: { serviceDetection: true, password: secret },
       credentials: { password: secret }, unexpected: { token: secret } },
   };
   const created = await request(app).post(url).set(headers('a')).send(payload);
   expect(created.status).toBe(400);
   expect(JSON.stringify(created.body)).not.toContain(secret);
   const allowed = await request(app).post(url).set(headers('a')).send({
-    ...payload, config: { targets: ['10.0.0.0/24'],
+    ...payload, config: { targets: ['1.1.1.0/24'],
       scanOptions: { serviceDetection: true, osDetection: false } },
   });
   expect(allowed.status).toBe(201);
   const id = allowed.body.data.id;
   const permittedDetail = await request(app).get(`${url}/${id}`).set(headers('viewer'));
   expect(permittedDetail.body.data.config)
-    .toEqual({ targets: ['10.0.0.0/24'], scanOptions: { serviceDetection: true, osDetection: false } });
+    .toEqual({ targets: ['1.1.1.0/24'], scanOptions: { serviceDetection: true, osDetection: false } });
   expect((await request(app).put(`${url}/${id}`).set(headers('a')).send({ config: payload.config })).status).toBe(400);
   expect((await request(app).put(`${url}/${id}`).set(headers('viewer')).send({ config: payload.config })).status).toBe(403);
   const alias = { _targets: [secret] };
@@ -283,13 +285,13 @@ test('inline credentials and unknown settings never cross the writer-to-viewer b
   expect(aliasList.body.data.find((row: { id: string }) => row.id === id).config).toEqual({});
   expect(JSON.stringify([aliasDetail.body, aliasList.body])).not.toContain(secret);
   expect((await request(app).get(`${url}/${id}`).set(headers('b'))).status).toBe(404);
-  expect((await request(app).post(`${url}/${id}/run`).set(headers('a'))).status).toBe(503);
+  expect((await request(app).post(`${url}/${id}/run`).set(headers('admin-a'))).body).toEqual(switchedOff);
   expect((await query('SELECT config FROM discovery_definitions WHERE id = $1', [id])).rows[0].config).toEqual(alias);
-  const legacy = { targets: ['192.0.2.1'], scanOptions: { serviceDetection: true, password: secret },
+  const legacy = { targets: ['8.8.8.8'], scanOptions: { serviceDetection: true, password: secret },
     credentials: { password: secret }, unexpected: { token: secret } };
   await query('UPDATE discovery_definitions SET config = $1 WHERE id = $2', [JSON.stringify(legacy), id]);
   const replacement = await request(app).put(`${url}/${id}`).set(headers('a'))
-    .send({ config: { range: '192.0.2.1' } });
+    .send({ config: { range: '8.8.8.8' } });
   expect(replacement.status).toBe(409);
   for (const updates of [
     { name: 'silently-renamed' }, { credential_id: CRED_A }, { schedule: '0 * * * *' },
@@ -305,19 +307,18 @@ test('inline credentials and unknown settings never cross the writer-to-viewer b
   expect(deleted.status).toBe(409);
   expect(deleted.body).toEqual(replacement.body);
   const disabled = await request(app).post(`${url}/${id}/schedule/disable`).set(headers('admin-a'));
-  expect(disabled.status).toBe(503);
-  expect(disabled.body).toEqual({
-    success: false, error: 'Service Unavailable',
-    message: 'Discovery execution is disabled until the journaled cutover',
-  });
+  // The stop works for a quarantined row, without revealing or rewriting its configuration.
+  expect(disabled.status).toBe(200);
+  expect(disabled.body.data.config).toEqual({});
+  expect(disabled.body.data).not.toHaveProperty('revision');
+  expect(JSON.stringify(disabled.body)).not.toContain(secret);
   const detail = await request(app).get(`${url}/${id}`).set(headers('viewer'));
   const listed = await request(app).get(url).set(headers('viewer'));
   expect(detail.body.data.config).toEqual({});
   expect(listed.body.data.find((row: { id: string }) => row.id === id).config).toEqual(detail.body.data.config);
   expect(JSON.stringify([detail.body, listed.body])).not.toContain(secret);
   expect((await request(app).get(`${url}/${id}`).set(headers('b'))).status).toBe(404);
-  expect((await request(app).post(`${url}/${id}/run`).set(headers('a'))).status).toBe(503);
-  expect((await request(app).post(`${url}/${id}/schedule/enable`).set(headers('admin-a'))).status).toBe(503);
+  expect(await runAndEnable(id, 'admin-a')).toEqual(Array(2).fill({ status: 409, body: switchedOff }));
   const scheduler = Object.create(DiscoveryScheduler.prototype) as DiscoveryScheduler;
   Object.assign(scheduler, { queueManager, definitionMappings: new Map() });
   await expect(scheduler.scheduleDefinition(id, ORG_A))
@@ -340,7 +341,7 @@ test('admin inventory lists only tenant-owned quarantined IDs without stored con
   const secret = 'synthetic-inventory-secret';
   await query(`INSERT INTO discovery_definitions (id, name, provider, method, config, created_by, organization_id)
     VALUES ($1, 'unsafe', 'nmap', 'agentless', $2::jsonb, 'a', $3),
-      ($4, 'safe', 'nmap', 'agentless', '{"targets":["192.0.2.1"]}', 'a', $3),
+      ($4, 'safe', 'nmap', 'agentless', '{"targets":["8.8.8.8"]}', 'a', $3),
       ($5, 'foreign', 'nmap', 'agentless', $2::jsonb, 'b', $6)`,
     [unsafeId, JSON.stringify({ credentials: { password: secret } }), ORG_A, safeId, foreignId, ORG_B]);
   const own = await request(app).get(inventoryUrl).set(headers('admin-a'));
@@ -362,7 +363,7 @@ test('admin inventory lists only tenant-owned quarantined IDs without stored con
 
 test('credential-shaped targets are refused on write and quarantined on read and run', async () => {
   const target = 'root:pw@10.0.0.5';
-  const control = { targets: ['example.com', '10.0.0.5', '2001:db8::1'], scanOptions: { serviceDetection: true } };
+  const control = { targets: ['example.com', '8.8.4.4', '2606:4700:4700::1111'], scanOptions: { serviceDetection: true } };
   const created = await request(app).post(url).set(headers('a'))
     .send({ name: `grammar-${randomBytes(4).toString('hex')}`, provider: 'nmap', method: 'agentless', config: control });
   expect(created.status).toBe(201);
@@ -388,7 +389,7 @@ test('credential-shaped targets are refused on write and quarantined on read and
   expect(detail.body.data.config).toEqual({});
   expect(listed.body.data.find((row: { id: string }) => row.id === legacyId).config).toEqual({});
   expect(JSON.stringify([detail.body, listed.body])).not.toContain('pw');
-  expect((await request(app).post(`${url}/${legacyId}/run`).set(headers('a'))).status).toBe(503);
+  expect((await request(app).post(`${url}/${legacyId}/run`).set(headers('admin-a'))).body).toEqual(switchedOff);
   const scheduler = Object.create(DiscoveryScheduler.prototype) as DiscoveryScheduler;
   Object.assign(scheduler, { queueManager, definitionMappings: new Map() });
   await expect(scheduler.scheduleDefinition(legacyId, ORG_A))
@@ -423,7 +424,7 @@ const definitionRows = async () => (await query('SELECT id, provider, credential
 test('HAP-774 C-3: a non-owner, wrong-protocol or NULL-org credential gets the identical 404 and changes nothing', async () => {
   expect((await sshDefinition('a', CRED_OWNED)).status).toBe(201);
   const nmap = await request(app).post(url).set(headers('admin-a'))
-    .send({ name: 'non-owner-nmap', provider: 'nmap', method: 'agentless', config: { targets: ['192.0.2.1'] } });
+    .send({ name: 'non-owner-nmap', provider: 'nmap', method: 'agentless', config: { targets: ['8.8.8.8'] } });
   const before = await definitionRows();
   for (const [user, credentialId] of [['admin-a', CRED_OWNED], ['a', CRED_SNMP], ['a', CRED_NULL_ORG]]) {
     const created = await sshDefinition(user, credentialId);
@@ -436,9 +437,9 @@ test('HAP-774 C-3: a non-owner, wrong-protocol or NULL-org credential gets the i
 });
 
 test('HAP-774 C-3 (D3 actor): a same-org non-owner re-attaching the owner credential on update gets the identical 404', async () => {
-  const owned = await sshDefinition('a', CRED_OWNED, { targets: ['192.0.2.1'] });
+  const owned = await sshDefinition('a', CRED_OWNED, { targets: ['8.8.8.8'] });
   const before = await definitionRows();
-  const retarget = { credential_id: CRED_OWNED, config: { targets: ['198.51.100.7'] } };
+  const retarget = { credential_id: CRED_OWNED, config: { targets: ['9.9.9.9'] } };
   const refused = await request(app).put(`${url}/${owned.body.data.id}`).set(headers('admin-a')).send(retarget);
   expect({ status: refused.status, body: refused.body }).toEqual({
     status: 404, body: { success: false, error: 'Not Found', message: 'Credential not found' } });
@@ -453,10 +454,10 @@ test('HAP-774 C-2: the service itself refuses an ssh definition without a creden
 });
 
 test('HAP-774 C-4: ssh targets are hostnames or IP literals only, never a CIDR or range', async () => {
-  const owned = await sshDefinition('a', CRED_OWNED, { targets: ['host.example.com', '192.0.2.1'] });
+  const owned = await sshDefinition('a', CRED_OWNED, { targets: ['host.example.com', '8.8.8.8'] });
   expect(owned.status).toBe(201);
   const before = await definitionRows();
-  for (const config of [{ targets: ['192.0.2.0/24'] }, { range: '192.0.2.1' }]) {
+  for (const config of [{ targets: ['1.1.1.0/24'] }, { range: '8.8.8.8' }]) {
     const created = await sshDefinition('a', CRED_OWNED, config);
     const updated = await request(app).put(`${url}/${owned.body.data.id}`).set(headers('a')).send({ config });
     expect([created, updated].map(({ status, body }) => ({ status, body }))).toEqual(Array(2).fill({
@@ -474,7 +475,7 @@ test('HAP-774 R3: only the bound credential owner may retarget; config-less edit
     ($3, 'r3-leg-snmp', 'snmp', 'agentless', $6, NULL, 'a', $4), ($7, 'v1-leg-ssh', 'ssh', 'agentless', $6, NULL, 'a', $4)`, [SET, LEG_OWNED, LEG_SNMP, ORG_A, CRED_OWNED, CRED_SNMP, LEG_SSH]);
   const put = (user: string, id: string, body: object) => request(app).put(`${url}/${id}`).set(headers(user)).send(body);
   const d = (await request(app).post(url).set(headers('admin-a')).send({ name: `r3-${randomBytes(4).toString('hex')}`,
-    provider: 'nmap', method: 'agentless', config: { targets: ['192.0.2.1'] } })).body.data.id;
+    provider: 'nmap', method: 'agentless', config: { targets: ['8.8.8.8'] } })).body.data.id;
   const send = jest.spyOn(host, 'send'); // T2 (O3/O4): nmap + credential is a fixed 400 before any credential lookup
   const mismatch = [await request(app).post(url).set(headers('a')).send({ name: 'r3-nmap-cred', provider: 'nmap',
     method: 'agentless', credential_id: CRED_OWNED }), await put('a', d, { credential_id: CRED_OWNED })];
@@ -482,8 +483,8 @@ test('HAP-774 R3: only the bound credential owner may retarget; config-less edit
     status: 400, body: { success: false, error: 'Bad Request', message: 'Provider mismatch' } }));
   expect(JSON.stringify(send.mock.calls)).not.toContain('FROM credentials');
   send.mockRestore();
-  const swap = { config: { targets: ['198.51.100.7'] } };
-  expect((await put('a', d, { provider: 'ssh', credential_id: CRED_OWNED, config: { targets: ['192.0.2.1'] } })).status).toBe(200);
+  const swap = { config: { targets: ['9.9.9.9'] } };
+  expect((await put('a', d, { provider: 'ssh', credential_id: CRED_OWNED, config: { targets: ['8.8.8.8'] } })).status).toBe(200);
   const before = await definitionRows();
   const refused = [await put('admin-a', d, swap), await put('admin-a', d, { provider: 'ssh', ...swap }), await put('admin-a', SET, swap),
     await put('admin-a', LEG_OWNED, { provider: 'ssh' }), await put('a', LEG_SNMP, { provider: 'ssh' }), // F1 (O6): owner, protocol
@@ -499,7 +500,7 @@ test('HAP-774 R3: only the bound credential owner may retarget; config-less edit
   expect(await definitionRows()).toEqual(before);
   expect((await put('admin-a', d, { description: 'config-less' })).status).toBe(200);
   expect((await put('a', d, swap)).status).toBe(200);
-  const replaced = await put('admin-a', d, { credential_id: CRED_ADMIN, config: { targets: ['203.0.113.9'] } });
+  const replaced = await put('admin-a', d, { credential_id: CRED_ADMIN, config: { targets: ['9.9.9.10'] } });
   expect([replaced.status, replaced.body.data?.credential_id]).toEqual([200, CRED_ADMIN]);
 });
 

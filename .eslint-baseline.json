@@ -1162,6 +1162,10 @@
   "@typescript-eslint/strict-boolean-expressions": 2,
   "import/order": 9
  },
+ "packages/api-server/src/rest/routes/discovery-switch.routes.ts": {
+  "@typescript-eslint/prefer-nullish-coalescing": 1,
+  "@typescript-eslint/strict-boolean-expressions": 1
+ },
  "packages/api-server/src/rest/routes/discovery.routes.ts": {
   "@typescript-eslint/no-misused-promises": 3,
   "@typescript-eslint/no-unsafe-argument": 3,
@@ -1360,6 +1364,10 @@
   "import/no-named-as-default-member": 2,
   "import/order": 3
  },
+ "packages/api-server/src/services/discovery-admission.service.ts": {
+  "@typescript-eslint/prefer-nullish-coalescing": 1,
+  "@typescript-eslint/strict-boolean-expressions": 1
+ },
  "packages/api-server/src/services/discovery-agent.service.ts": {
   "@typescript-eslint/no-explicit-any": 2,
   "@typescript-eslint/no-unsafe-assignment": 25,
@@ -1371,6 +1379,10 @@
   "curly": 1,
   "import/no-duplicates": 2,
   "import/order": 1
+ },
+ "packages/api-server/src/services/discovery-audit-outbox.ts": {
+  "@typescript-eslint/prefer-nullish-coalescing": 1,
+  "@typescript-eslint/strict-boolean-expressions": 1
  },
  "packages/api-server/src/services/discovery-definition.service.ts": {
   "@typescript-eslint/no-explicit-any": 2,

@@ -222,4 +222,16 @@ describe('discoveryService', () => {
 
     expect(request.delete).toHaveBeenCalledWith('/discovery/jobs/job-1');
   });
+
+  it('sends the definition revision on run and schedule enable', async () => {
+    request.post.mockResolvedValue({ data: { data: { job_id: 'job-1' } } });
+
+    await discoveryService.runDefinition('d-1', 'revision-1');
+    await discoveryService.enableSchedule('d-1', 'revision-2');
+
+    expect(request.post.mock.calls).toEqual([
+      ['/discovery/definitions/d-1/run', { revision: 'revision-1' }],
+      ['/discovery/definitions/d-1/schedule/enable', { revision: 'revision-2' }],
+    ]);
+  });
 });

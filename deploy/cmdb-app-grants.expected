@@ -116,6 +116,9 @@ public.discovery_agents|DELETE|t
 public.discovery_agents|INSERT|t
 public.discovery_agents|SELECT|t
 public.discovery_agents|UPDATE|t
+public.discovery_audit_outbox|DELETE|t
+public.discovery_audit_outbox|INSERT|t
+public.discovery_audit_outbox|SELECT|t
 public.discovery_definitions|DELETE|t
 public.discovery_definitions|INSERT|t
 public.discovery_definitions|SELECT|t
@@ -124,6 +127,11 @@ public.discovery_provider_settings|DELETE|t
 public.discovery_provider_settings|INSERT|t
 public.discovery_provider_settings|SELECT|t
 public.discovery_provider_settings|UPDATE|t
+public.discovery_switch_history|INSERT|t
+public.discovery_switch_history|SELECT|t
+public.discovery_tenant_switches|INSERT|t
+public.discovery_tenant_switches|SELECT|t
+public.discovery_tenant_switches|UPDATE|t
 public.drift_detection_results|DELETE|t
 public.drift_detection_results|INSERT|t
 public.drift_detection_results|SELECT|t

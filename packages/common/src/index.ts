@@ -43,6 +43,8 @@ export {
 export {
   DISCOVERY_TARGET_REFUSED, assertDiscoveryAddress, assertDiscoveryHostname,
   assertDiscoveryRange, resolveDiscoveryHost, connectDiscoveryHost, assertDiscoveryScanVolume,
+  assertDiscoveryDefinitionVolume, parseDiscoveryExclusions, assertDiscoveryTarget, assertResolvedDiscoveryTarget,
+  type DiscoveryExclusions,
 } from './security/discovery-egress';
 export { resolveConnectorHost, connectConnectorHost } from './security/connector-egress';
 export { CONNECTOR_TARGET_REFUSED, ConnectorTargetError, assertConnectorTargets } from './security/connector-targets';

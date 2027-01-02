@@ -129,6 +129,8 @@ export interface DiscoveryDefinition {
   lastRunStatus?: JobStatus;
   createdAt: string;
   updatedAt: string;
+  /** What a run or schedule enable approves; absent for a definition whose configuration requires migration. */
+  revision?: string;
 }
 
 export interface DiscoveryDefinitionInput {
@@ -405,16 +407,16 @@ class DiscoveryService {
   /**
    * Run a discovery definition (triggers a job)
    */
-  async runDefinition(id: string): Promise<string> {
-    const { data } = await api.post(`/discovery/definitions/${id}/run`);
+  async runDefinition(id: string, revision: string | undefined): Promise<string> {
+    const { data } = await api.post(`/discovery/definitions/${id}/run`, { revision });
     return data.data?.job_id || data.jobId;
   }
 
   /**
    * Enable schedule for a discovery definition
    */
-  async enableSchedule(id: string): Promise<void> {
-    await api.post(`/discovery/definitions/${id}/schedule/enable`);
+  async enableSchedule(id: string, revision: string | undefined): Promise<void> {
+    await api.post(`/discovery/definitions/${id}/schedule/enable`, { revision });
   }
 
   /**

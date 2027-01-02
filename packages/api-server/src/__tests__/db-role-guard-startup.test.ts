@@ -18,6 +18,7 @@ jest.mock('@cmdb/discovery-engine', () => ({
   startAISyncC9: async () => undefined,
 }));
 jest.mock('@cmdb/ai-ml-engine', () => ({ getAnomalyDetectionEngine: () => ({ loadConfiguration: async () => undefined }) }));
+jest.mock('../services/discovery-audit-outbox', () => ({ startDiscoveryAuditDrainer: () => undefined }));
 jest.mock('../utils/connector-loader', () => ({ loadConnectorsAtStartup: async () => { order.push('connectors'); } }));
 jest.mock('../services/websocket.service', () => ({ getWebSocketService: () => ({ initialize: jest.fn() }) }));
 jest.mock('../graphql/server', () => ({ createGraphQLServer: async () => undefined }));

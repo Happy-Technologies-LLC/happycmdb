@@ -445,7 +445,7 @@ curl -X GET http://localhost:3000/api/v1/credentials \
   -H "Authorization: Bearer $TOKEN" | jq
 
 # Update each discovery definition with new credential_id
-curl -X PUT http://localhost:3000/api/v1/discovery-definitions/{definition-id} \
+curl -X PUT http://localhost:3000/api/v1/discovery/definitions/{definition-id} \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -520,21 +520,14 @@ docker-compose -f infrastructure/docker/docker-compose.yml logs -f --tail=50
 
 ### Step 9: Run Discovery
 
-Trigger discovery to populate v3.0 attributes:
+Definition runs are for platform administrators only (a JWT session with an organization) and take the definition's `revision`. Discovery does not execute yet: a definition that passes every check answers 503, and one with a `credential_id` is refused with 409 `CREDENTIAL_RUNS_UNAVAILABLE` (or an earlier check's code). See the [run rules](/api/rest/discovery#run-definition). This step does not populate v3.0 attributes today.
 
 ```bash
-# Trigger discovery via API
-curl -X POST http://localhost:3000/api/v1/discovery-definitions/{definition-id}/run \
-  -H "Authorization: Bearer $TOKEN"
-
-# Monitor discovery progress
-curl -X GET http://localhost:3000/api/v1/jobs | jq
+curl -X POST http://localhost:3000/api/v1/discovery/definitions/{definition-id}/run \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "revision": "REVISION_FROM_THE_DEFINITION" }'
 ```
-
-During discovery, CIs will be automatically enriched with:
-- **ITIL attributes**: Configuration class, lifecycle status, baseline compliance
-- **TBM attributes**: Capability tower, cost allocation, monthly/annual costs
-- **BSM attributes**: Business criticality, service dependencies, impact tier
 
 ---
 
@@ -610,17 +603,14 @@ Expected: Most CIs should have all three attribute types.
 
 ### 4. Test Discovery
 
+Definition runs are for platform administrators only (a JWT session with an organization) and take the definition's `revision`. Discovery does not execute yet: a definition that passes every check answers 503, and one with a `credential_id` is refused with 409 `CREDENTIAL_RUNS_UNAVAILABLE` (or an earlier check's code). See the [run rules](/api/rest/discovery#run-definition). A run therefore cannot verify the migration today.
+
 ```bash
-# Run a test discovery job
-curl -X POST http://localhost:3000/api/v1/discovery-definitions/{definition-id}/run \
-  -H "Authorization: Bearer $TOKEN"
-
-# Check job status
-curl "http://localhost:3000/api/v1/jobs/{job-id}" \
-  -H "Authorization: Bearer $TOKEN" | jq '.status'
+curl -X POST http://localhost:3000/api/v1/discovery/definitions/{definition-id}/run \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "revision": "REVISION_FROM_THE_DEFINITION" }'
 ```
-
-Expected: Job should complete successfully using new credentials.
 
 ---
 
@@ -682,7 +672,7 @@ docker-compose up -d
 **Solution**:
 ```bash
 # List all discovery definitions
-curl -X GET http://localhost:3000/api/v1/discovery-definitions \
+curl -X GET http://localhost:3000/api/v1/discovery/definitions \
   -H "Authorization: Bearer $TOKEN"
 
 # Update each with new credential ID
@@ -695,14 +685,13 @@ curl -X GET http://localhost:3000/api/v1/discovery-definitions \
 
 **Cause**: CIs not yet enriched with v3.0 attributes
 
-**Solution**:
-```bash
-# Trigger full discovery to enrich all CIs
-curl -X POST http://localhost:3000/api/v1/discovery-definitions/{id}/run \
-  -H "Authorization: Bearer $TOKEN"
+**Solution**: A discovery run cannot enrich CIs today. Definition runs are for platform administrators only (a JWT session with an organization) and take the definition's `revision`. Discovery does not execute yet: a definition that passes every check answers 503, and one with a `credential_id` is refused with 409 `CREDENTIAL_RUNS_UNAVAILABLE` (or an earlier check's code). See the [run rules](/api/rest/discovery#run-definition).
 
-# Or manually trigger enrichment
-# This will be added in future v3.0 update
+```bash
+curl -X POST http://localhost:3000/api/v1/discovery/definitions/{id}/run \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "revision": "REVISION_FROM_THE_DEFINITION" }'
 ```
 
 ---

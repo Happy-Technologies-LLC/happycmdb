@@ -8,8 +8,8 @@
 -- a leftover cmdb_app password cannot open a session after the rollback. 045, 046
 -- (service_offerings), 047 (ai_sync_cursors), 048 (portfolio_imports, portfolio_import_map), 054
 -- (relationship_evidence_receipts), 056 (estate_kpi_snapshots), 059 (ai_receipt_index), 060 (the Vault binding tables), 063
--- (DELETE on the bindings) and the staging app-login provisioning are the only grantors to cmdb_app, so revoking
--- everything reverses their cmdb_app grants. All of them are un-recorded so the migrator re-grants on the way back (the
+-- (DELETE on the bindings), 066 (the discovery switch tables) and the staging app-login provisioning are the only grantors
+-- to cmdb_app, so revoking everything reverses their cmdb_app grants. All of them are un-recorded so the migrator re-grants on the way back (the
 -- table migrations are idempotent and keep their tables and data). LOGIN comes back on
 -- the way forward: deploy/build01-staging-app-login.sql (the app-login
 -- service, before every migrator run) re-asserts ALTER ROLE cmdb_app WITH LOGIN ... PASSWORD.
@@ -39,5 +39,5 @@ $acl$;
 DELETE FROM cmdb.schema_migrations
   WHERE migration_name IN ('045_staging_app_login_acl.sql', '046_service_offerings.sql', '047_ai_sync_cursors.sql',
     '048_portfolio_import.sql', '054_relationship_evidence_receipts.sql', '056_estate_kpi_snapshots.sql', '059_ai_receipt_index.sql',
-    '060_credential_vault_bindings.sql', '063_credential_vault_binding_delete.sql');
+    '060_credential_vault_bindings.sql', '063_credential_vault_binding_delete.sql', '066_discovery_admission_switches.sql');
 COMMIT;

@@ -793,9 +793,15 @@ curl -X PUT http://localhost:3000/api/v1/credentials/cred-123-abc \
 curl -X POST http://localhost:3000/api/v1/credentials/cred-123-abc/test \
   -H "Authorization: Bearer YOUR_JWT_TOKEN"
 
-# 4. Run a discovery definition to verify
+# 4. A definition run cannot verify the credential yet. It is platform-admin only
+#    (JWT session with an organization), takes the definition's revision, and a
+#    definition with a credential is refused (409 CREDENTIAL_RUNS_UNAVAILABLE,
+#    or an earlier check's code). Without a credential it answers 503 once every
+#    check passes.
 curl -X POST http://localhost:3000/api/v1/discovery/definitions/def-456/run \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN"
+  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "revision": "REVISION_FROM_THE_DEFINITION" }'
 
 # 5. Deactivate old credentials in cloud provider
 ```

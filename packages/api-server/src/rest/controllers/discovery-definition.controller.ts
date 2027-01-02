@@ -8,16 +8,22 @@
  * that combine credentials, provider settings, and schedules.
  */
 
-import { Request, Response } from 'express';
 import { logger } from '@cmdb/common';
-import { DiscoveryDefinitionService } from '../../services/discovery-definition.service';
+import { Request, Response } from 'express';
+
 import type { AuthenticatedRequest } from '../../auth/types';
+import { requestActor } from '../../journal-http';
 import { requestOrganizationId } from '../../middleware/auth.middleware';
+import { DEFINITION_NOT_FOUND_REFUSAL, refuseDiscoveryAdmission } from '../../services/discovery-admission.service';
 import { AGENT_NOT_FOUND } from '../../services/discovery-agent.service';
+import { DiscoveryDefinitionService } from '../../services/discovery-definition.service';
 
 const DEFINITION_NOT_FOUND = { success: false, error: 'Not Found', message: 'Discovery definition not found' };
 const CREDENTIAL_NOT_FOUND = { success: false, error: 'Not Found', message: 'Credential not found' };
 const AGENT_REFUSED = { success: false, error: 'Not Found', message: AGENT_NOT_FOUND };
+// Slice L1: nothing is enqueued yet, so a request that passes every check is still refused.
+const CUTOVER_UNAVAILABLE = { success: false, error: 'Service Unavailable',
+  message: 'Discovery execution is disabled until the journaled cutover' };
 
 export class DiscoveryDefinitionController {
   private service = new DiscoveryDefinitionService();
@@ -265,57 +271,7 @@ export class DiscoveryDefinitionController {
    * POST /api/v1/discovery/definitions/:id/run
    */
   async runDefinition(req: Request, res: Response): Promise<void> {
-    try {
-      const { id } = req.params;
-
-      if (!id) {
-        res.status(400).json({
-          success: false,
-          error: 'Bad Request',
-          message: 'Definition ID is required',
-        });
-        return;
-      }
-
-      // Get user from auth context (assuming auth middleware sets req.user)
-      const triggeredBy = (req as AuthenticatedRequest).user?._userId || 'system';
-
-      const organizationId = requestOrganizationId(req);
-      const jobId = await this.service.runDefinition(id, triggeredBy, organizationId);
-      const definition = await this.service.getDefinition(id, organizationId);
-
-      res.status(202).json({
-        success: true,
-        data: {
-          job_id: jobId,
-          definition_id: id,
-          provider: definition?.provider,
-          status: 'pending',
-          message: 'Discovery job queued successfully',
-        },
-        message: 'Discovery definition executed successfully',
-      });
-    } catch (error) {
-      logger.error('Error running discovery definition');
-
-      if (error instanceof Error && error.message === 'Credential not found') {
-        res.status(404).json(CREDENTIAL_NOT_FOUND);
-        return;
-      }
-      if (error instanceof Error && error.message.includes('not found')) {
-        res.status(404).json(DEFINITION_NOT_FOUND);
-        return;
-      }
-      if (error instanceof Error && error.message === 'Credential-backed discovery execution is unavailable') {
-        res.status(409).json({ success: false, error: 'Credential-backed discovery execution unavailable' });
-        return;
-      }
-      if (error instanceof Error && error.message === 'Unsafe legacy discovery configuration requires migration') {
-        res.status(409).json({ success: false, error: 'Discovery configuration requires migration' });
-        return;
-      }
-      res.status(500).json({ success: false, error: 'Failed to run discovery definition' });
-    }
+    await this.admit('run', req, res);
   }
 
   /**
@@ -323,58 +279,21 @@ export class DiscoveryDefinitionController {
    * POST /api/v1/discovery/definitions/:id/schedule/enable
    */
   async enableSchedule(req: Request, res: Response): Promise<void> {
+    await this.admit('enable', req, res);
+  }
+
+  private async admit(mode: 'run' | 'enable', req: Request, res: Response): Promise<void> {
     try {
-      const { id } = req.params;
-
-      if (!id) {
-        res.status(400).json({
-          success: false,
-          error: 'Bad Request',
-          message: 'Definition ID is required',
-        });
+      const refusal = await refuseDiscoveryAdmission(mode, req.params['id'], requestOrganizationId(req),
+        (req.body as { revision?: unknown } | undefined)?.revision);
+      if (refusal !== null) {
+        res.status(refusal.status).json(refusal.body);
         return;
       }
-
-      const definition = await this.service.enableSchedule(id, requestOrganizationId(req));
-
-      res.json({
-        success: true,
-        data: definition,
-        message: 'Schedule enabled successfully',
-      });
-    } catch (error) {
-      logger.error('Error enabling schedule');
-
-      if (error instanceof Error && error.message === 'Credential-backed discovery execution is unavailable') {
-        res.status(409).json({ success: false, error: 'Credential-backed discovery execution unavailable' });
-        return;
-      }
-      if (error instanceof Error && error.message === 'Unsafe legacy discovery configuration requires migration') {
-        res.status(409).json({ success: false, error: 'Discovery configuration requires migration' });
-        return;
-      }
-
-      if (error instanceof Error) {
-        if (error.message.includes('not found')) {
-          res.status(404).json(DEFINITION_NOT_FOUND);
-          return;
-        }
-
-        if (error.message.includes('no schedule configured')) {
-          res.status(400).json({
-            success: false,
-            error: 'Bad Request',
-            message: error.message,
-          });
-          return;
-        }
-      }
-
-      res.status(500).json({
-        success: false,
-        error: 'Failed to enable schedule',
-        message: 'Internal error',
-      });
+      res.status(503).json(CUTOVER_UNAVAILABLE);
+    } catch {
+      logger.error('Error checking discovery admission', { mode });
+      res.status(500).json({ success: false, error: 'Internal Server Error', message: 'Internal error' });
     }
   }
 
@@ -384,36 +303,21 @@ export class DiscoveryDefinitionController {
    */
   async disableSchedule(req: Request, res: Response): Promise<void> {
     try {
-      const { id } = req.params;
+      const definition = await this.service.disableSchedule(req.params['id'], requestOrganizationId(req),
+        requestActor(req), { ip: req.ip, userAgent: req.get('user-agent') });
 
-      if (!id) {
-        res.status(400).json({
-          success: false,
-          error: 'Bad Request',
-          message: 'Definition ID is required',
-        });
+      if (!definition) {
+        res.status(DEFINITION_NOT_FOUND_REFUSAL.status).json(DEFINITION_NOT_FOUND_REFUSAL.body);
         return;
       }
-
-      const definition = await this.service.disableSchedule(id, requestOrganizationId(req));
 
       res.json({
         success: true,
         data: definition,
         message: 'Schedule disabled successfully',
       });
-    } catch (error) {
+    } catch {
       logger.error('Error disabling schedule');
-      if (error instanceof Error && error.message === 'Unsafe legacy discovery configuration requires migration') {
-        res.status(409).json({ success: false, error: 'Discovery configuration requires migration' });
-        return;
-      }
-
-      if (error instanceof Error && error.message.includes('not found')) {
-        res.status(404).json(DEFINITION_NOT_FOUND);
-        return;
-      }
-
       res.status(500).json({
         success: false,
         error: 'Failed to disable schedule',

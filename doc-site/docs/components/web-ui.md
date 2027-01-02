@@ -193,8 +193,9 @@ The Orbit canvas keeps keyboard access: a transparent per-dot button layer over 
 CI), the same as the SVG fallback's dots. It renders on demand and has no animation loop.
 
 The Stage's `--hh-stage-*` tokens (navy gradient, Orbit and Graph strokes) come from the design system's `ai.css`.
-`web-ui/src/index.css` imports it by path (it is not in the package `exports` map): the DS `./ai` barrel imports it,
-but the bundler resolves `Stage` directly and drops the barrel, so without that import the built CSS has none of them.
+`web-ui` imports no design-system file by path for them: the DS `./ai` barrel imports `ai.css`, and since DS 1.3.0 the
+package lists that barrel in `sideEffects`, so the production build keeps the stylesheet because `EstateHub` imports
+`Stage` from `@happy-technologies/design-system/ai`. It is emitted in the lazy Dashboard CSS chunk, not the entry CSS.
 `web-ui/scripts/stage-tokens.node-test.mjs` (`npm run test:scripts --workspace=web-ui`) builds the app and fails when
 any `--hh-stage-*` token of the installed DS is missing from the emitted CSS.
 

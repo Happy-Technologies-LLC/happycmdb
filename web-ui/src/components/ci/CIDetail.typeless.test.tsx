@@ -103,6 +103,11 @@ describe('CIDetail relationships tab for a CI with no known type', () => {
     await openRelationshipsTab(ciOfType(FOCAL, 'focal-ci', 'ai-model'), [upstreamServer], [downstreamServer]);
 
     expect(screen.getByText('upstream-ci')).toBeInTheDocument();
+    expect(screen.getByText('downstream-ci')).toBeInTheDocument();
+    expect(icons(focalNode())).toEqual([['question', '24']]);
+    expect(within(focalNode()).getByText('ai model · production')).toBeInTheDocument();
+  });
+
   it('renders the Relationships tab when the CI and its neighbours all have no type', async () => {
     await openRelationshipsTab(
       ciOfType(FOCAL, 'focal-ci', undefined),
@@ -114,11 +119,6 @@ describe('CIDetail relationships tab for a CI with no known type', () => {
     expect(within(focalNode()).getByText('Unknown type · production')).toBeInTheDocument();
     expect(icons(neighbourCard('upstream-ci'))).toEqual([['question', '16']]);
     expect(icons(neighbourCard('downstream-ci'))).toEqual([['question', '16']]);
-  });
-
-    expect(screen.getByText('downstream-ci')).toBeInTheDocument();
-    expect(icons(focalNode())).toEqual([['question', '24']]);
-    expect(within(focalNode()).getByText('ai model · production')).toBeInTheDocument();
   });
 
   it('gives upstream and downstream neighbours with no known type the fallback icon', async () => {
